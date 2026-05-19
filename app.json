@@ -1,0 +1,32 @@
+{
+  "expo": {
+    "name": "Confessio",
+    "slug": "confessio",
+    "scheme": "confessio",
+    "version": "1.0.0",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "splash": {
+      "image": "./assets/splash.png",
+      "resizeMode": "contain",
+      "backgroundColor": "#FAF7F2"
+    },
+    "ios": {
+      "supportsTablet": true,
+      "bundleIdentifier": "com.confessio.app"
+    },
+    "android": {
+      "package": "com.confessio.app"
+    },
+    "plugins": [
+      "expo-notifications",
+      "expo-secure-store",
+      "expo-sharing"
+    ],
+    "extra": {
+      "router": {
+        "origin": false
+      }
+    }
+  }
+}

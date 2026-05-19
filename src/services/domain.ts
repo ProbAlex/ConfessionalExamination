@@ -1,0 +1,123 @@
+import { storage, storageKeys } from "@/services/storage";
+import type {
+  ConfessionConditions,
+  ExamenSessionRecord,
+  IndulgenceConditions,
+  JournalEntry,
+  MortalSinEvent,
+  ReminderTime,
+  SettingsState,
+  SinEntry,
+} from "@/types";
+
+export const defaultConfessionConditions: ConfessionConditions = {
+  contrite: false,
+  purpose_amendment: false,
+  penance_completed: false,
+  absolution_received: false,
+};
+
+export const defaultIndulgenceConditions: IndulgenceConditions = {
+  eucharist_received: false,
+  prayer_for_pope: false,
+  detachment_from_sin: false,
+  indulgenced_act_completed: false,
+};
+
+export const defaultSettings: SettingsState = {
+  confession30DayReminder: true,
+  confession60DayReminder: true,
+  mortalSinReminders: true,
+  dailyExamenReminder: false,
+  dailyExamenTime: { hour: 20, minute: 0 },
+};
+
+export const loadConfessionConditions = async () =>
+  storage.get<ConfessionConditions>(storageKeys.confessionConditions, defaultConfessionConditions);
+
+export const saveConfessionConditions = async (conditions: ConfessionConditions) =>
+  storage.set(storageKeys.confessionConditions, conditions);
+
+export const loadIndulgenceConditions = async () =>
+  storage.get<IndulgenceConditions>(storageKeys.indulgenceConditions, defaultIndulgenceConditions);
+
+export const saveIndulgenceConditions = async (conditions: IndulgenceConditions) =>
+  storage.set(storageKeys.indulgenceConditions, conditions);
+
+export const loadSinList = async () => storage.get<SinEntry[]>(storageKeys.sinList, []);
+export const saveSinList = async (entries: SinEntry[]) => storage.set(storageKeys.sinList, entries);
+
+export const loadMortalSinEvents = async () => storage.get<MortalSinEvent[]>(storageKeys.mortalSinEvents, []);
+export const saveMortalSinEvents = async (events: MortalSinEvent[]) => storage.set(storageKeys.mortalSinEvents, events);
+
+export const loadExamenHistory = async () => storage.get<ExamenSessionRecord[]>(storageKeys.examenHistory, []);
+export const saveExamenHistory = async (history: ExamenSessionRecord[]) => storage.set(storageKeys.examenHistory, history);
+
+export const loadJournalEntries = async () =>
+  storage.getSecure<JournalEntry[]>(storageKeys.journalEntries, []);
+
+export const saveJournalEntries = async (entries: JournalEntry[]) =>
+  storage.setSecure(storageKeys.journalEntries, entries);
+
+export const loadSettings = async () => storage.get<SettingsState>(storageKeys.settings, defaultSettings);
+export const saveSettings = async (settings: SettingsState) => storage.set(storageKeys.settings, settings);
+
+export const clearAllAppData = async () => {
+  await storage.clearAll();
+};
+
+export const createSinEntry = (
+  entry: Omit<SinEntry, "id" | "timestamp"> & { id?: string; timestamp?: string },
+): SinEntry => ({
+  id: entry.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  timestamp: entry.timestamp ?? new Date().toISOString(),
+  category: entry.category,
+  description: entry.description,
+  type: entry.type,
+  count: entry.count,
+});
+
+export const createMortalSinEvent = (description: string): MortalSinEvent => ({
+  id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
+  sin_description: description,
+  committed_at: new Date().toISOString(),
+  notified: false,
+});
+
+export const mergeSinEntry = (entries: SinEntry[], nextEntry: SinEntry) => {
+  const existingIndex = entries.findIndex(
+    (entry) => entry.description.toLowerCase() === nextEntry.description.toLowerCase() && entry.type === nextEntry.type,
+  );
+
+  if (existingIndex === -1) {
+    return [nextEntry, ...entries];
+  }
+
+  const merged = [...entries];
+  merged[existingIndex] = {
+    ...merged[existingIndex],
+    count: merged[existingIndex].count + nextEntry.count,
+    timestamp: nextEntry.timestamp,
+  };
+
+  return merged;
+};
+
+export const formatConfessionPhrase = (entry: SinEntry) => {
+  const countLabel = entry.count === 1 ? "time" : "times";
+  return `I have ${entry.description} ${entry.count} ${countLabel}.`;
+};
+
+export const confessionTimerStatus = (days: number) => {
+  if (days < 30) {
+    return "green" as const;
+  }
+
+  if (days <= 60) {
+    return "amber" as const;
+  }
+
+  return "red" as const;
+};
+
+export const formatReminderTime = (time: ReminderTime) => `${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}`;

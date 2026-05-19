@@ -1,0 +1,1 @@
+export { examenQuestions } from "@/data/examenBank";
