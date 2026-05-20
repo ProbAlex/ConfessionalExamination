@@ -16,7 +16,14 @@ export const JournalStack = () => (
     }}
   >
     <Stack.Screen name="JournalHome" component={JournalHomeScreen} options={{ headerShown: false }} />
-    <Stack.Screen name="NewEntry" component={NewEntryScreen} options={{ title: "New Entry", presentation: "modal" }} />
+    <Stack.Screen
+      name="NewEntry"
+      component={NewEntryScreen}
+      options={({ route }) => ({
+        title: route.params?.entryId ? "Edit Entry" : "New Entry",
+        presentation: "modal",
+      })}
+    />
     <Stack.Screen name="EntryDetail" component={EntryDetailScreen} options={{ title: "Entry" }} />
   </Stack.Navigator>
 );

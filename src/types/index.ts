@@ -37,6 +37,8 @@ export interface ExamenQuestion {
 export interface ExamenCategory {
   id: string;
   title: string;
+  /** Full traditional text of the commandment or section heading shown above the questions. */
+  description?: string;
   questions: ExamenQuestion[];
 }
 

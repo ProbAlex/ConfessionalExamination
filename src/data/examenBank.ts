@@ -12,6 +12,7 @@ type RawQuestion = {
 type RawCategory = {
   id: string;
   title: string;
+  description?: string;
   questions: RawQuestion[];
 };
 
@@ -27,6 +28,7 @@ export const indulgenceWindowDays = typedBank.indulgenceWindowDays ?? 20;
 export const examenCategories: ExamenCategory[] = typedBank.categories.map((category) => ({
   id: category.id,
   title: category.title,
+  description: category.description,
   questions: category.questions.map((question) => ({
     id: question.id,
     category: category.title,

@@ -22,10 +22,19 @@ export default function ExamenListScreen() {
   return (
     <Screen scrollable={false}>
       <SectionList
-        sections={examenCategories.map((category) => ({ title: category.title, data: category.questions }))}
+        sections={examenCategories.map((category) => ({
+          title: category.title,
+          description: category.description,
+          data: category.questions,
+        }))}
         keyExtractor={(item) => item.id}
         renderSectionHeader={({ section }) => (
-          <Text style={styles.sectionTitle}>{section.title}</Text>
+          <View style={styles.sectionHeader}>
+            <Text style={styles.sectionTitle}>{section.title}</Text>
+            {section.description ? (
+              <Text style={styles.sectionDescription}>{section.description}</Text>
+            ) : null}
+          </View>
         )}
         renderItem={({ item }) => {
           const response = session.responses[item.id];
@@ -97,11 +106,24 @@ const styles = StyleSheet.create({
     color: colors.muted,
     lineHeight: 20,
   },
+  sectionHeader: {
+    paddingTop: spacing.md,
+    paddingBottom: spacing.xs,
+  },
   sectionTitle: {
     fontSize: 14,
     fontWeight: "800",
     color: colors.burgundy,
-    marginVertical: spacing.sm,
+    textTransform: "uppercase",
+    letterSpacing: 0.6,
+  },
+  sectionDescription: {
+    fontSize: 13,
+    color: colors.muted,
+    fontStyle: "italic",
+    lineHeight: 18,
+    marginTop: 2,
+    marginBottom: spacing.xs,
   },
   question: {
     fontSize: 15,

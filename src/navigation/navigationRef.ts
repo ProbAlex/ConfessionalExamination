@@ -3,6 +3,7 @@ import { createNavigationContainerRef } from "@react-navigation/native";
 export type RootStackParamList = {
   Dashboard: undefined;
   ConditionsChecklist: undefined;
+  IndulgenceChecklist: undefined;
   Settings: undefined;
   ExamenIntro: undefined;
   ExamenList: undefined;
@@ -13,7 +14,7 @@ export type RootStackParamList = {
   ConfessionList: undefined;
   AddSin: undefined;
   JournalHome: undefined;
-  NewEntry: undefined;
+  NewEntry: { entryId?: string } | undefined;
   EntryDetail: { entryId: string };
 };
 

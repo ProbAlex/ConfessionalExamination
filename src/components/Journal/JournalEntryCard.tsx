@@ -1,6 +1,7 @@
 import { Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Card } from "@/components/Card";
+import { journalContentPreview } from "@/services/domain";
 import { colors, spacing } from "@/theme/colors";
 import type { JournalEntry } from "@/types";
 
@@ -9,18 +10,31 @@ type Props = {
   onPress: () => void;
 };
 
+const modeLabel = (mode: JournalEntry["mode"]) =>
+  mode === "examen" ? "Examen" : mode === "ignatian_discernment" ? "Discernment" : "Direction";
+
+const consolationLabel = (state: JournalEntry["consolation_desolation"]) =>
+  state === "consolation" ? "Consolation" : state === "desolation" ? "Desolation" : "Neutral";
+
 export const JournalEntryCard = ({ entry, onPress }: Props) => {
-  const preview = entry.content.slice(0, 96).replace(/\s+/g, " ");
+  const preview = journalContentPreview(entry.content, 100) || "No content yet.";
+
+  const accentColor =
+    entry.consolation_desolation === "consolation"
+      ? colors.green
+      : entry.consolation_desolation === "desolation"
+        ? colors.blueGray
+        : colors.line;
 
   return (
     <Pressable onPress={onPress}>
-      <Card accentColor={entry.consolation_desolation === "consolation" ? colors.green : entry.consolation_desolation === "desolation" ? colors.blueGray : colors.line}>
+      <Card accentColor={accentColor}>
         <View style={styles.row}>
-          <Text style={styles.mode}>{entry.mode === "examen" ? "Examen" : entry.mode === "ignatian_discernment" ? "Discernment" : "Direction"}</Text>
+          <Text style={styles.mode}>{modeLabel(entry.mode)}</Text>
           <Text style={styles.date}>{new Date(entry.date).toLocaleDateString()}</Text>
         </View>
-        <Text style={styles.preview}>{preview || "No content yet."}</Text>
-        <Text style={styles.mood}>{entry.consolation_desolation ?? "neutral"}</Text>
+        <Text style={styles.preview}>{preview}</Text>
+        <Text style={styles.mood}>{consolationLabel(entry.consolation_desolation)}</Text>
       </Card>
     </Pressable>
   );

@@ -1,18 +1,22 @@
-import { useEffect, useState } from "react";
-import { Alert, StyleSheet, Text, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useCallback, useRef, useState } from "react";
+import { StyleSheet, Text } from "react-native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 
 import { ChecklistRow } from "@/components/ChecklistRow";
 import { Card } from "@/components/Card";
-import { IndulgenceTimerCard } from "@/components/IndulgenceTimerCard";
-import { PrimaryButton } from "@/components/PrimaryButton";
 import { Screen } from "@/components/Screen";
-import { defaultConfessionConditions, defaultIndulgenceConditions, loadConfessionConditions, loadIndulgenceConditions, saveConfessionConditions, saveIndulgenceConditions } from "@/services/domain";
+import {
+  defaultConfessionConditions,
+  defaultIndulgenceConditions,
+  loadConfessionConditions,
+  saveConfessionConditions,
+  saveIndulgenceConditions,
+  saveSinList,
+} from "@/services/domain";
 import { cancelConfessionReminders, cancelMortalSinReminders, scheduleConfessionReminders } from "@/services/notifications";
 import { storage, storageKeys } from "@/services/storage";
-import { useIndulgenceTimer } from "@/hooks/useIndulgenceTimer";
 import { colors, spacing } from "@/theme/colors";
-import type { ConfessionConditions, IndulgenceConditions, MortalSinEvent } from "@/types";
+import type { ConfessionConditions, MortalSinEvent } from "@/types";
 
 const items: Array<{ key: keyof ConfessionConditions; title: string; subtitle: string; icon: string }> = [
   { key: "contrite", title: "Contrition", subtitle: "I am truly sorry for my sins and detest them.", icon: "🙏" },
@@ -21,49 +25,32 @@ const items: Array<{ key: keyof ConfessionConditions; title: string; subtitle: s
   { key: "absolution_received", title: "Absolution Received", subtitle: "The priest has pronounced absolution over me.", icon: "✝" },
 ];
 
-const indulgenceItems: Array<{ key: keyof IndulgenceConditions; title: string; subtitle: string; icon: string }> = [
-  { key: "eucharist_received", title: "Eucharistic Communion", subtitle: "Receive Holy Communion in a state of grace.", icon: "🍞" },
-  { key: "prayer_for_pope", title: "Prayer for the Holy Father", subtitle: "Pray for the Pope's intentions.", icon: "🙏" },
-  { key: "detachment_from_sin", title: "Detachment from Sin", subtitle: "Renounce attachment to all sin, even venial.", icon: "🕊" },
-  { key: "indulgenced_act_completed", title: "Indulgenced Act", subtitle: "Complete the indulgenced act with devotion.", icon: "📖" },
-];
-
 export default function ConditionsChecklistScreen() {
   const navigation = useNavigation();
   const [conditions, setConditions] = useState<ConfessionConditions>(defaultConfessionConditions);
-  const [indulgenceConditions, setIndulgenceConditions] = useState<IndulgenceConditions>(defaultIndulgenceConditions);
-  const indulgenceTimer = useIndulgenceTimer();
+  const [justCompleted, setJustCompleted] = useState(false);
+  const recordingRef = useRef(false);
 
-  useEffect(() => {
-    void loadConfessionConditions().then(setConditions);
-    void loadIndulgenceConditions().then(setIndulgenceConditions);
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      void loadConfessionConditions().then(setConditions);
+      setJustCompleted(false);
+      recordingRef.current = false;
+    }, []),
+  );
 
-  const allChecked = items.every(({ key }) => conditions[key]);
-
-  const toggle = (key: keyof ConfessionConditions) => {
-    setConditions((current) => {
-      const next = { ...current, [key]: !current[key] };
-      void saveConfessionConditions(next);
-      return next;
-    });
-  };
-
-  const toggleIndulgence = (key: keyof IndulgenceConditions) => {
-    setIndulgenceConditions((current) => {
-      const next = { ...current, [key]: !current[key] };
-      void saveIndulgenceConditions(next);
-      return next;
-    });
-  };
-
-  const recordConfession = async () => {
+  const recordConfession = useCallback(async () => {
+    if (recordingRef.current) {
+      return;
+    }
+    recordingRef.current = true;
     const now = new Date();
     const mortalEvents = await storage.get<MortalSinEvent[]>(storageKeys.mortalSinEvents, []);
 
     await storage.set(storageKeys.lastConfessionDate, now.toISOString());
     await saveConfessionConditions(defaultConfessionConditions);
     await saveIndulgenceConditions(defaultIndulgenceConditions);
+    await saveSinList([]);
     await storage.set(storageKeys.mortalSinEvents, []);
 
     for (const event of mortalEvents) {
@@ -72,32 +59,59 @@ export default function ConditionsChecklistScreen() {
 
     await cancelConfessionReminders();
     await scheduleConfessionReminders(now);
-    navigation.navigate("Dashboard" as never);
+
+    setConditions(defaultConfessionConditions);
+    setJustCompleted(true);
+  }, []);
+
+  const toggle = (key: keyof ConfessionConditions) => {
+    setConditions((current) => {
+      const next = { ...current, [key]: !current[key] };
+      void saveConfessionConditions(next);
+      const willBeAllChecked = items.every(({ key: itemKey }) => next[itemKey]);
+      if (willBeAllChecked && !recordingRef.current) {
+        void recordConfession();
+      }
+      return next;
+    });
   };
 
   return (
     <Screen>
-      <Card accentColor={colors.green}>
+      <Card accentColor={justCompleted ? colors.green : colors.gold}>
         <Text style={styles.header}>After Your Confession</Text>
-        <Text style={styles.subheader}>Confirm the sacramental conditions below. The timer resets only after all are complete.</Text>
+        <Text style={styles.subheader}>
+          Confirm the sacramental conditions below. As soon as all four are checked, your confession is recorded — the timer
+          resets and your sin list is cleared.
+        </Text>
       </Card>
 
       {items.map((item) => (
-        <ChecklistRow key={item.key} title={item.title} subtitle={item.subtitle} checked={conditions[item.key]} icon={item.icon} onPress={() => toggle(item.key)} />
+        <ChecklistRow
+          key={item.key}
+          title={item.title}
+          subtitle={item.subtitle}
+          checked={conditions[item.key]}
+          icon={item.icon}
+          onPress={() => toggle(item.key)}
+        />
       ))}
 
-      <Card accentColor={colors.gold}>
-        <Text style={styles.sectionTitle}>Plenary Indulgence Requirements</Text>
-        <Text style={styles.sectionSubtitle}>Track the remaining conditions for a plenary indulgence.</Text>
-      </Card>
+      {justCompleted ? (
+        <Card accentColor={colors.green}>
+          <Text style={styles.successTitle}>✓ Confession recorded.</Text>
+          <Text style={styles.successBody}>
+            The Time Since Last Confession timer has been reset and your confession list has been cleared.
+          </Text>
+          <Text
+            style={styles.link}
+            onPress={() => navigation.navigate("Dashboard" as never)}
+          >
+            Return to Dashboard →
+          </Text>
+        </Card>
+      ) : null}
 
-      <IndulgenceTimerCard timer={indulgenceTimer} />
-
-      {indulgenceItems.map((item) => (
-        <ChecklistRow key={item.key} title={item.title} subtitle={item.subtitle} checked={indulgenceConditions[item.key]} icon={item.icon} onPress={() => toggleIndulgence(item.key)} />
-      ))}
-
-      <PrimaryButton label="Record This Confession" onPress={() => void recordConfession()} disabled={!allChecked} />
       <Text style={styles.note}>This confirmation records the confession locally on this device only.</Text>
     </Screen>
   );
@@ -119,14 +133,19 @@ const styles = StyleSheet.create({
     textAlign: "center",
     fontSize: 12,
   },
-  sectionTitle: {
+  successTitle: {
     fontSize: 18,
     fontWeight: "800",
-    color: colors.text,
+    color: colors.green,
     marginBottom: spacing.xs,
   },
-  sectionSubtitle: {
-    color: colors.muted,
+  successBody: {
+    color: colors.text,
     lineHeight: 20,
+  },
+  link: {
+    marginTop: spacing.md,
+    color: colors.burgundy,
+    fontWeight: "800",
   },
 });

@@ -1,4 +1,4 @@
-import { Alert, SectionList, StyleSheet, Text, View } from "react-native";
+import { SectionList, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
 import { useCallback, useState } from "react";
 import { Swipeable } from "react-native-gesture-handler";
@@ -12,6 +12,7 @@ import { scheduleMortalSinReminders } from "@/services/notifications";
 import { indulgenceWindowDays } from "@/data/examenBank";
 import { formatRemainingTime, getRemainingTime } from "@/utils/time";
 import { colors, spacing } from "@/theme/colors";
+import { confirm } from "@/utils/confirm";
 import type { MortalSinEvent, SinEntry } from "@/types";
 
 export default function ConfessionListScreen() {
@@ -30,18 +31,18 @@ export default function ConfessionListScreen() {
     }, [reload]),
   );
 
-  const clearAll = () => {
-    Alert.alert("Clear all sins?", "This removes the confession list from this device.", [
-      { text: "Cancel", style: "cancel" },
-      {
-        text: "Clear All",
-        style: "destructive",
-        onPress: async () => {
-          await saveSinList([]);
-          setSins([]);
-        },
-      },
-    ]);
+  const clearAll = async () => {
+    const ok = await confirm({
+      title: "Clear all sins?",
+      message: "This removes the confession list from this device.",
+      confirmLabel: "Clear All",
+      destructive: true,
+    });
+    if (!ok) {
+      return;
+    }
+    await saveSinList([]);
+    setSins([]);
   };
 
   const recordRecurringMortal = async (sin: SinEntry) => {
@@ -80,7 +81,7 @@ export default function ConfessionListScreen() {
     <Screen>
       <View style={styles.header}>
         <Text style={styles.title}>My Confession List</Text>
-        <Text style={styles.clear} onPress={clearAll}>Clear All</Text>
+        <Text style={styles.clear} onPress={() => void clearAll()}>Clear All</Text>
       </View>
 
       {!sins.length ? (

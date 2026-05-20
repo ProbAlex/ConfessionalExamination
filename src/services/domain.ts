@@ -121,3 +121,42 @@ export const confessionTimerStatus = (days: number) => {
 };
 
 export const formatReminderTime = (time: ReminderTime) => `${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}`;
+
+// ─── Journal content helpers ──────────────────────────────────────────────────
+
+const FIELD_LABELS: Record<string, string> = {
+  gratitude: "Gratitude",
+  petition: "Petition",
+  review: "Review",
+  sorrow: "Sorrow",
+  renewal: "Renewal",
+  topic: "Topic",
+  movements: "Movements of the Spirit",
+  freedom: "Interior Freedom",
+  guidance: "Director's Guidance",
+  response: "Response / Resolution",
+};
+
+const FIELD_ORDER = ["gratitude", "petition", "review", "sorrow", "renewal", "topic", "movements", "freedom", "guidance", "response"];
+
+/** Parses structured JSON content into ordered label–value pairs for display. */
+export const parseJournalContent = (content: string): { label: string; value: string }[] => {
+  try {
+    const parsed = JSON.parse(content) as Record<string, unknown>;
+    return FIELD_ORDER
+      .filter((key) => typeof parsed[key] === "string" && (parsed[key] as string).trim() !== "")
+      .map((key) => ({ label: FIELD_LABELS[key] ?? key, value: (parsed[key] as string).trim() }));
+  } catch {
+    return content.trim() ? [{ label: "Note", value: content.trim() }] : [];
+  }
+};
+
+/** Returns a plain-text preview suitable for cards and dashboard snippets. */
+export const journalContentPreview = (content: string, maxLength = 120): string => {
+  const sections = parseJournalContent(content);
+  if (!sections.length) {
+    return "";
+  }
+  const combined = sections.map((s) => s.value).join(" · ");
+  return combined.length > maxLength ? combined.slice(0, maxLength - 1) + "…" : combined;
+};

@@ -6,21 +6,31 @@ import type { IndulgenceTimerState } from "@/types";
 
 type Props = {
   timer: IndulgenceTimerState;
+  allConditionsComplete?: boolean;
 };
 
-export const IndulgenceTimerCard = ({ timer }: Props) => (
-  <Card accentColor={timer.expired ? colors.red : colors.gold}>
-    <View style={styles.row}>
-      <Text style={styles.label}>Plenary Indulgence Window</Text>
-      <Text style={[styles.status, { color: timer.expired ? colors.red : colors.gold }]}>
-        {timer.expired ? "EXPIRED" : "ACTIVE"}
+export const IndulgenceTimerCard = ({ timer, allConditionsComplete }: Props) => {
+  const indulged = allConditionsComplete === true;
+  const accentColor = indulged ? colors.green : timer.expired ? colors.red : colors.gold;
+  const statusLabel = indulged ? "INDULGED" : timer.expired ? "EXPIRED" : "ACTIVE";
+  const statusColor = indulged ? colors.green : timer.expired ? colors.red : colors.gold;
+
+  return (
+    <Card accentColor={accentColor}>
+      <View style={styles.row}>
+        <Text style={styles.label}>Plenary Indulgence Window</Text>
+        <Text style={[styles.status, { color: statusColor }]}>{statusLabel}</Text>
+      </View>
+      <Text style={styles.value}>
+        {indulged
+          ? "Last Confession Indulged."
+          : timer.expired
+            ? "Window has expired"
+            : `${timer.days}d ${timer.hours}h ${timer.minutes}m remaining`}
       </Text>
-    </View>
-    <Text style={styles.value}>
-      {timer.expired ? "Window has expired" : `${timer.days}d ${timer.hours}h ${timer.minutes}m remaining`}
-    </Text>
-  </Card>
-);
+    </Card>
+  );
+};
 
 const styles = StyleSheet.create({
   row: {

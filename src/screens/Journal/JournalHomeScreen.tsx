@@ -1,6 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { FlatList, Pressable, StyleSheet, Text, View } from "react-native";
-import { useNavigation } from "@react-navigation/native";
+import { useFocusEffect, useNavigation } from "@react-navigation/native";
 
 import { JournalEntryCard } from "@/components/Journal/JournalEntryCard";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -13,9 +13,11 @@ export default function JournalHomeScreen() {
   const navigation = useNavigation<any>();
   const [entries, setEntries] = useState<JournalEntry[]>([]);
 
-  useEffect(() => {
-    void loadJournalEntries().then((loaded) => setEntries(loaded.sort((left, right) => right.date.localeCompare(left.date))));
-  }, []);
+  useFocusEffect(
+    useCallback(() => {
+      void loadJournalEntries().then((loaded) => setEntries(loaded.sort((left, right) => right.date.localeCompare(left.date))));
+    }, []),
+  );
 
   return (
     <Screen scrollable={false}>

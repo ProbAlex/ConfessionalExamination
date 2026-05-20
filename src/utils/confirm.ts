@@ -1,0 +1,30 @@
+import { Alert, Platform } from "react-native";
+
+type ConfirmOptions = {
+  title: string;
+  message?: string;
+  confirmLabel?: string;
+  cancelLabel?: string;
+  destructive?: boolean;
+};
+
+/** Cross-platform confirmation dialog. Returns true if confirmed, false otherwise. */
+export const confirm = ({
+  title,
+  message,
+  confirmLabel = "OK",
+  cancelLabel = "Cancel",
+  destructive = false,
+}: ConfirmOptions): Promise<boolean> => {
+  if (Platform.OS === "web") {
+    const ok = typeof window !== "undefined" && window.confirm(message ? `${title}\n\n${message}` : title);
+    return Promise.resolve(Boolean(ok));
+  }
+
+  return new Promise((resolve) => {
+    Alert.alert(title, message, [
+      { text: cancelLabel, style: "cancel", onPress: () => resolve(false) },
+      { text: confirmLabel, style: destructive ? "destructive" : "default", onPress: () => resolve(true) },
+    ]);
+  });
+};
