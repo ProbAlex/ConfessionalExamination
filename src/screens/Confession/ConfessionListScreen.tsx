@@ -1,5 +1,6 @@
 import { SectionList, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useCallback, useState } from "react";
 import { Swipeable } from "react-native-gesture-handler";
 
@@ -9,8 +10,6 @@ import { Screen } from "@/components/Screen";
 import { SinRow } from "@/components/SinRow";
 import { loadMortalSinEvents, loadSinList, saveMortalSinEvents, saveSinList } from "@/services/domain";
 import { scheduleMortalSinReminders } from "@/services/notifications";
-import { indulgenceWindowDays } from "@/data/examenBank";
-import { formatRemainingTime, getRemainingTime } from "@/utils/time";
 import { colors, spacing } from "@/theme/colors";
 import { confirm } from "@/utils/confirm";
 import type { MortalSinEvent, SinEntry } from "@/types";
@@ -18,11 +17,12 @@ import type { MortalSinEvent, SinEntry } from "@/types";
 export default function ConfessionListScreen() {
   const navigation = useNavigation<any>();
   const [sins, setSins] = useState<SinEntry[]>([]);
-  const [mortalEvents, setMortalEvents] = useState<MortalSinEvent[]>([]);
+  // Pad the bottom of the list by the actual tab-bar height (includes the
+  // iOS home-indicator inset) so the footer buttons sit exactly above it.
+  const tabBarHeight = useBottomTabBarHeight();
 
   const reload = useCallback(() => {
     void loadSinList().then(setSins);
-    void loadMortalSinEvents().then(setMortalEvents);
   }, []);
 
   useFocusEffect(
@@ -56,21 +56,11 @@ export default function ConfessionListScreen() {
     const current = await loadMortalSinEvents();
     const nextEvents = [event, ...current];
     await saveMortalSinEvents(nextEvents);
-    setMortalEvents(nextEvents);
     await scheduleMortalSinReminders(event.id, event.sin_description);
   };
 
   const mortalSins = sins.filter((sin) => sin.type === "mortal");
   const venialSins = sins.filter((sin) => sin.type === "venial");
-
-  const mortalEventMap = mortalEvents.reduce<Record<string, MortalSinEvent>>((accumulator, event) => {
-    const key = event.sin_description.toLowerCase();
-    const existing = accumulator[key];
-    if (!existing || event.committed_at < existing.committed_at) {
-      accumulator[key] = event;
-    }
-    return accumulator;
-  }, {});
 
   const sections = [
     { title: "Mortal Sins", data: mortalSins },
@@ -125,27 +115,11 @@ export default function ConfessionListScreen() {
             <SinRow
               sin={item}
               onLongPress={item.type === "mortal" ? () => void recordRecurringMortal(item) : undefined}
-              subtitle={
-                item.type === "mortal"
-                  ? (() => {
-                      const event = mortalEventMap[item.description.toLowerCase()];
-                      if (!event) {
-                        return "Log this mortal sin to track the indulgence window.";
-                      }
-                      const deadline = new Date(event.committed_at);
-                      deadline.setDate(deadline.getDate() + indulgenceWindowDays);
-                      const remaining = getRemainingTime(deadline);
-                      return remaining.expired
-                        ? "Plenary indulgence window expired for this sin."
-                        : `Plenary indulgence window: ${formatRemainingTime(remaining)} remaining.`;
-                    })()
-                  : undefined
-              }
             />
           </Swipeable>
         )}
         ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
-        contentContainerStyle={styles.listContent}
+        contentContainerStyle={[styles.listContent, { paddingBottom: tabBarHeight + spacing.lg }]}
       />
     </Screen>
   );
@@ -157,7 +131,6 @@ const styles = StyleSheet.create({
   },
   listContent: {
     gap: spacing.sm,
-    paddingBottom: 140,
   },
   headerBlock: {
     gap: spacing.md,

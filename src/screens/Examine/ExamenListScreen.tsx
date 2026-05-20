@@ -1,5 +1,6 @@
 import { SectionList, StyleSheet, Text, View } from "react-native";
 import { useNavigation } from "@react-navigation/native";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 
 import { Card } from "@/components/Card";
 import { PrimaryButton } from "@/components/PrimaryButton";
@@ -18,6 +19,10 @@ const typeOptions: Array<{ label: string; value: SinType | null }> = [
 export default function ExamenListScreen() {
   const navigation = useNavigation<any>();
   const session = useExamenSessionContext();
+  // Real tab-bar height (already includes the iOS home-indicator inset),
+  // so the footer button always lands exactly above the tab bar regardless
+  // of device.
+  const tabBarHeight = useBottomTabBarHeight();
 
   return (
     <Screen scrollable={false} edges={["top", "left", "right"]}>
@@ -75,7 +80,7 @@ export default function ExamenListScreen() {
           );
         }}
         ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
-        contentContainerStyle={{ paddingBottom: 140, gap: spacing.sm }}
+        contentContainerStyle={{ paddingBottom: tabBarHeight + spacing.lg, gap: spacing.sm }}
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={styles.title}>Examination of Conscience</Text>

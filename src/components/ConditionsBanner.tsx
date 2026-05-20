@@ -3,9 +3,9 @@ import { Pressable, StyleSheet, Text, View } from "react-native";
 import { useFocusEffect } from "@react-navigation/native";
 
 import { Card } from "@/components/Card";
-import { loadConfessionConditions } from "@/services/domain";
+import { loadConfessionConditions, loadSinList } from "@/services/domain";
 import { colors, spacing } from "@/theme/colors";
-import type { ConfessionConditions } from "@/types";
+import type { ConfessionConditions, SinEntry } from "@/types";
 
 type Props = {
   onPress?: () => void;
@@ -20,10 +20,12 @@ const items: Array<{ key: keyof ConfessionConditions; label: string; icon: strin
 
 export const ConditionsBanner = ({ onPress }: Props) => {
   const [conditions, setConditions] = useState<ConfessionConditions | null>(null);
+  const [sins, setSins] = useState<SinEntry[]>([]);
 
   useFocusEffect(
     useCallback(() => {
       void loadConfessionConditions().then(setConditions);
+      void loadSinList().then(setSins);
     }, []),
   );
 
@@ -34,9 +36,19 @@ export const ConditionsBanner = ({ onPress }: Props) => {
   const anyComplete = conditions !== null && items.some(({ key }) => conditions[key]);
   const allComplete = anyComplete && items.every(({ key }) => conditions[key]);
 
+  // Border colour mirrors the user's confession standing:
+  //   green = nothing to confess, amber = sins logged with partial conditions,
+  //   red   = sins logged with no conditions touched yet.
+  const hasSins = sins.length > 0;
+  const borderColor = !hasSins
+    ? colors.green
+    : anyComplete
+      ? colors.amber
+      : colors.red;
+
   return (
     <Pressable onPress={onPress}>
-      <Card accentColor={allComplete ? colors.green : anyComplete ? colors.red : colors.line}>
+      <Card accentColor={allComplete ? colors.green : borderColor}>
         <View style={styles.row}>
           {items.map(({ key, label, icon }) => {
             const complete = Boolean(conditions?.[key]);

@@ -44,9 +44,13 @@ const styles = StyleSheet.create({
     gap: spacing.lg,
     backgroundColor: colors.ivory,
   },
+  // No paddingBottom: the bottom edge is owned by the consumer (list
+  // contentContainerStyle + tab-bar height) so we don't leave an ivory strip
+  // between the content and the tab bar.
   fixedContent: {
     flex: 1,
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
     backgroundColor: colors.ivory,
   },
 });
