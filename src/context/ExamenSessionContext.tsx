@@ -1,7 +1,7 @@
-import { createContext, ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, ReactNode, useContext, useEffect, useMemo, useState } from "react";
 
 import { examenQuestions } from "@/data/examenBank";
-import { loadExamenHistory, saveExamenHistory } from "@/services/domain";
+import { clearExamenDraft, loadExamenDraft, loadExamenHistory, saveExamenDraft, saveExamenHistory } from "@/services/domain";
 import type { ExamenQuestion, ExamenResponse, ExamenSessionRecord, SinType } from "@/types";
 
 type ExamenSessionValue = {
@@ -14,6 +14,8 @@ type ExamenSessionValue = {
   setResponseCount: (questionId: string, count: number) => void;
   saveDraft: () => Promise<void>;
   saveCompleted: () => Promise<void>;
+  hasDraft: boolean;
+  resumeDraft: () => Promise<void>;
 };
 
 const initialResponses: Record<string, ExamenResponse> = Object.fromEntries(
@@ -36,6 +38,12 @@ const ExamenSessionContext = createContext<ExamenSessionValue | null>(null);
 export const ExamenSessionProvider = ({ children }: { children: ReactNode }) => {
   const [responses, setResponses] = useState<Record<string, ExamenResponse>>(initialResponses);
   const [currentIndex, setCurrentIndex] = useState(0);
+  const [hasDraft, setHasDraft] = useState(false);
+
+  // Check for a persisted draft once on provider mount.
+  useEffect(() => {
+    void loadExamenDraft().then((draft) => setHasDraft(draft !== null));
+  }, []);
 
   const resetSession = () => {
     setResponses(initialResponses);
@@ -45,23 +53,19 @@ export const ExamenSessionProvider = ({ children }: { children: ReactNode }) => 
   const setResponseType = (questionId: string, type: SinType | null) => {
     setResponses((current) => ({
       ...current,
-      [questionId]: {
-        ...current[questionId],
-        type,
-      },
+      [questionId]: { ...current[questionId], type },
     }));
   };
 
   const setResponseCount = (questionId: string, count: number) => {
     setResponses((current) => ({
       ...current,
-      [questionId]: {
-        ...current[questionId],
-        count: Math.max(1, count),
-      },
+      [questionId]: { ...current[questionId], count: Math.max(1, count) },
     }));
   };
 
+  // writeHistory closes over `responses`; kept outside useMemo so it always
+  // has the latest snapshot when deps change.
   const writeHistory = async (savedAsDraft: boolean) => {
     const history = await loadExamenHistory();
     const record: ExamenSessionRecord = {
@@ -71,7 +75,6 @@ export const ExamenSessionProvider = ({ children }: { children: ReactNode }) => 
       responses: Object.values(responses),
       savedAsDraft,
     };
-
     await saveExamenHistory([record, ...history]);
   };
 
@@ -80,18 +83,36 @@ export const ExamenSessionProvider = ({ children }: { children: ReactNode }) => 
       questions: examenQuestions,
       responses,
       currentIndex,
+      hasDraft,
       setCurrentIndex,
       resetSession,
       setResponseType,
       setResponseCount,
+      /** Persists current responses as a draft and records to history. */
       saveDraft: async () => {
+        await saveExamenDraft(responses);
         await writeHistory(true);
+        setHasDraft(true);
       },
+      /** Loads the saved draft into the session; clears it from storage. */
+      resumeDraft: async () => {
+        const draft = await loadExamenDraft();
+        if (draft) {
+          // Merge over initialResponses so questions added since the draft
+          // are still present with default values.
+          setResponses({ ...initialResponses, ...draft });
+        }
+        await clearExamenDraft();
+        setHasDraft(false);
+      },
+      /** Finalises the session: writes history and removes any draft. */
       saveCompleted: async () => {
         await writeHistory(false);
+        await clearExamenDraft();
+        setHasDraft(false);
       },
     }),
-    [currentIndex, responses],
+    [currentIndex, responses, hasDraft],
   );
 
   return <ExamenSessionContext.Provider value={value}>{children}</ExamenSessionContext.Provider>;

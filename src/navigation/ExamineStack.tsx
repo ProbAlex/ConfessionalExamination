@@ -14,12 +14,13 @@ export const ExamineStack = () => (
     screenOptions={{
       headerStyle: { backgroundColor: "#FAF7F2" },
       headerTintColor: "#7B1F2E",
+      headerBackTitle: "",
       contentStyle: { backgroundColor: "#FAF7F2" },
     }}
   >
     <Stack.Screen name="ExamenIntro" component={ExamenIntroScreen} options={{ headerShown: false }} />
-    <Stack.Screen name="ExamenList" component={ExamenListScreen} options={{ title: "Examination" }} />
-    <Stack.Screen name="ExamenResults" component={ExamenResultsScreen} options={{ title: "Results" }} />
+    <Stack.Screen name="ExamenList" component={ExamenListScreen} options={{ headerShown: false }} />
+    <Stack.Screen name="ExamenResults" component={ExamenResultsScreen} options={{ title: "Results", headerBackTitle: "" }} />
     <Stack.Screen name="ActOfContrition" component={ActOfContritionScreen} options={{ title: "Act of Contrition" }} />
     <Stack.Screen name="ExamenComplete" component={ExamenCompleteScreen} options={{ headerShown: false }} />
   </Stack.Navigator>

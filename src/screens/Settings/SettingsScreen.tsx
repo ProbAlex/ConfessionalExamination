@@ -1,5 +1,7 @@
-import { useEffect, useState } from "react";
-import { Alert, Platform, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useEffect, useLayoutEffect, useState } from "react";
+import { Alert, Platform, Pressable, ScrollView, StyleSheet, Switch, Text, TextInput, View } from "react-native";
+import { useNavigation } from "@react-navigation/native";
+import { Ionicons } from "@expo/vector-icons";
 import * as Sharing from "expo-sharing";
 import * as FileSystem from "expo-file-system/legacy";
 
@@ -12,12 +14,23 @@ import { colors, radii, spacing } from "@/theme/colors";
 import type { SettingsState } from "@/types";
 
 export default function SettingsScreen() {
+  const navigation = useNavigation<any>();
   const [settings, setSettings] = useState<SettingsState | null>(null);
   const [deleteText, setDeleteText] = useState("");
 
   useEffect(() => {
     void loadSettings().then(setSettings);
   }, []);
+
+  useLayoutEffect(() => {
+    navigation.setOptions({
+      headerRight: () => (
+        <Pressable onPress={() => navigation.goBack()} hitSlop={12} style={styles.headerClose}>
+          <Ionicons name="close" size={24} color={colors.burgundy} />
+        </Pressable>
+      ),
+    });
+  }, [navigation]);
 
   const update = async (next: SettingsState) => {
     setSettings(next);
@@ -163,5 +176,8 @@ const styles = StyleSheet.create({
     backgroundColor: colors.white,
     padding: spacing.md,
     color: colors.text,
+  },
+  headerClose: {
+    paddingHorizontal: spacing.sm,
   },
 });

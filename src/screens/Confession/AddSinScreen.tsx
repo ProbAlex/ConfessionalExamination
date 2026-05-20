@@ -112,8 +112,8 @@ export default function AddSinScreen() {
 
 const styles = StyleSheet.create({
   container: {
-    padding: spacing.lg,
     gap: spacing.sm,
+    paddingBottom: spacing.xxl,
   },
   label: {
     color: colors.muted,

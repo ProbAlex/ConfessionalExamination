@@ -13,6 +13,7 @@ export const HomeStack = () => (
     screenOptions={{
       headerStyle: { backgroundColor: "#FAF7F2" },
       headerTintColor: "#7B1F2E",
+      headerBackTitle: "",
       contentStyle: { backgroundColor: "#FAF7F2" },
     }}
   >

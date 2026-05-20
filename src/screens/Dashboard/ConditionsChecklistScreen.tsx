@@ -11,6 +11,7 @@ import {
   loadConfessionConditions,
   saveConfessionConditions,
   saveIndulgenceConditions,
+  saveMortalSinEvents,
   saveSinList,
 } from "@/services/domain";
 import { cancelConfessionReminders, cancelMortalSinReminders, scheduleConfessionReminders } from "@/services/notifications";
@@ -51,7 +52,7 @@ export default function ConditionsChecklistScreen() {
     await saveConfessionConditions(defaultConfessionConditions);
     await saveIndulgenceConditions(defaultIndulgenceConditions);
     await saveSinList([]);
-    await storage.set(storageKeys.mortalSinEvents, []);
+    await saveMortalSinEvents([]);
 
     for (const event of mortalEvents) {
       await cancelMortalSinReminders(event.id);

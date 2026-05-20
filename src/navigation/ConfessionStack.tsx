@@ -11,10 +11,11 @@ export const ConfessionStack = () => (
     screenOptions={{
       headerStyle: { backgroundColor: "#FAF7F2" },
       headerTintColor: "#7B1F2E",
+      headerBackTitle: "",
       contentStyle: { backgroundColor: "#FAF7F2" },
     }}
   >
-    <Stack.Screen name="ConfessionList" component={ConfessionListScreen} options={{ title: "My Confession List" }} />
+    <Stack.Screen name="ConfessionList" component={ConfessionListScreen} options={{ headerShown: false }} />
     <Stack.Screen name="AddSin" component={AddSinScreen} options={{ title: "Add Sin" }} />
   </Stack.Navigator>
 );

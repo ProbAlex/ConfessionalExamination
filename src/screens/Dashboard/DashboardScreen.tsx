@@ -74,7 +74,7 @@ export default function DashboardScreen() {
   const previewText = latestEntry ? journalContentPreview(latestEntry.content, 120) : null;
 
   return (
-    <Screen>
+    <Screen edges={["top", "left", "right"]}>
       <View style={styles.header}>
         <View>
           <Text style={styles.kicker}>Confession</Text>

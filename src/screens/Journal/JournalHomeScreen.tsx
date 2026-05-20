@@ -20,7 +20,7 @@ export default function JournalHomeScreen() {
   );
 
   return (
-    <Screen scrollable={false}>
+    <Screen scrollable={false} edges={["top", "left", "right"]}>
       <View style={styles.header}>
         <View>
           <Text style={styles.title}>Journal</Text>

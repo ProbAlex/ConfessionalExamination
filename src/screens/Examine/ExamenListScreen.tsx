@@ -20,7 +20,7 @@ export default function ExamenListScreen() {
   const session = useExamenSessionContext();
 
   return (
-    <Screen scrollable={false}>
+    <Screen scrollable={false} edges={["top", "left", "right"]}>
       <SectionList
         sections={examenCategories.map((category) => ({
           title: category.title,
@@ -75,7 +75,7 @@ export default function ExamenListScreen() {
           );
         }}
         ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
-        contentContainerStyle={{ paddingBottom: 100, gap: spacing.sm }}
+        contentContainerStyle={{ paddingBottom: 140, gap: spacing.sm }}
         ListHeaderComponent={
           <View style={styles.header}>
             <Text style={styles.title}>Examination of Conscience</Text>
@@ -107,6 +107,7 @@ const styles = StyleSheet.create({
     lineHeight: 20,
   },
   sectionHeader: {
+    backgroundColor: colors.ivory,
     paddingTop: spacing.md,
     paddingBottom: spacing.xs,
   },

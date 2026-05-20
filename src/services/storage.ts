@@ -109,5 +109,6 @@ export const storageKeys = {
   journalEntries: "@confessio/journal_entries",
   scheduledNotifications: "@confessio/scheduled_notifications",
   examenHistory: "@confessio/examen_history",
+  examenDraft: "@confessio/examen_draft",
   settings: "@confessio/settings",
 } as const;

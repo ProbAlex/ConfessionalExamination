@@ -1,5 +1,6 @@
-import { useEffect, useState } from "react";
+import { useCallback, useState } from "react";
 import { StyleSheet, Text } from "react-native";
+import { useFocusEffect } from "@react-navigation/native";
 import { differenceInDays } from "date-fns";
 
 import { Card } from "@/components/Card";
@@ -9,18 +10,22 @@ import { colors } from "@/theme/colors";
 export const MortalSinAlertCard = () => {
   const [message, setMessage] = useState<string | null>(null);
 
-  useEffect(() => {
-    void loadMortalSinEvents().then((events) => {
-      if (!events.length) {
-        setMessage(null);
-        return;
-      }
+  // useFocusEffect fires every time the parent screen (Dashboard) gains focus,
+  // so the card hides immediately after a confession clears the events.
+  useFocusEffect(
+    useCallback(() => {
+      void loadMortalSinEvents().then((events) => {
+        if (!events.length) {
+          setMessage(null);
+          return;
+        }
 
-      const earliest = events.reduce((current, event) => (event.committed_at < current.committed_at ? event : current));
-      const days = differenceInDays(new Date(), new Date(earliest.committed_at));
-      setMessage(`You have logged a mortal sin. Seek confession soon. ${days} day${days === 1 ? "" : "s"} since the earliest event.`);
-    });
-  }, []);
+        const earliest = events.reduce((current, event) => (event.committed_at < current.committed_at ? event : current));
+        const days = differenceInDays(new Date(), new Date(earliest.committed_at));
+        setMessage(`You have logged a mortal sin. Seek confession soon. ${days} day${days === 1 ? "" : "s"} since the earliest event.`);
+      });
+    }, []),
+  );
 
   if (!message) {
     return null;

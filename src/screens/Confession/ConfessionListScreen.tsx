@@ -77,69 +77,92 @@ export default function ConfessionListScreen() {
     { title: "Venial Sins", data: venialSins },
   ];
 
-  return (
-    <Screen>
+  const listHeader = (
+    <View style={styles.headerBlock}>
       <View style={styles.header}>
         <Text style={styles.title}>My Confession List</Text>
         <Text style={styles.clear} onPress={() => void clearAll()}>Clear All</Text>
       </View>
-
       {!sins.length ? (
         <Card>
           <Text style={styles.emptyTitle}>Your list is clear.</Text>
           <Text style={styles.emptyBody}>Begin an Examination to prepare your conscience.</Text>
         </Card>
-      ) : (
-        <SectionList
-          sections={sections}
-          keyExtractor={(item) => item.id}
-          renderSectionHeader={({ section }) => <Text style={[styles.sectionTitle, section.title === "Mortal Sins" && styles.sectionTitleMortal]}>{section.title}</Text>}
-          renderItem={({ item }) => (
-            <Swipeable
-              renderRightActions={() => (
-                <View style={styles.deleteAction}><Text style={styles.deleteText}>Delete</Text></View>
-              )}
-              onSwipeableOpen={() => {
-                void saveSinList(sins.filter((current) => current.id !== item.id));
-                setSins((current) => current.filter((existing) => existing.id !== item.id));
-              }}
-            >
-              <SinRow
-                sin={item}
-                onLongPress={item.type === "mortal" ? () => void recordRecurringMortal(item) : undefined}
-                subtitle={
-                  item.type === "mortal"
-                    ? (() => {
-                        const event = mortalEventMap[item.description.toLowerCase()];
-                        if (!event) {
-                          return "Log this mortal sin to track the indulgence window.";
-                        }
-                        const deadline = new Date(event.committed_at);
-                        deadline.setDate(deadline.getDate() + indulgenceWindowDays);
-                        const remaining = getRemainingTime(deadline);
-                        return remaining.expired
-                          ? "Plenary indulgence window expired for this sin."
-                          : `Plenary indulgence window: ${formatRemainingTime(remaining)} remaining.`;
-                      })()
-                    : undefined
-                }
-              />
-            </Swipeable>
-          )}
-          ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
-          contentContainerStyle={{ gap: spacing.sm, paddingBottom: 120 }}
-        />
-      )}
+      ) : null}
+    </View>
+  );
 
-      <View style={styles.bottomActions}>
-        <PrimaryButton label="Begin Examination" onPress={() => navigation.navigate("ExamineTab", { screen: "ExamenIntro" })} tone="secondary" />
-        <PrimaryButton label="I've Been to Confession" onPress={() => navigation.navigate("HomeTab", { screen: "ConditionsChecklist" })} />
-      </View>
+  const listFooter = (
+    <View style={styles.bottomActions}>
+      <PrimaryButton label="Begin Examination" onPress={() => navigation.navigate("ExamineTab", { screen: "ExamenIntro" })} tone="secondary" />
+      <PrimaryButton label="I've Been to Confession" onPress={() => navigation.navigate("HomeTab", { screen: "ConditionsChecklist" })} />
+    </View>
+  );
+
+  return (
+    <Screen scrollable={false} edges={["top", "left", "right"]}>
+      <SectionList
+        style={styles.list}
+        sections={sins.length ? sections : []}
+        keyExtractor={(item) => item.id}
+        ListHeaderComponent={listHeader}
+        ListFooterComponent={listFooter}
+        renderSectionHeader={({ section }) => (
+          <View style={styles.sectionHeader}>
+            <Text style={[styles.sectionTitle, section.title === "Mortal Sins" && styles.sectionTitleMortal]}>{section.title}</Text>
+          </View>
+        )}
+        renderItem={({ item }) => (
+          <Swipeable
+            renderRightActions={() => (
+              <View style={styles.deleteAction}><Text style={styles.deleteText}>Delete</Text></View>
+            )}
+            onSwipeableOpen={() => {
+              void saveSinList(sins.filter((current) => current.id !== item.id));
+              setSins((current) => current.filter((existing) => existing.id !== item.id));
+            }}
+          >
+            <SinRow
+              sin={item}
+              onLongPress={item.type === "mortal" ? () => void recordRecurringMortal(item) : undefined}
+              subtitle={
+                item.type === "mortal"
+                  ? (() => {
+                      const event = mortalEventMap[item.description.toLowerCase()];
+                      if (!event) {
+                        return "Log this mortal sin to track the indulgence window.";
+                      }
+                      const deadline = new Date(event.committed_at);
+                      deadline.setDate(deadline.getDate() + indulgenceWindowDays);
+                      const remaining = getRemainingTime(deadline);
+                      return remaining.expired
+                        ? "Plenary indulgence window expired for this sin."
+                        : `Plenary indulgence window: ${formatRemainingTime(remaining)} remaining.`;
+                    })()
+                  : undefined
+              }
+            />
+          </Swipeable>
+        )}
+        ItemSeparatorComponent={() => <View style={{ height: spacing.sm }} />}
+        contentContainerStyle={styles.listContent}
+      />
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    gap: spacing.sm,
+    paddingBottom: 140,
+  },
+  headerBlock: {
+    gap: spacing.md,
+    marginBottom: spacing.sm,
+  },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",
@@ -154,11 +177,14 @@ const styles = StyleSheet.create({
     color: colors.red,
     fontWeight: "800",
   },
+  sectionHeader: {
+    backgroundColor: colors.ivory,
+    paddingVertical: spacing.xs,
+  },
   sectionTitle: {
     fontSize: 14,
     fontWeight: "800",
     color: colors.amber,
-    marginVertical: spacing.xs,
   },
   sectionTitleMortal: {
     color: colors.red,

@@ -9,15 +9,22 @@ import { colors, spacing } from "@/theme/colors";
 
 export default function ExamenIntroScreen() {
   const navigation = useNavigation<any>();
-  const { resetSession } = useExamenSessionContext();
+  const { resetSession, hasDraft, resumeDraft } = useExamenSessionContext();
 
   return (
-    <Screen>
+    <Screen edges={["top", "left", "right"]}>
       <Card>
         <Text style={styles.prayer}>Lord, grant me light to know my sins, sorrow to reject them, and grace to begin again.</Text>
       </Card>
       <View style={styles.actions}>
         <PrimaryButton label="Begin" onPress={() => { resetSession(); navigation.navigate("ExamenList" as never); }} />
+        {hasDraft ? (
+          <PrimaryButton
+            label="Resume Draft"
+            tone="secondary"
+            onPress={async () => { await resumeDraft(); navigation.navigate("ExamenList" as never); }}
+          />
+        ) : null}
       </View>
     </Screen>
   );

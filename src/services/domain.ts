@@ -1,6 +1,7 @@
 import { storage, storageKeys } from "@/services/storage";
 import type {
   ConfessionConditions,
+  ExamenResponse,
   ExamenSessionRecord,
   IndulgenceConditions,
   JournalEntry,
@@ -53,11 +54,32 @@ export const saveMortalSinEvents = async (events: MortalSinEvent[]) => storage.s
 export const loadExamenHistory = async () => storage.get<ExamenSessionRecord[]>(storageKeys.examenHistory, []);
 export const saveExamenHistory = async (history: ExamenSessionRecord[]) => storage.set(storageKeys.examenHistory, history);
 
-export const loadJournalEntries = async () =>
-  storage.getSecure<JournalEntry[]>(storageKeys.journalEntries, []);
+/** Persists the in-progress examen responses so the session can be resumed. */
+export const saveExamenDraft = async (responses: Record<string, ExamenResponse>) =>
+  storage.set(storageKeys.examenDraft, responses);
+
+/** Returns the saved draft responses, or null if no draft exists. */
+export const loadExamenDraft = async (): Promise<Record<string, ExamenResponse> | null> =>
+  storage.get<Record<string, ExamenResponse> | null>(storageKeys.examenDraft, null);
+
+/** Removes the persisted draft after it has been resumed or completed. */
+export const clearExamenDraft = async () => storage.remove(storageKeys.examenDraft);
+
+export const loadJournalEntries = async (): Promise<JournalEntry[]> => {
+  const entries = await storage.get<JournalEntry[]>(storageKeys.journalEntries, []);
+  if (entries.length) {
+    return entries;
+  }
+  const legacy = await storage.getSecure<JournalEntry[]>(storageKeys.journalEntries, []);
+  if (legacy.length) {
+    await storage.set(storageKeys.journalEntries, legacy);
+    await storage.removeSecure(storageKeys.journalEntries);
+  }
+  return legacy;
+};
 
 export const saveJournalEntries = async (entries: JournalEntry[]) =>
-  storage.setSecure(storageKeys.journalEntries, entries);
+  storage.set(storageKeys.journalEntries, entries);
 
 export const loadSettings = async () => storage.get<SettingsState>(storageKeys.settings, defaultSettings);
 export const saveSettings = async (settings: SettingsState) => storage.set(storageKeys.settings, settings);

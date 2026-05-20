@@ -59,7 +59,7 @@ export default function ExamenResultsScreen() {
 
       <View style={styles.actions}>
         <PrimaryButton label="Add to Confession List" onPress={() => void addToConfessionList()} />
-        <PrimaryButton label="Save as Draft" onPress={async () => { await session.saveDraft(); navigation.navigate("ActOfContrition" as never); }} tone="secondary" />
+        <PrimaryButton label="Save as Draft" onPress={async () => { await session.saveDraft(); navigation.navigate("HomeTab" as never); }} tone="secondary" />
       </View>
       <Pressable onPress={() => navigation.navigate("ExamenComplete" as never)}>
         <Text style={styles.link}>Skip to complete</Text>

@@ -10,7 +10,7 @@ export default function ExamenCompleteScreen() {
   const navigation = useNavigation<any>();
 
   return (
-    <Screen>
+    <Screen edges={["top", "left", "right"]}>
       <Card>
         <Text style={styles.title}>You are ready for Confession.</Text>
         <Text style={styles.body}>Go soon, bring your prepared list, and receive the sacrament with trust.</Text>

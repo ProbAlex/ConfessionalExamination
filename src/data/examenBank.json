@@ -8,39 +8,93 @@
       "questions": [
         {
           "id": "1-1",
-          "question_text": "Have I failed to place God first, seeking security in comfort, fear, or human approval above Him?",
-          "default_type": "venial",
-          "confession_phrase": "failed to place God first, seeking security in comfort, fear, or human approval above Him"
+          "question_text": "Have I doubted or denied the existence of God?",
+          "default_type": "mortal",
+          "confession_phrase": "doubted or denied the existence of God"
         },
         {
           "id": "1-2",
-          "question_text": "Have I neglected prayer, faith, or trust in God?",
+          "question_text": "Have I deliberately entertained atheistic or agnostic thoughts without seeking resolution?",
           "default_type": "venial",
-          "confession_phrase": "neglected prayer, faith, or trust in God"
+          "confession_phrase": "deliberately entertained atheistic or agnostic thoughts without seeking resolution"
         },
         {
           "id": "1-3",
-          "question_text": "Have I knowingly turned to superstition, horoscopes, occult practices, or spiritual substitutes?",
-          "default_type": "mortal",
-          "confession_phrase": "turned to superstition, horoscopes, occult practices, or spiritual substitutes"
+          "question_text": "Have I placed excessive trust or devotion in money, career, pleasure, or another person above God?",
+          "default_type": "venial",
+          "confession_phrase": "placed excessive trust or devotion in money, career, pleasure, or another person above God"
         },
         {
           "id": "1-4",
-          "question_text": "Have I treated wealth, status, or control as my real security rather than God?",
+          "question_text": "Have I practiced superstition such as following horoscopes, lucky charms, or omens?",
           "default_type": "venial",
-          "confession_phrase": "treated wealth, status, or control as my real security rather than God"
+          "confession_phrase": "practiced superstition such as following horoscopes, lucky charms, or omens"
         },
         {
           "id": "1-5",
-          "question_text": "Have I denied the Faith, embraced heresy, or fallen into apostasy?",
-          "default_type": "mortal",
-          "confession_phrase": "denied the Faith, embraced heresy, or fallen into apostasy"
+          "question_text": "Have I consulted psychics, fortune tellers, tarot cards, or astrology?",
+          "default_type": "venial",
+          "confession_phrase": "consulted psychics, fortune tellers, tarot cards, or astrology"
         },
         {
           "id": "1-6",
-          "question_text": "Have I received a sacrament sacrilegiously or shown contempt for sacred persons, places, or things?",
+          "question_text": "Have I participated in occult practices such as witchcraft, Wicca, or satanism?",
           "default_type": "mortal",
-          "confession_phrase": "received a sacrament sacrilegiously or shown contempt for sacred persons, places, or things"
+          "confession_phrase": "participated in occult practices such as witchcraft, Wicca, or satanism"
+        },
+        {
+          "id": "1-7",
+          "question_text": "Have I used a Ouija board or engaged in séances?",
+          "default_type": "mortal",
+          "confession_phrase": "used a Ouija board or engaged in séances"
+        },
+        {
+          "id": "1-8",
+          "question_text": "Have I worshipped false gods or idols?",
+          "default_type": "mortal",
+          "confession_phrase": "worshipped false gods or idols"
+        },
+        {
+          "id": "1-9",
+          "question_text": "Have I treated created things as the ultimate source of happiness instead of God?",
+          "default_type": "venial",
+          "confession_phrase": "treated created things as the ultimate source of happiness instead of God"
+        },
+        {
+          "id": "1-10",
+          "question_text": "Have I neglected the faith through indifference or spiritual laziness?",
+          "default_type": "venial",
+          "confession_phrase": "neglected the faith through indifference or spiritual laziness"
+        },
+        {
+          "id": "1-11",
+          "question_text": "Have I despaired of God's mercy or presumed upon it?",
+          "default_type": "mortal",
+          "confession_phrase": "despaired of God's mercy or presumed upon it"
+        },
+        {
+          "id": "1-12",
+          "question_text": "Have I denied being Catholic out of shame?",
+          "default_type": "mortal",
+          "confession_phrase": "denied being Catholic out of shame"
+        },
+        {
+          "id": "1-13",
+          "question_text": "Have I joined anti-Catholic or anti-Christian groups?",
+          "default_type": "mortal",
+          "confession_phrase": "joined anti-Catholic or anti-Christian groups"
+        },
+        {
+          "id": "1-14",
+          "question_text": "Have I apostatized or formally rejected the faith?",
+          "default_type": "mortal",
+          "confession_phrase": "apostatized or formally rejected the faith"
+        },
+        {
+          "id": "1-15",
+          "question_text": "Have I failed to grow in knowledge and love of God?",
+          "default_type": "venial",
+          "confession_phrase": "failed to grow in knowledge and love of God"
         }
       ]
     },
@@ -51,33 +105,63 @@
       "questions": [
         {
           "id": "2-1",
-          "question_text": "Have I used God's name irreverently or carelessly?",
+          "question_text": "Have I used God's name in vain?",
           "default_type": "venial",
-          "confession_phrase": "used God's name irreverently or carelessly"
+          "confession_phrase": "used God's name in vain"
         },
         {
           "id": "2-2",
-          "question_text": "Have I used religious language to manipulate, boast, or deceive?",
+          "question_text": "Have I used the name of Jesus Christ disrespectfully?",
           "default_type": "venial",
-          "confession_phrase": "used religious language to manipulate, boast, or deceive"
+          "confession_phrase": "used the name of Jesus Christ disrespectfully"
         },
         {
           "id": "2-3",
-          "question_text": "Have I made promises to God and then ignored them?",
+          "question_text": "Have I used the names of Mary or the saints irreverently?",
           "default_type": "venial",
-          "confession_phrase": "made promises to God and then ignored them"
+          "confession_phrase": "used the names of Mary or the saints irreverently"
         },
         {
           "id": "2-4",
-          "question_text": "Have I blasphemed against God, the Virgin Mary, or the saints?",
+          "question_text": "Have I blasphemed God, the Church, or sacred things?",
           "default_type": "mortal",
-          "confession_phrase": "blasphemed against God, the Virgin Mary, or the saints"
+          "confession_phrase": "blasphemed God, the Church, or sacred things"
         },
         {
           "id": "2-5",
-          "question_text": "Have I broken a solemn oath or sworn falsely before God?",
+          "question_text": "Have I taken a false oath invoking God's name?",
           "default_type": "mortal",
-          "confession_phrase": "broken a solemn oath or sworn falsely before God"
+          "confession_phrase": "taken a false oath invoking God's name"
+        },
+        {
+          "id": "2-6",
+          "question_text": "Have I broken a solemn vow made to God?",
+          "default_type": "mortal",
+          "confession_phrase": "broken a solemn vow made to God"
+        },
+        {
+          "id": "2-7",
+          "question_text": "Have I broken a promise made invoking God's name?",
+          "default_type": "venial",
+          "confession_phrase": "broken a promise made invoking God's name"
+        },
+        {
+          "id": "2-8",
+          "question_text": "Have I wished evil upon others using God's name?",
+          "default_type": "mortal",
+          "confession_phrase": "wished evil upon others using God's name"
+        },
+        {
+          "id": "2-9",
+          "question_text": "Have I encouraged or participated in blasphemous speech or jokes?",
+          "default_type": "venial",
+          "confession_phrase": "encouraged or participated in blasphemous speech or jokes"
+        },
+        {
+          "id": "2-10",
+          "question_text": "Have I used sacred words mockingly or irreverently?",
+          "default_type": "venial",
+          "confession_phrase": "used sacred words mockingly or irreverently"
         }
       ]
     },
@@ -88,33 +172,69 @@
       "questions": [
         {
           "id": "3-1",
-          "question_text": "Have I missed Mass on Sundays or holy days without serious reason?",
+          "question_text": "Have I missed Mass on Sunday or a holy day without serious reason?",
           "default_type": "mortal",
-          "confession_phrase": "missed Mass on Sundays or holy days without serious reason"
+          "confession_phrase": "missed Mass on Sunday or a holy day without serious reason"
         },
         {
           "id": "3-2",
-          "question_text": "Have I been distracted or careless during Mass and prayer?",
-          "default_type": "venial",
-          "confession_phrase": "been distracted or careless during Mass and prayer"
+          "question_text": "Have I arrived at Mass significantly late without reason?",
+          "default_type": "mortal",
+          "confession_phrase": "arrived at Mass significantly late without reason"
         },
         {
           "id": "3-3",
-          "question_text": "Have I treated rest and worship as optional rather than receiving God's invitation?",
-          "default_type": "venial",
-          "confession_phrase": "treated rest and worship as optional rather than receiving God's invitation"
+          "question_text": "Have I left Mass early without serious reason?",
+          "default_type": "mortal",
+          "confession_phrase": "left Mass early without serious reason"
         },
         {
           "id": "3-4",
-          "question_text": "Have I done unnecessary servile work on Sundays or holy days?",
+          "question_text": "Have I been deliberately inattentive or irreverent at Mass?",
           "default_type": "venial",
-          "confession_phrase": "done unnecessary servile work on Sundays or holy days"
+          "confession_phrase": "been deliberately inattentive or irreverent at Mass"
         },
         {
           "id": "3-5",
-          "question_text": "Have I caused or encouraged others to miss Mass or to work on the Lord's Day?",
+          "question_text": "Have I treated Sunday as an ordinary workday without necessity?",
           "default_type": "venial",
-          "confession_phrase": "caused or encouraged others to miss Mass or to work on the Lord's Day"
+          "confession_phrase": "treated Sunday as an ordinary workday without necessity"
+        },
+        {
+          "id": "3-6",
+          "question_text": "Have I caused others to work unnecessarily on Sunday?",
+          "default_type": "venial",
+          "confession_phrase": "caused others to work unnecessarily on Sunday"
+        },
+        {
+          "id": "3-7",
+          "question_text": "Have I failed to keep Sunday as a day of rest, prayer, and worship?",
+          "default_type": "venial",
+          "confession_phrase": "failed to keep Sunday as a day of rest, prayer, and worship"
+        },
+        {
+          "id": "3-8",
+          "question_text": "Have I engaged in unnecessary commercial activity on Sunday?",
+          "default_type": "venial",
+          "confession_phrase": "engaged in unnecessary commercial activity on Sunday"
+        },
+        {
+          "id": "3-9",
+          "question_text": "Have I neglected the required Eucharistic fast?",
+          "default_type": "venial",
+          "confession_phrase": "neglected the required Eucharistic fast"
+        },
+        {
+          "id": "3-10",
+          "question_text": "Have I received Holy Communion in a state of mortal sin?",
+          "default_type": "mortal",
+          "confession_phrase": "received Holy Communion in a state of mortal sin"
+        },
+        {
+          "id": "3-11",
+          "question_text": "Have I failed to observe required days of fasting and abstinence?",
+          "default_type": "venial",
+          "confession_phrase": "failed to observe required days of fasting and abstinence"
         }
       ]
     },
@@ -125,33 +245,93 @@
       "questions": [
         {
           "id": "4-1",
-          "question_text": "Have I failed to show honor, gratitude, or patience to parents, elders, or legitimate authority?",
-          "default_type": "venial",
-          "confession_phrase": "failed to show honor, gratitude, or patience to parents, elders, or legitimate authority"
+          "question_text": "Have I disobeyed parents in serious matters?",
+          "default_type": "mortal",
+          "confession_phrase": "disobeyed parents in serious matters"
         },
         {
           "id": "4-2",
-          "question_text": "Have I been rebellious, contemptuous, or needlessly hurtful in family life?",
+          "question_text": "Have I spoken to parents with disrespect or contempt?",
           "default_type": "venial",
-          "confession_phrase": "been rebellious, contemptuous, or needlessly hurtful in family life"
+          "confession_phrase": "spoken to parents with disrespect or contempt"
         },
         {
           "id": "4-3",
-          "question_text": "Have I neglected those entrusted to my care?",
+          "question_text": "Have I neglected parents in their needs?",
           "default_type": "venial",
-          "confession_phrase": "neglected those entrusted to my care"
+          "confession_phrase": "neglected parents in their needs"
         },
         {
           "id": "4-4",
-          "question_text": "Have I disobeyed just civil or Church authority without sufficient reason?",
+          "question_text": "Have I failed to support parents materially when able?",
           "default_type": "venial",
-          "confession_phrase": "disobeyed just civil or Church authority without sufficient reason"
+          "confession_phrase": "failed to support parents materially when able"
         },
         {
           "id": "4-5",
-          "question_text": "Have I neglected the religious formation or spiritual welfare of my children or dependents?",
+          "question_text": "Have I harbored hatred or resentment toward parents?",
           "default_type": "venial",
-          "confession_phrase": "neglected the religious formation or spiritual welfare of my children or dependents"
+          "confession_phrase": "harbored hatred or resentment toward parents"
+        },
+        {
+          "id": "4-6",
+          "question_text": "Have I failed to pray for parents or family?",
+          "default_type": "venial",
+          "confession_phrase": "failed to pray for parents or family"
+        },
+        {
+          "id": "4-7",
+          "question_text": "Have I caused serious grief or scandal to my family?",
+          "default_type": "venial",
+          "confession_phrase": "caused serious grief or scandal to my family"
+        },
+        {
+          "id": "4-8",
+          "question_text": "Have I disobeyed legitimate civil authority in serious matters?",
+          "default_type": "venial",
+          "confession_phrase": "disobeyed legitimate civil authority in serious matters"
+        },
+        {
+          "id": "4-9",
+          "question_text": "Have I failed in my duties as a parent?",
+          "default_type": "venial",
+          "confession_phrase": "failed in my duties as a parent"
+        },
+        {
+          "id": "4-10",
+          "question_text": "Have I failed to raise children in the Catholic faith?",
+          "default_type": "mortal",
+          "confession_phrase": "failed to raise children in the Catholic faith"
+        },
+        {
+          "id": "4-11",
+          "question_text": "Have I set a bad example for those under my care?",
+          "default_type": "venial",
+          "confession_phrase": "set a bad example for those under my care"
+        },
+        {
+          "id": "4-12",
+          "question_text": "Have I neglected proper discipline or correction of children?",
+          "default_type": "venial",
+          "confession_phrase": "neglected proper discipline or correction of children"
+        },
+        {
+          "id": "4-13",
+          "question_text": "Have I refused proper respect to legitimate authority?",
+          "default_type": "venial",
+          "confession_phrase": "refused proper respect to legitimate authority"
+        },
+        {
+          "id": "4-14",
+          "question_text": "Have I abused authority over others?",
+          "default_type": "venial",
+          "confession_phrase": "abused authority over others"
+        },
+        {
+          "id": "4-15",
+          "question_text": "Have I neglected my civic responsibilities?",
+          "default_type": "venial",
+          "confession_phrase": "neglected my civic responsibilities"
         }
       ]
     },
@@ -162,39 +342,99 @@
       "questions": [
         {
           "id": "5-1",
-          "question_text": "Have I harmed another person through anger, harsh words, or a contemptuous spirit?",
-          "default_type": "venial",
-          "confession_phrase": "harmed another person through anger, harsh words, or a contemptuous spirit"
+          "question_text": "Have I taken or attempted to take innocent human life?",
+          "default_type": "mortal",
+          "confession_phrase": "taken or attempted to take innocent human life"
         },
         {
           "id": "5-2",
-          "question_text": "Have I nurtured resentment, a desire for revenge, or a refusal to forgive?",
-          "default_type": "venial",
-          "confession_phrase": "nurtured resentment, a desire for revenge, or a refusal to forgive"
+          "question_text": "Have I supported or cooperated in abortion?",
+          "default_type": "mortal",
+          "confession_phrase": "supported or cooperated in abortion"
         },
         {
           "id": "5-3",
-          "question_text": "Have I neglected my own health or the well-being of another?",
-          "default_type": "venial",
-          "confession_phrase": "neglected my own health or the well-being of another"
+          "question_text": "Have I endangered life through reckless behavior?",
+          "default_type": "mortal",
+          "confession_phrase": "endangered life through reckless behavior"
         },
         {
           "id": "5-4",
-          "question_text": "Have I taken, assisted in, or consented to the taking of an innocent human life?",
+          "question_text": "Have I physically harmed or assaulted another person?",
           "default_type": "mortal",
-          "confession_phrase": "taken, assisted in, or consented to the taking of an innocent human life"
+          "confession_phrase": "physically harmed or assaulted another person"
         },
         {
           "id": "5-5",
-          "question_text": "Have I abused alcohol, drugs, or other substances in ways harmful to myself or others?",
+          "question_text": "Have I harbored hatred or serious anger toward another?",
           "default_type": "venial",
-          "confession_phrase": "abused alcohol, drugs, or other substances in ways harmful to myself or others"
+          "confession_phrase": "harbored hatred or serious anger toward another"
         },
         {
           "id": "5-6",
-          "question_text": "Have I given scandal by leading others into sin through my words or bad example?",
+          "question_text": "Have I engaged in serious physical violence or fighting?",
+          "default_type": "mortal",
+          "confession_phrase": "engaged in serious physical violence or fighting"
+        },
+        {
+          "id": "5-7",
+          "question_text": "Have I bullied or intimidated others?",
           "default_type": "venial",
-          "confession_phrase": "given scandal by leading others into sin through my words or bad example"
+          "confession_phrase": "bullied or intimidated others"
+        },
+        {
+          "id": "5-8",
+          "question_text": "Have I failed to help someone in grave danger when I was able?",
+          "default_type": "mortal",
+          "confession_phrase": "failed to help someone in grave danger when I was able"
+        },
+        {
+          "id": "5-9",
+          "question_text": "Have I abused alcohol or drugs in a dangerous way?",
+          "default_type": "mortal",
+          "confession_phrase": "abused alcohol or drugs in a dangerous way"
+        },
+        {
+          "id": "5-10",
+          "question_text": "Have I used illegal drugs?",
+          "default_type": "mortal",
+          "confession_phrase": "used illegal drugs"
+        },
+        {
+          "id": "5-11",
+          "question_text": "Have I seriously neglected my personal health or engaged in self-harm?",
+          "default_type": "mortal",
+          "confession_phrase": "seriously neglected my personal health or engaged in self-harm"
+        },
+        {
+          "id": "5-12",
+          "question_text": "Have I led others into harmful or dangerous behavior?",
+          "default_type": "venial",
+          "confession_phrase": "led others into harmful or dangerous behavior"
+        },
+        {
+          "id": "5-13",
+          "question_text": "Have I acted with cruelty toward animals?",
+          "default_type": "venial",
+          "confession_phrase": "acted with cruelty toward animals"
+        },
+        {
+          "id": "5-14",
+          "question_text": "Have I wished serious harm or death upon another?",
+          "default_type": "venial",
+          "confession_phrase": "wished serious harm or death upon another"
+        },
+        {
+          "id": "5-15",
+          "question_text": "Have I incited hatred or violence?",
+          "default_type": "mortal",
+          "confession_phrase": "incited hatred or violence"
+        },
+        {
+          "id": "5-16",
+          "question_text": "Have I failed to uphold or protect human life?",
+          "default_type": "venial",
+          "confession_phrase": "failed to uphold or protect human life"
         }
       ]
     },
@@ -205,39 +445,117 @@
       "questions": [
         {
           "id": "6-1",
-          "question_text": "Have I been unchaste in thought, speech, image, or action?",
+          "question_text": "Have I engaged in sexual activity outside of marriage?",
           "default_type": "mortal",
-          "confession_phrase": "been unchaste in thought, speech, image, or action"
+          "confession_phrase": "engaged in sexual activity outside of marriage"
         },
         {
           "id": "6-2",
-          "question_text": "Have I used another person as an object rather than honoring their dignity?",
+          "question_text": "Have I committed adultery?",
           "default_type": "mortal",
-          "confession_phrase": "used another person as an object rather than honoring their dignity"
+          "confession_phrase": "committed adultery"
         },
         {
           "id": "6-3",
-          "question_text": "Have I been unfaithful in marriage, committed adultery, or encouraged impurity in another?",
+          "question_text": "Have I committed fornication?",
           "default_type": "mortal",
-          "confession_phrase": "been unfaithful in marriage, committed adultery, or encouraged impurity in another"
+          "confession_phrase": "committed fornication"
         },
         {
           "id": "6-4",
-          "question_text": "Have I viewed, sought out, or shared pornography?",
+          "question_text": "Have I engaged in masturbation?",
           "default_type": "mortal",
-          "confession_phrase": "viewed, sought out, or shared pornography"
+          "confession_phrase": "engaged in masturbation"
         },
         {
           "id": "6-5",
-          "question_text": "Have I engaged in sexual acts outside the bond of marriage?",
+          "question_text": "Have I viewed pornography?",
           "default_type": "mortal",
-          "confession_phrase": "engaged in sexual acts outside the bond of marriage"
+          "confession_phrase": "viewed pornography"
         },
         {
           "id": "6-6",
-          "question_text": "Have I used artificial contraception or sought sterilization against the natural law?",
+          "question_text": "Have I engaged in homosexual acts?",
           "default_type": "mortal",
-          "confession_phrase": "used artificial contraception or sought sterilization against the natural law"
+          "confession_phrase": "engaged in homosexual acts"
+        },
+        {
+          "id": "6-7",
+          "question_text": "Have I participated in gravely disordered sexual practices?",
+          "default_type": "mortal",
+          "confession_phrase": "participated in gravely disordered sexual practices"
+        },
+        {
+          "id": "6-8",
+          "question_text": "Have I engaged in or solicited prostitution?",
+          "default_type": "mortal",
+          "confession_phrase": "engaged in or solicited prostitution"
+        },
+        {
+          "id": "6-9",
+          "question_text": "Have I entertained or willfully indulged lustful thoughts?",
+          "default_type": "mortal",
+          "confession_phrase": "entertained or willfully indulged lustful thoughts"
+        },
+        {
+          "id": "6-10",
+          "question_text": "Have I consumed media for sexual arousal outside of marriage?",
+          "default_type": "mortal",
+          "confession_phrase": "consumed media for sexual arousal outside of marriage"
+        },
+        {
+          "id": "6-11",
+          "question_text": "Have I dressed immodestly to provoke lust?",
+          "default_type": "venial",
+          "confession_phrase": "dressed immodestly to provoke lust"
+        },
+        {
+          "id": "6-12",
+          "question_text": "Have I used artificial contraception?",
+          "default_type": "mortal",
+          "confession_phrase": "used artificial contraception"
+        },
+        {
+          "id": "6-13",
+          "question_text": "Have I violated the dignity of a spouse in sexual matters?",
+          "default_type": "mortal",
+          "confession_phrase": "violated the dignity of a spouse in sexual matters"
+        },
+        {
+          "id": "6-14",
+          "question_text": "Have I failed to guard the senses against lust?",
+          "default_type": "venial",
+          "confession_phrase": "failed to guard the senses against lust"
+        },
+        {
+          "id": "6-15",
+          "question_text": "Have I led others into sexual sin?",
+          "default_type": "mortal",
+          "confession_phrase": "led others into sexual sin"
+        },
+        {
+          "id": "6-16",
+          "question_text": "Have I engaged in sexual harassment?",
+          "default_type": "venial",
+          "confession_phrase": "engaged in sexual harassment"
+        },
+        {
+          "id": "6-17",
+          "question_text": "Have I committed or cooperated in sexual abuse or assault?",
+          "default_type": "mortal",
+          "confession_phrase": "committed or cooperated in sexual abuse or assault"
+        },
+        {
+          "id": "6-18",
+          "question_text": "Have I made crude or sexually inappropriate jokes?",
+          "default_type": "venial",
+          "confession_phrase": "made crude or sexually inappropriate jokes"
+        },
+        {
+          "id": "6-19",
+          "question_text": "Have I cohabitated outside of marriage?",
+          "default_type": "mortal",
+          "confession_phrase": "cohabitated outside of marriage"
         }
       ]
     },
@@ -248,33 +566,99 @@
       "questions": [
         {
           "id": "7-1",
-          "question_text": "Have I stolen, cheated, or kept what I should rightfully return?",
+          "question_text": "Have I stolen money or property?",
           "default_type": "mortal",
-          "confession_phrase": "stolen, cheated, or kept what I should rightfully return"
+          "confession_phrase": "stolen money or property"
         },
         {
           "id": "7-2",
-          "question_text": "Have I wasted time or resources that were not mine to waste?",
+          "question_text": "Have I shoplifted?",
           "default_type": "venial",
-          "confession_phrase": "wasted time or resources that were not mine to waste"
+          "confession_phrase": "shoplifted"
         },
         {
           "id": "7-3",
-          "question_text": "Have I injured another person's reputation, livelihood, or property?",
-          "default_type": "venial",
-          "confession_phrase": "injured another person's reputation, livelihood, or property"
+          "question_text": "Have I cheated in financial matters or contracts?",
+          "default_type": "mortal",
+          "confession_phrase": "cheated in financial matters or contracts"
         },
         {
           "id": "7-4",
-          "question_text": "Have I defrauded an employer, employee, customer, or the government?",
+          "question_text": "Have I defrauded an employer or employee?",
           "default_type": "mortal",
-          "confession_phrase": "defrauded an employer, employee, customer, or the government"
+          "confession_phrase": "defrauded an employer or employee"
         },
         {
           "id": "7-5",
-          "question_text": "Have I failed to make restitution for what I have unjustly taken or damaged?",
+          "question_text": "Have I failed to return borrowed goods?",
           "default_type": "venial",
-          "confession_phrase": "failed to make restitution for what I have unjustly taken or damaged"
+          "confession_phrase": "failed to return borrowed goods"
+        },
+        {
+          "id": "7-6",
+          "question_text": "Have I failed to make restitution for damage caused?",
+          "default_type": "venial",
+          "confession_phrase": "failed to make restitution for damage caused"
+        },
+        {
+          "id": "7-7",
+          "question_text": "Have I cheated in academics, work, or games?",
+          "default_type": "venial",
+          "confession_phrase": "cheated in academics, work, or games"
+        },
+        {
+          "id": "7-8",
+          "question_text": "Have I pirated copyrighted material?",
+          "default_type": "venial",
+          "confession_phrase": "pirated copyrighted material"
+        },
+        {
+          "id": "7-9",
+          "question_text": "Have I wasted resources irresponsibly?",
+          "default_type": "venial",
+          "confession_phrase": "wasted resources irresponsibly"
+        },
+        {
+          "id": "7-10",
+          "question_text": "Have I gambled irresponsibly?",
+          "default_type": "venial",
+          "confession_phrase": "gambled irresponsibly"
+        },
+        {
+          "id": "7-11",
+          "question_text": "Have I hoarded wealth while others were in serious need?",
+          "default_type": "venial",
+          "confession_phrase": "hoarded wealth while others were in serious need"
+        },
+        {
+          "id": "7-12",
+          "question_text": "Have I failed to give charity when able?",
+          "default_type": "venial",
+          "confession_phrase": "failed to give charity when able"
+        },
+        {
+          "id": "7-13",
+          "question_text": "Have I overcharged or exploited others financially?",
+          "default_type": "venial",
+          "confession_phrase": "overcharged or exploited others financially"
+        },
+        {
+          "id": "7-14",
+          "question_text": "Have I knowingly received stolen goods?",
+          "default_type": "venial",
+          "confession_phrase": "knowingly received stolen goods"
+        },
+        {
+          "id": "7-15",
+          "question_text": "Have I failed to make restitution for theft?",
+          "default_type": "venial",
+          "confession_phrase": "failed to make restitution for theft"
+        },
+        {
+          "id": "7-16",
+          "question_text": "Have I neglected responsibility over entrusted goods?",
+          "default_type": "venial",
+          "confession_phrase": "neglected responsibility over entrusted goods"
         }
       ]
     },
@@ -285,33 +669,93 @@
       "questions": [
         {
           "id": "8-1",
-          "question_text": "Have I lied, misrepresented facts, or spread gossip?",
+          "question_text": "Have I lied to harm another?",
           "default_type": "venial",
-          "confession_phrase": "lied, misrepresented facts, or spread gossip"
+          "confession_phrase": "lied to harm another"
         },
         {
           "id": "8-2",
-          "question_text": "Have I judged others harshly or spoken without charity?",
-          "default_type": "venial",
-          "confession_phrase": "judged others harshly or spoken without charity"
+          "question_text": "Have I committed perjury?",
+          "default_type": "mortal",
+          "confession_phrase": "committed perjury"
         },
         {
           "id": "8-3",
-          "question_text": "Have I failed to defend truth when I knew I should?",
+          "question_text": "Have I spread gossip or rumors?",
           "default_type": "venial",
-          "confession_phrase": "failed to defend truth when I knew I should"
+          "confession_phrase": "spread gossip or rumors"
         },
         {
           "id": "8-4",
-          "question_text": "Have I revealed another's hidden faults without just cause (detraction)?",
+          "question_text": "Have I revealed another's faults without just cause (detraction)?",
           "default_type": "venial",
-          "confession_phrase": "revealed another's hidden faults without just cause"
+          "confession_phrase": "revealed another's faults without just cause"
         },
         {
           "id": "8-5",
-          "question_text": "Have I made false statements that unjustly damaged another's reputation (calumny)?",
+          "question_text": "Have I made false accusations against another (calumny)?",
           "default_type": "mortal",
-          "confession_phrase": "made false statements that unjustly damaged another's reputation"
+          "confession_phrase": "made false accusations against another"
+        },
+        {
+          "id": "8-6",
+          "question_text": "Have I damaged another's reputation unjustly?",
+          "default_type": "venial",
+          "confession_phrase": "damaged another's reputation unjustly"
+        },
+        {
+          "id": "8-7",
+          "question_text": "Have I failed to defend someone's reputation when I should have?",
+          "default_type": "venial",
+          "confession_phrase": "failed to defend someone's reputation when I should have"
+        },
+        {
+          "id": "8-8",
+          "question_text": "Have I used flattery to manipulate others?",
+          "default_type": "venial",
+          "confession_phrase": "used flattery to manipulate others"
+        },
+        {
+          "id": "8-9",
+          "question_text": "Have I acted hypocritically?",
+          "default_type": "venial",
+          "confession_phrase": "acted hypocritically"
+        },
+        {
+          "id": "8-10",
+          "question_text": "Have I boasted to impress others?",
+          "default_type": "venial",
+          "confession_phrase": "boasted to impress others"
+        },
+        {
+          "id": "8-11",
+          "question_text": "Have I broken confidentiality or revealed secrets?",
+          "default_type": "venial",
+          "confession_phrase": "broken confidentiality or revealed secrets"
+        },
+        {
+          "id": "8-12",
+          "question_text": "Have I misled others through half-truths or omissions?",
+          "default_type": "venial",
+          "confession_phrase": "misled others through half-truths or omissions"
+        },
+        {
+          "id": "8-13",
+          "question_text": "Have I shared false information?",
+          "default_type": "venial",
+          "confession_phrase": "shared false information"
+        },
+        {
+          "id": "8-14",
+          "question_text": "Have I failed to correct false impressions I caused?",
+          "default_type": "venial",
+          "confession_phrase": "failed to correct false impressions I caused"
+        },
+        {
+          "id": "8-15",
+          "question_text": "Have I rashly judged others without sufficient evidence?",
+          "default_type": "venial",
+          "confession_phrase": "rashly judged others without sufficient evidence"
         }
       ]
     },
@@ -322,27 +766,63 @@
       "questions": [
         {
           "id": "9-1",
-          "question_text": "Have I cherished impure thoughts or fantasies?",
-          "default_type": "venial",
-          "confession_phrase": "cherished impure thoughts or fantasies"
+          "question_text": "Have I entertained lustful desires for someone not my spouse?",
+          "default_type": "mortal",
+          "confession_phrase": "entertained lustful desires for someone not my spouse"
         },
         {
           "id": "9-2",
-          "question_text": "Have I allowed curiosity to pull me into disordered desire?",
-          "default_type": "venial",
-          "confession_phrase": "allowed curiosity to pull me into disordered desire"
+          "question_text": "Have I fantasized sexually about someone other than my spouse?",
+          "default_type": "mortal",
+          "confession_phrase": "fantasized sexually about someone other than my spouse"
         },
         {
           "id": "9-3",
-          "question_text": "Have I failed to guard my imagination and memory with discipline?",
+          "question_text": "Have I placed myself in near occasions of sexual temptation?",
           "default_type": "venial",
-          "confession_phrase": "failed to guard my imagination and memory with discipline"
+          "confession_phrase": "placed myself in near occasions of sexual temptation"
         },
         {
           "id": "9-4",
-          "question_text": "Have I deliberately entertained impure thoughts or desires about another person?",
+          "question_text": "Have I sought inappropriate romantic or sexual attention?",
+          "default_type": "venial",
+          "confession_phrase": "sought inappropriate romantic or sexual attention"
+        },
+        {
+          "id": "9-5",
+          "question_text": "Have I failed to guard my heart and imagination against impurity?",
+          "default_type": "venial",
+          "confession_phrase": "failed to guard my heart and imagination against impurity"
+        },
+        {
+          "id": "9-6",
+          "question_text": "Have I used media to foster lustful desires?",
           "default_type": "mortal",
-          "confession_phrase": "deliberately entertained impure thoughts or desires about another person"
+          "confession_phrase": "used media to foster lustful desires"
+        },
+        {
+          "id": "9-7",
+          "question_text": "Have I failed to practice chastity appropriate to my state in life?",
+          "default_type": "mortal",
+          "confession_phrase": "failed to practice chastity appropriate to my state in life"
+        },
+        {
+          "id": "9-8",
+          "question_text": "Have I sought to become an object of another's lust?",
+          "default_type": "venial",
+          "confession_phrase": "sought to become an object of another's lust"
+        },
+        {
+          "id": "9-9",
+          "question_text": "Have I neglected custody of the eyes?",
+          "default_type": "venial",
+          "confession_phrase": "neglected custody of the eyes"
+        },
+        {
+          "id": "9-10",
+          "question_text": "Have I failed to avoid occasions of sin against purity?",
+          "default_type": "venial",
+          "confession_phrase": "failed to avoid occasions of sin against purity"
         }
       ]
     },
@@ -353,27 +833,75 @@
       "questions": [
         {
           "id": "10-1",
-          "question_text": "Have I envied another person's gifts, spouse, possessions, or success?",
+          "question_text": "Have I envied another's possessions, success, or status?",
           "default_type": "venial",
-          "confession_phrase": "envied another person's gifts, spouse, possessions, or success"
+          "confession_phrase": "envied another's possessions, success, or status"
         },
         {
           "id": "10-2",
-          "question_text": "Have I let resentment over comparison consume my peace?",
+          "question_text": "Have I desired to take what rightfully belongs to another?",
           "default_type": "venial",
-          "confession_phrase": "let resentment over comparison consume my peace"
+          "confession_phrase": "desired to take what rightfully belongs to another"
         },
         {
           "id": "10-3",
-          "question_text": "Have I failed to trust God's providence for my own path?",
+          "question_text": "Have I acted out of greed or excessive desire for wealth?",
           "default_type": "venial",
-          "confession_phrase": "failed to trust God's providence for my own path"
+          "confession_phrase": "acted out of greed or excessive desire for wealth"
         },
         {
           "id": "10-4",
-          "question_text": "Have I been driven by greed or an inordinate desire for wealth and possessions?",
+          "question_text": "Have I resented others' success or blessings?",
           "default_type": "venial",
-          "confession_phrase": "been driven by greed or an inordinate desire for wealth and possessions"
+          "confession_phrase": "resented others' success or blessings"
+        },
+        {
+          "id": "10-5",
+          "question_text": "Have I taken pleasure in another's misfortune?",
+          "default_type": "venial",
+          "confession_phrase": "taken pleasure in another's misfortune"
+        },
+        {
+          "id": "10-6",
+          "question_text": "Have I failed to practice detachment from material goods?",
+          "default_type": "venial",
+          "confession_phrase": "failed to practice detachment from material goods"
+        },
+        {
+          "id": "10-7",
+          "question_text": "Have I allowed envy to lead me to harm others?",
+          "default_type": "venial",
+          "confession_phrase": "allowed envy to lead me to harm others"
+        },
+        {
+          "id": "10-8",
+          "question_text": "Have I complained about my state in life out of ingratitude?",
+          "default_type": "venial",
+          "confession_phrase": "complained about my state in life out of ingratitude"
+        },
+        {
+          "id": "10-9",
+          "question_text": "Have I failed to rejoice in others' good fortune?",
+          "default_type": "venial",
+          "confession_phrase": "failed to rejoice in others' good fortune"
+        },
+        {
+          "id": "10-10",
+          "question_text": "Have I acted with stinginess or miserliness?",
+          "default_type": "venial",
+          "confession_phrase": "acted with stinginess or miserliness"
+        },
+        {
+          "id": "10-11",
+          "question_text": "Have I allowed materialism to overshadow my spiritual life?",
+          "default_type": "venial",
+          "confession_phrase": "allowed materialism to overshadow my spiritual life"
+        },
+        {
+          "id": "10-12",
+          "question_text": "Have I envied another's spiritual goods or blessings?",
+          "default_type": "venial",
+          "confession_phrase": "envied another's spiritual goods or blessings"
         }
       ]
     },
@@ -384,42 +912,18 @@
       "questions": [
         {
           "id": "cp-1",
-          "question_text": "Have I neglected Sunday Mass without a serious reason?",
-          "default_type": "mortal",
-          "confession_phrase": "neglected Sunday Mass without a serious reason"
-        },
-        {
-          "id": "cp-2",
           "question_text": "Have I failed to confess grave sins at least once a year?",
           "default_type": "mortal",
           "confession_phrase": "failed to confess grave sins at least once a year"
         },
         {
-          "id": "cp-3",
-          "question_text": "Have I received Holy Communion in a state of serious sin?",
-          "default_type": "mortal",
-          "confession_phrase": "received Holy Communion in a state of serious sin"
-        },
-        {
-          "id": "cp-4",
-          "question_text": "Have I failed to observe the required days of fasting and abstinence?",
-          "default_type": "venial",
-          "confession_phrase": "failed to observe the required days of fasting and abstinence"
-        },
-        {
-          "id": "cp-5",
+          "id": "cp-2",
           "question_text": "Have I withheld support for the Church and her works when I was able to give?",
           "default_type": "venial",
           "confession_phrase": "withheld support for the Church and her works when I was able to give"
         },
         {
-          "id": "cp-6",
-          "question_text": "Have I drifted into spiritual laziness rather than fostering a life of prayer?",
-          "default_type": "venial",
-          "confession_phrase": "drifted into spiritual laziness rather than fostering a life of prayer"
-        },
-        {
-          "id": "cp-7",
+          "id": "cp-3",
           "question_text": "Have I failed to receive Holy Communion at least once during the Easter season?",
           "default_type": "mortal",
           "confession_phrase": "failed to receive Holy Communion at least once during the Easter season"

@@ -1,5 +1,5 @@
-import { useEffect, useMemo, useState } from "react";
-import { Modal, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
+import { useEffect, useMemo, useRef, useState } from "react";
+import { Animated, Modal, PanResponder, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 
 import { PrimaryButton } from "@/components/PrimaryButton";
 import { examenCategories } from "@/data/examenBank";
@@ -15,6 +15,32 @@ export const QuickAddSinFAB = () => {
   const [customText, setCustomText] = useState("");
   const [type, setType] = useState<SinType>("venial");
   const [count, setCount] = useState(1);
+  const translateY = useRef(new Animated.Value(0)).current;
+
+  const closeSheet = () => {
+    translateY.setValue(0);
+    setOpen(false);
+  };
+
+  const panResponder = useRef(
+    PanResponder.create({
+      onMoveShouldSetPanResponder: (_event, gesture) => gesture.dy > 6 && Math.abs(gesture.dy) > Math.abs(gesture.dx),
+      onPanResponderMove: (_event, gesture) => {
+        if (gesture.dy > 0) {
+          translateY.setValue(gesture.dy);
+        }
+      },
+      onPanResponderRelease: (_event, gesture) => {
+        if (gesture.dy > 120 || gesture.vy > 0.8) {
+          Animated.timing(translateY, { toValue: 600, duration: 180, useNativeDriver: true }).start(() => {
+            closeSheet();
+          });
+        } else {
+          Animated.spring(translateY, { toValue: 0, useNativeDriver: true, bounciness: 4 }).start();
+        }
+      },
+    }),
+  ).current;
 
   const category = useMemo(() => examenCategories.find((item) => item.id === categoryId) ?? examenCategories[0], [categoryId]);
   const options = useMemo(() => {
@@ -61,7 +87,7 @@ export const QuickAddSinFAB = () => {
     setCustomText("");
     setCount(1);
     setType("venial");
-    setOpen(false);
+    closeSheet();
   };
 
   return (
@@ -70,9 +96,16 @@ export const QuickAddSinFAB = () => {
         <Text style={styles.plus}>+</Text>
       </Pressable>
 
-      <Modal animationType="slide" transparent visible={open} onRequestClose={() => setOpen(false)}>
-        <View style={styles.backdrop}>
-          <View style={styles.sheet}>
+      <Modal animationType="slide" transparent visible={open} onRequestClose={closeSheet}>
+        <Pressable style={styles.backdrop} onPress={closeSheet}>
+          <Animated.View
+            style={[styles.sheet, { transform: [{ translateY }] }]}
+            onStartShouldSetResponder={() => true}
+            onResponderRelease={(event) => event.stopPropagation()}
+          >
+            <View style={styles.dragHandleArea} {...panResponder.panHandlers}>
+              <View style={styles.dragHandle} />
+            </View>
             <Text style={styles.sheetTitle}>Quick Log Sin</Text>
 
             <Text style={styles.label}>Category</Text>
@@ -124,11 +157,11 @@ export const QuickAddSinFAB = () => {
             </View>
 
             <View style={styles.actions}>
-              <PrimaryButton label="Cancel" onPress={() => setOpen(false)} tone="secondary" />
+              <PrimaryButton label="Cancel" onPress={closeSheet} tone="secondary" />
               <PrimaryButton label="Save" onPress={() => void handleSave()} />
             </View>
-          </View>
-        </View>
+          </Animated.View>
+        </Pressable>
       </Modal>
     </>
   );
@@ -164,8 +197,20 @@ const styles = StyleSheet.create({
     backgroundColor: colors.ivory,
     borderTopLeftRadius: radii.xl,
     borderTopRightRadius: radii.xl,
-    padding: spacing.lg,
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.lg,
     gap: spacing.sm,
+  },
+  dragHandleArea: {
+    alignItems: "center",
+    paddingTop: spacing.sm,
+    paddingBottom: spacing.md,
+  },
+  dragHandle: {
+    width: 44,
+    height: 5,
+    borderRadius: 3,
+    backgroundColor: colors.line,
   },
   sheetTitle: {
     fontSize: 22,
