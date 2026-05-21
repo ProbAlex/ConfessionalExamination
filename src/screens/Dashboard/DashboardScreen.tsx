@@ -1,19 +1,29 @@
-import { useCallback, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { useCallback, useRef, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { useFocusEffect, useNavigation } from "@react-navigation/native";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 
 import { Card } from "@/components/Card";
 import { ConditionsBanner } from "@/components/ConditionsBanner";
 import { ConfessionTimerCard } from "@/components/ConfessionTimerCard";
 import { MortalSinAlertCard } from "@/components/MortalSinAlertCard";
 import { IndulgenceTimerCard } from "@/components/IndulgenceTimerCard";
+import { PrimaryButton } from "@/components/PrimaryButton";
 import { QuickAddSinFAB } from "@/components/QuickAddSinFAB";
 import { Screen } from "@/components/Screen";
 import { SectionTitle } from "@/components/SectionTitle";
-import { journalContentPreview, loadIndulgenceConditions, loadJournalEntries } from "@/services/domain";
+import {
+  journalContentPreview,
+  loadIndulgenceConditions,
+  loadJournalEntries,
+  loadRecurringSins,
+  loadTemptationLogs,
+  logTemptation,
+  saveRecurringSins,
+} from "@/services/domain";
 import { useConfessionTimer } from "@/hooks/useConfessionTimer";
 import { useIndulgenceTimer } from "@/hooks/useIndulgenceTimer";
-import { colors, spacing } from "@/theme/colors";
+import { colors, radii, spacing } from "@/theme/colors";
 import type { IndulgenceConditions, JournalEntry } from "@/types";
 
 const dailyPrompt = "Where did you sense God's presence today?";
@@ -54,19 +64,66 @@ const IndulgenceBanner = ({ conditions, onPress }: IndulgenceBannerProps) => {
   );
 };
 
+// ─── Temptation ranking helpers ──────────────────────────────────────────────
+
+const rankTemptationHours = (logs: string[]): Array<{ hour: number; count: number }> => {
+  const freq: Record<number, number> = {};
+  for (const iso of logs) {
+    const hour = new Date(iso).getHours();
+    freq[hour] = (freq[hour] ?? 0) + 1;
+  }
+  return Object.entries(freq)
+    .map(([h, count]) => ({ hour: Number(h), count }))
+    .sort((a, b) => b.count - a.count)
+    .slice(0, 5);
+};
+
+const formatHour = (hour: number): string => {
+  const period = hour >= 12 ? "PM" : "AM";
+  const h = hour % 12 === 0 ? 12 : hour % 12;
+  return `${h}:00 ${period}`;
+};
+
 export default function DashboardScreen() {
   const navigation = useNavigation<any>();
   const timer = useConfessionTimer();
   const indulgenceTimer = useIndulgenceTimer();
+  const tabBarHeight = useBottomTabBarHeight();
+
   const [latestEntry, setLatestEntry] = useState<JournalEntry | null>(null);
   const [indulgenceConditions, setIndulgenceConditions] = useState<IndulgenceConditions | null>(null);
+  const [recurringSins, setRecurringSins] = useState("");
+  const [temptationLogs, setTemptationLogs] = useState<string[]>([]);
+
+  // Persist the note 600 ms after the user stops typing to avoid saving on
+  // every keystroke, while keeping changes safe if the user leaves the screen.
+  const saveNoteTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useFocusEffect(
     useCallback(() => {
       void loadJournalEntries().then((entries) => setLatestEntry(entries[0] ?? null));
       void loadIndulgenceConditions().then(setIndulgenceConditions);
+      void loadRecurringSins().then(setRecurringSins);
+      void loadTemptationLogs().then(setTemptationLogs);
     }, []),
   );
+
+  const handleNoteChange = (text: string) => {
+    setRecurringSins(text);
+    if (saveNoteTimer.current) {
+      clearTimeout(saveNoteTimer.current);
+    }
+    saveNoteTimer.current = setTimeout(() => {
+      void saveRecurringSins(text);
+    }, 600);
+  };
+
+  const handleLogTemptation = async () => {
+    const next = await logTemptation();
+    setTemptationLogs(next);
+  };
+
+  const rankedHours = rankTemptationHours(temptationLogs);
 
   const allIndulgenceComplete =
     indulgenceConditions !== null && indulgenceItems.every(({ key }) => indulgenceConditions[key]);
@@ -129,7 +186,45 @@ export default function DashboardScreen() {
         )}
       </Card>
 
+      {/* ── Habitual Sins ── */}
+      <Card>
+        <SectionTitle title="Habitual Sins" subtitle="Note recurring struggles to bring to your next confession." />
+        <TextInput
+          style={styles.sinNoteInput}
+          value={recurringSins}
+          onChangeText={handleNoteChange}
+          placeholder="e.g. Pride, impatience, uncharitable thoughts…"
+          placeholderTextColor={colors.muted}
+          multiline
+          numberOfLines={4}
+          textAlignVertical="top"
+        />
+      </Card>
+
+      {/* ── Hours of Temptation ── */}
+      <Card>
+        <SectionTitle title="Hours of Temptation" subtitle="Track when you are most vulnerable to sin." />
+        <View style={styles.temptationActions}>
+          <PrimaryButton label="Log Temptation" onPress={() => void handleLogTemptation()} tone="secondary" />
+        </View>
+        <Text style={styles.peakLabel}>Peak Temptation Times</Text>
+        {rankedHours.length === 0 ? (
+          <Text style={styles.placeholder}>Log temptations to identify your most vulnerable hours.</Text>
+        ) : (
+          rankedHours.map((item, index) => (
+            <View key={item.hour} style={styles.rankRow}>
+              <Text style={styles.rankIndex}>{index + 1}.</Text>
+              <Text style={styles.rankHour}>{formatHour(item.hour)}</Text>
+              <Text style={styles.rankCount}>{item.count} {item.count === 1 ? "log" : "logs"}</Text>
+            </View>
+          ))
+        )}
+      </Card>
+
       <QuickAddSinFAB />
+
+      {/* Extra space so the last item clears the tab bar on all devices */}
+      <View style={{ height: tabBarHeight }} />
     </Screen>
   );
 }
@@ -228,5 +323,60 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
     color: colors.muted,
     fontSize: 13,
+  },
+  // ── Habitual Sins ──────────────────────────────────────────────────────────
+  sinNoteInput: {
+    backgroundColor: colors.white,
+    borderWidth: 1,
+    borderColor: colors.line,
+    borderRadius: radii.md,
+    padding: spacing.md,
+    color: colors.text,
+    fontSize: 15,
+    lineHeight: 22,
+    marginTop: spacing.sm,
+    minHeight: 100,
+  },
+  // ── Hours of Temptation ───────────────────────────────────────────────────
+  temptationActions: {
+    marginTop: spacing.sm,
+  },
+  peakLabel: {
+    fontSize: 13,
+    fontWeight: "800",
+    color: colors.muted,
+    textTransform: "uppercase",
+    letterSpacing: 0.8,
+    marginTop: spacing.md,
+    marginBottom: spacing.xs,
+  },
+  rankRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
+  },
+  rankIndex: {
+    color: colors.muted,
+    fontWeight: "800",
+    fontSize: 13,
+    width: 20,
+  },
+  rankHour: {
+    color: colors.text,
+    fontWeight: "700",
+    fontSize: 15,
+    flex: 1,
+  },
+  rankCount: {
+    color: colors.muted,
+    fontSize: 13,
+  },
+  placeholder: {
+    color: colors.muted,
+    fontSize: 14,
+    lineHeight: 20,
+    marginTop: spacing.sm,
+    fontStyle: "italic",
   },
 });

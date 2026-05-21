@@ -84,6 +84,37 @@ export const saveJournalEntries = async (entries: JournalEntry[]) =>
 export const loadSettings = async () => storage.get<SettingsState>(storageKeys.settings, defaultSettings);
 export const saveSettings = async (settings: SettingsState) => storage.set(storageKeys.settings, settings);
 
+// ─── Habitual Sins note ───────────────────────────────────────────────────────
+
+/** Loads the freeform recurring-sins note. Returns an empty string if unset. */
+export const loadRecurringSins = async () =>
+  storage.get<string>(storageKeys.recurringSinsNote, "");
+
+/** Persists the freeform recurring-sins note. */
+export const saveRecurringSins = async (note: string) =>
+  storage.set(storageKeys.recurringSinsNote, note);
+
+// ─── Temptation log ───────────────────────────────────────────────────────────
+
+/** Loads the array of ISO-timestamp strings representing logged temptations. */
+export const loadTemptationLogs = async () =>
+  storage.get<string[]>(storageKeys.temptationLogs, []);
+
+/** Overwrites the persisted temptation log array. */
+export const saveTemptationLogs = async (logs: string[]) =>
+  storage.set(storageKeys.temptationLogs, logs);
+
+/**
+ * Prepends a new timestamp for the current moment, persists it, and returns
+ * the updated array so callers can update state without a second `load` call.
+ */
+export const logTemptation = async (): Promise<string[]> => {
+  const current = await loadTemptationLogs();
+  const next = [new Date().toISOString(), ...current];
+  await saveTemptationLogs(next);
+  return next;
+};
+
 export const clearAllAppData = async () => {
   await storage.clearAll();
 };

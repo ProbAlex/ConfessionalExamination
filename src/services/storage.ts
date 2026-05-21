@@ -111,4 +111,6 @@ export const storageKeys = {
   examenHistory: "@confessio/examen_history",
   examenDraft: "@confessio/examen_draft",
   settings: "@confessio/settings",
+  recurringSinsNote: "@confessio/recurring_sins",
+  temptationLogs: "@confessio/temptation_logs",
 } as const;
