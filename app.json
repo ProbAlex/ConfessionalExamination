@@ -13,10 +13,13 @@
     },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.confessio.app"
+      "bundleIdentifier": "com.confessionexamination.dial",
+      "infoPlist": {
+        "ITSAppUsesNonExemptEncryption": false
+      }
     },
     "android": {
-      "package": "com.confessio.app"
+      "package": "com.confessionexamination.dial"
     },
     "plugins": [
       "expo-notifications",
@@ -25,7 +28,11 @@
     "extra": {
       "router": {
         "origin": false
+      },
+      "eas": {
+        "projectId": "d576b60d-c2d2-476c-ac8f-bad602f41b9d"
       }
-    }
+    },
+    "owner": "probalex"
   }
 }

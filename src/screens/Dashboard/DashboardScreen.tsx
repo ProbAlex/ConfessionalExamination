@@ -131,6 +131,7 @@ export default function DashboardScreen() {
   const previewText = latestEntry ? journalContentPreview(latestEntry.content, 120) : null;
 
   return (
+    <View style={styles.root}>
     <Screen edges={["top", "left", "right"]}>
       <View style={styles.header}>
         <View>
@@ -221,15 +222,20 @@ export default function DashboardScreen() {
         )}
       </Card>
 
-      <QuickAddSinFAB />
-
       {/* Extra space so the last item clears the tab bar on all devices */}
       <View style={{ height: tabBarHeight }} />
     </Screen>
+
+    {/* Rendered outside the ScrollView so it stays fixed on screen */}
+    <QuickAddSinFAB />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  root: {
+    flex: 1,
+  },
   header: {
     flexDirection: "row",
     justifyContent: "space-between",

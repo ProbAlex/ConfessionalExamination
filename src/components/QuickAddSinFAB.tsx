@@ -169,7 +169,9 @@ export const QuickAddSinFAB = () => {
 
 const styles = StyleSheet.create({
   fab: {
-    alignSelf: "flex-end",
+    position: "absolute",
+    right: 18,
+    bottom: 18,
     width: 58,
     height: 58,
     borderRadius: 29,
