@@ -243,7 +243,7 @@ describe("AppStoreProvider Lifecycle", () => {
     expect(result.current.penances[0].completed).toBe(true);
     expect(result.current.hasPendingPenance).toBe(false);
 
-    // Absolution can also be recorded cleanly without assigning a penance (e.g., Lutheran or no penance noted)
+    // Absolution can also be recorded cleanly without noting a penance yet
     const secondConfessionDate = "2026-05-20T18:00:00.000Z";
     await act(async () => {
       await result.current.recordConfession({ date: secondConfessionDate });
@@ -257,7 +257,11 @@ describe("AppStoreProvider Lifecycle", () => {
     await setKidModePin("4829");
     await act(async () => {
       await result.current.setHabitualSinsNote("Impatience in traffic");
-      await result.current.updateSettings({ tradition: "orthodox", dailyExamenReminder: true });
+      await result.current.updateSettings({
+        riteId: "byzantine_catholic",
+        spiritualityId: "hesychast",
+        dailyExamenReminder: true,
+      });
     });
 
     const cancelAllMock = Notifications.cancelAllScheduledNotificationsAsync as jest.Mock;

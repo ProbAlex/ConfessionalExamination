@@ -41,6 +41,13 @@ export const storageKeys = {
   examenDraft: "@confessitron/examen_draft",
   habitualSins: "@confessitron/habitual_sins",
   temptationLogs: "@confessitron/temptation_logs",
+  prayerSession: "@confessitron/prayer_session",
+  eucharisticFast: "@confessitron/eucharistic_fast",
+  virtueFocus: "@confessitron/virtue_focus",
+  parishSchedules: "@confessitron/parish_schedules",
+  prayerIntentions: "@confessitron/prayer_intentions",
+  novenas: "@confessitron/novenas",
+  customMissalNotes: "@confessitron/custom_missal_notes",
   settings: "@confessitron/settings",
   migrationV2Done: "@confessitron/migration_v2_done",
   scheduledNotifications: "@confessitron/scheduled_notifications",
@@ -220,6 +227,11 @@ const VALID_JOURNAL_MODES = new Set<JournalMode>([
   "examen",
   "ignatian_discernment",
   "spiritual_direction",
+  "lectio_divina",
+  "mental_prayer",
+  "particular_examen",
+  "salesian_bouquet",
+  "nepsis_watchfulness",
 ]);
 
 const VALID_MOODS = new Set<ConsolationState>(["consolation", "desolation", "neutral"]);

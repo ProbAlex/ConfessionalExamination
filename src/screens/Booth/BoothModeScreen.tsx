@@ -11,11 +11,6 @@ import {
 } from "react-native";
 import { useNavigation } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
-import * as Brightness from "expo-brightness";
-import {
-  activateKeepAwakeAsync,
-  deactivateKeepAwake,
-} from "expo-keep-awake";
 import { StatusBar } from "expo-status-bar";
 import { SafeAreaView, useSafeAreaInsets } from "react-native-safe-area-context";
 import {
@@ -47,7 +42,8 @@ import { BrandEmblem } from "@/components/BrandEmblem";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { QuickLogSinModal } from "@/components/QuickLogSinModal";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
+import { useSanctuaryMode } from "@/hooks/useSanctuaryMode";
 import type { RootStackParamList } from "@/navigation/types";
 import {
   computeConfessionElapsed,
@@ -63,20 +59,19 @@ import {
   type ColorPalette,
 } from "@/theme";
 import {
-  getActOfContritionVariants,
-  getDefaultRiteForTradition,
+  getActOfContritionVariantsForRite,
+  getDefaultRiteForRite,
   getRiteById,
-  getRitesForTradition,
-  getTraditionProfile,
+  getRitesForRite,
   type ClassificationTone,
+  type EffectiveTraditionProfile,
   type PrayerEntry,
   type RiteSpeaker,
   type RiteStep,
   type RiteVariant,
   type SinClassificationOption,
-  type TraditionProfile,
 } from "@/traditions";
-import type { SinEntry } from "@/types";
+import type { LiturgicalRiteId, SinEntry } from "@/types";
 
 type BoothNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -140,9 +135,26 @@ function partitionRiteSteps(steps: RiteStep[]): PartitionedRite {
   };
 }
 
+function getParallelPillCode(label: string): string {
+  const lower = label.toLowerCase();
+  if (lower.includes("latin")) {
+    return "LA";
+  }
+  if (lower.includes("slavonic")) {
+    return "SL";
+  }
+  if (lower.includes("syriac") || lower.includes("aramaic")) {
+    return "SYR";
+  }
+  if (lower.includes("greek")) {
+    return "GR";
+  }
+  return label.slice(0, 3).toUpperCase();
+}
+
 function getSpeakerBadgeMeta(
   speaker: RiteSpeaker,
-  profile: TraditionProfile,
+  profile: EffectiveTraditionProfile,
   colors: ColorPalette,
 ): { label: string; tone: BadgeTone; icon: React.ReactNode } {
   const size = 12;
@@ -257,36 +269,48 @@ function getContritionChipLabel(prayer: PrayerEntry): string {
       return "Short Scriptural";
     case "catholic_contrition_children":
       return "Children's";
+    case "ordinariate_contrition_pd":
+      return "Ordinariate";
+    case "byzantine_catholic_repentance":
+      return "Byzantine";
+    case "maronite_contrition":
+      return "Maronite";
+    case "syro_malabar_contrition":
+      return "Syro-Malabar";
     default:
       return prayer.title;
   }
 }
 
 function getClosingConfessionSentence(
-  profile: TraditionProfile,
+  riteId: LiturgicalRiteId,
   kidModeEnabled: boolean,
 ): string {
   if (kidModeEnabled) {
     return "I am sorry for these and all my sins.";
   }
-  switch (profile.id) {
-    case "catholic":
-      return "For these and all the sins of my past life, I am truly sorry.";
-    case "anglican":
-      return "For these and all other sins which I cannot now remember, I am truly sorry. I pray God to have mercy on me. I firmly intend amendment of life, and I humbly beg forgiveness of God and his Church, and ask you for counsel, direction, and absolution.";
-    case "lutheran":
-      return "I am sorry for all of this and ask for grace. I want to do better.";
-    case "orthodox":
-      return "For these and all the sins of my past life, whether in knowledge or in ignorance, I am truly sorry. Lord Jesus Christ, Son of God, have mercy on me, a sinner.";
+  switch (riteId) {
+    case "roman_ordinary":
+      return "For these and all the sins of my past life, especially those I may have forgotten, I am truly sorry.";
+    case "roman_1962":
+      return "For these and all the sins of my past life I am heartily sorry. Therefore I beseech blessed Mary ever Virgin, all the Saints, and you, Father, to pray to the Lord our God for me.";
+    case "ordinariate_dw":
+      return "For these and all my other sins which I cannot now remember, I am heartily sorry, I firmly purpose amendment of life, and I humbly ask pardon of God, and of you, Father, penance, counsel, and absolution.";
+    case "byzantine_catholic":
+      return "I have sinned, Lord, forgive me. For these and all the sins of my past life, whether in knowledge or in ignorance, I am truly sorry. Lord Jesus Christ, Son of God, have mercy on me, a sinner.";
+    case "maronite":
+      return "For these and all my sins, known and unknown, I ask God's pardon and your absolution, Father.";
+    case "syro_malabar":
+      return "For these and all the sins of my past life, I am truly sorry and ask pardon of God and penance and absolution from you, Father.";
   }
 }
 
 function splitConfessStepText(
   step: RiteStep | undefined,
-  profile: TraditionProfile,
+  riteId: LiturgicalRiteId,
   kidModeEnabled: boolean,
 ): { openingFormula?: string; closingFormula: string } {
-  const fallbackClosing = getClosingConfessionSentence(profile, kidModeEnabled);
+  const fallbackClosing = getClosingConfessionSentence(riteId, kidModeEnabled);
   if (!step) {
     return { closingFormula: fallbackClosing };
   }
@@ -309,14 +333,23 @@ function splitConfessStepText(
 
 interface RiteStepCardProps {
   step: RiteStep;
-  profile: TraditionProfile;
+  profile: EffectiveTraditionProfile;
   elapsedPhrase: string;
+  showParallelText: boolean;
+  defaultParallelLabel?: string;
 }
 
-function RiteStepCard({ step, profile, elapsedPhrase }: RiteStepCardProps) {
+function RiteStepCard({
+  step,
+  profile,
+  elapsedPhrase,
+  showParallelText,
+  defaultParallelLabel,
+}: RiteStepCardProps) {
   const { colors, type } = useTheme();
   const speakerMeta = getSpeakerBadgeMeta(step.speaker, profile, colors);
   const renderedText = step.text.replace(/\{\{ELAPSED_PHRASE\}\}/g, elapsedPhrase);
+  const parallelHeading = step.parallelLabel ?? defaultParallelLabel;
 
   return (
     <Card variant="default" padding="lg" style={styles.riteCard}>
@@ -343,6 +376,27 @@ function RiteStepCard({ step, profile, elapsedPhrase }: RiteStepCardProps) {
       <Text style={[type.prayerBody, { color: colors.textPrimary }]}>
         {renderedText}
       </Text>
+
+      {showParallelText && step.parallelText ? (
+        <View
+          style={[
+            styles.parallelBox,
+            {
+              backgroundColor: colors.bgSurfaceSubtle,
+              borderColor: colors.borderSubtle,
+            },
+          ]}
+        >
+          {parallelHeading ? (
+            <Text style={[type.caption, { color: colors.statusGold }]}>
+              {parallelHeading.toUpperCase()}
+            </Text>
+          ) : null}
+          <Text style={[type.prayerQuote, { color: colors.textSecondary }]}>
+            {step.parallelText}
+          </Text>
+        </View>
+      ) : null}
 
       {step.responseText ? (
         <View
@@ -412,6 +466,7 @@ function BoothModeInner() {
   const navigation = useNavigation<BoothNavigationProp>();
   const insets = useSafeAreaInsets();
   const { colors, type, hasSerifFont } = useTheme();
+  const effectiveProfile = useEffectiveProfile();
   const {
     lastConfessionDate,
     sinList,
@@ -423,25 +478,26 @@ function BoothModeInner() {
   } = useAppStore();
 
   const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
-  const originalBrightnessRef = useRef<number | null>(null);
-  const didDimRef = useRef(false);
-  const initialAutoDimRef = useRef(settings.boothAutoDim);
 
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
+  const { isDimmed, toggleDimmer } = useSanctuaryMode({
+    tag: KEEP_AWAKE_TAG,
+    keepAwake: settings.boothKeepAwake,
+    autoDim: settings.boothAutoDim,
+    initialOled: settings.boothAlwaysOled,
+    dimLevel: BOOTH_DIM_LEVEL,
+  });
 
   const availableRites = useMemo(
-    () => getRitesForTradition(settings.tradition),
-    [settings.tradition],
+    () => getRitesForRite(settings.riteId),
+    [settings.riteId],
   );
 
   const defaultRiteId = useMemo(() => {
     if (settings.kidModeEnabled) {
       const kidRite =
-        availableRites.find((r) => r.id === "catholic_children_first_confession") ??
-        availableRites.find((r) => r.isKidFriendly);
+        availableRites.find(
+          (r) => r.id === "catholic_children_first_confession",
+        ) ?? availableRites.find((r) => r.isKidFriendly);
       if (kidRite) {
         return kidRite.id;
       }
@@ -450,19 +506,26 @@ function BoothModeInner() {
     if (saved) {
       return saved.id;
     }
-    return getDefaultRiteForTradition(settings.tradition).id;
-  }, [availableRites, settings.kidModeEnabled, settings.riteVariantId, settings.tradition]);
+    return getDefaultRiteForRite(settings.riteId).id;
+  }, [
+    availableRites,
+    settings.kidModeEnabled,
+    settings.riteId,
+    settings.riteVariantId,
+  ]);
 
   const [selectedRiteId, setSelectedRiteId] = useState<string>(defaultRiteId);
   const [ritePickerOpen, setRitePickerOpen] = useState(false);
   const [activeStep, setActiveStep] = useState<BoothStepIndex>(0);
-  const [isDimmed, setIsDimmed] = useState(false);
   const [privacyShieldActive, setPrivacyShieldActive] = useState(false);
   const [quickAddVisible, setQuickAddVisible] = useState(false);
+  const [showParallelText, setShowParallelText] = useState<boolean>(
+    settings.calendarConfig.showParallelLiturgicalText,
+  );
 
   const contritionVariants = useMemo(
-    () => getActOfContritionVariants(settings.tradition),
-    [settings.tradition],
+    () => getActOfContritionVariantsForRite(settings.riteId),
+    [settings.riteId],
   );
 
   const defaultContritionId = useMemo(() => {
@@ -479,12 +542,16 @@ function BoothModeInner() {
       return saved.id;
     }
     return (
+      contritionVariants.find(
+        (p) => p.id === effectiveProfile.defaultActOfContritionId,
+      )?.id ??
       contritionVariants.find((p) => p.isDefaultActOfContrition)?.id ??
       contritionVariants[0]?.id ??
       ""
     );
   }, [
     contritionVariants,
+    effectiveProfile.defaultActOfContritionId,
     settings.actOfContritionId,
     settings.kidModeEnabled,
   ]);
@@ -499,7 +566,7 @@ function BoothModeInner() {
   );
   const [isRecording, setIsRecording] = useState(false);
 
-  // Sync rite / contrition defaults if tradition or kid mode changes while mounted
+  // Sync rite / contrition / parallel defaults if settings change while mounted
   useEffect(() => {
     setSelectedRiteId(defaultRiteId);
   }, [defaultRiteId]);
@@ -508,103 +575,25 @@ function BoothModeInner() {
     setSelectedContritionId(defaultContritionId);
   }, [defaultContritionId]);
 
-  // Keep screen awake during Booth Mode
   useEffect(() => {
-    if (!settings.boothKeepAwake) {
-      return;
-    }
-
-    const enableKeepAwake = async () => {
-      try {
-        await activateKeepAwakeAsync(KEEP_AWAKE_TAG);
-      } catch {
-        // Safe no-op on unsupported platforms/browsers
-      }
-    };
-
-    void enableKeepAwake();
-
-    return () => {
-      try {
-        void deactivateKeepAwake(KEEP_AWAKE_TAG).catch(() => undefined);
-      } catch {
-        // Ignore cleanup errors on unsupported platforms
-      }
-    };
-  }, [settings.boothKeepAwake]);
-
-  // Store original brightness, optionally auto-dim on mount, and ALWAYS restore on unmount
-  useEffect(() => {
-    if (Platform.OS === "web") {
-      return;
-    }
-
-    let mounted = true;
-
-    const initBrightness = async () => {
-      try {
-        const available = await Brightness.isAvailableAsync();
-        if (!mounted || !available) {
-          return;
-        }
-
-        const current = await Brightness.getBrightnessAsync();
-        if (!mounted) {
-          return;
-        }
-        if (typeof current === "number" && current >= 0 && current <= 1) {
-          originalBrightnessRef.current = current;
-        }
-
-        if (initialAutoDimRef.current) {
-          await Brightness.setBrightnessAsync(BOOTH_DIM_LEVEL);
-          if (mounted) {
-            didDimRef.current = true;
-            setIsDimmed(true);
-          }
-        }
-      } catch {
-        // Safe fallback on simulators or restricted OS contexts
-      }
-    };
-
-    void initBrightness();
-
-    return () => {
-      mounted = false;
-      if (!didDimRef.current) {
-        return;
-      }
-
-      const restoreBrightness = async () => {
-        try {
-          if (Platform.OS === "android") {
-            await Brightness.restoreSystemBrightnessAsync();
-          } else if (originalBrightnessRef.current !== null) {
-            await Brightness.setBrightnessAsync(originalBrightnessRef.current);
-          }
-        } catch {
-          if (originalBrightnessRef.current !== null) {
-            try {
-              await Brightness.setBrightnessAsync(originalBrightnessRef.current);
-            } catch {
-              // Ignore restore error on unmount
-            }
-          }
-        }
-      };
-
-      void restoreBrightness();
-    };
-  }, []);
+    setShowParallelText(settings.calendarConfig.showParallelLiturgicalText);
+  }, [settings.calendarConfig.showParallelLiturgicalText]);
 
   const activeRite: RiteVariant = useMemo(() => {
     return (
       availableRites.find((r) => r.id === selectedRiteId) ??
       getRiteById(selectedRiteId) ??
-      getDefaultRiteForTradition(settings.tradition)
+      getDefaultRiteForRite(settings.riteId)
     );
-  }, [availableRites, selectedRiteId, settings.tradition]);
+  }, [availableRites, selectedRiteId, settings.riteId]);
+
+  const parallelPillCode = useMemo(
+    () =>
+      activeRite.parallelLanguageLabel
+        ? getParallelPillCode(activeRite.parallelLanguageLabel)
+        : null,
+    [activeRite.parallelLanguageLabel],
+  );
 
   const partitionedRite = useMemo(
     () => partitionRiteSteps(activeRite.steps),
@@ -647,25 +636,26 @@ function BoothModeInner() {
   );
 
   const showSinCounts =
-    profile.features.showSinCountPicker && !settings.kidModeEnabled;
+    effectiveProfile.features.showSinCountPicker && !settings.kidModeEnabled;
 
   const resolveSinClassification = useCallback(
     (sin: SinEntry): SinClassificationOption => {
-      const exact = profile.sinClassifications.find(
+      const exact = effectiveProfile.sinClassifications.find(
         (opt) => opt.key === sin.severity,
       );
       if (exact) {
         return exact;
       }
       const fallbackKey = isGraveSeverity(sin.severity)
-        ? profile.defaultGraveSeverity
-        : profile.defaultLightSeverity;
+        ? effectiveProfile.defaultGraveSeverity
+        : effectiveProfile.defaultLightSeverity;
       return (
-        profile.sinClassifications.find((opt) => opt.key === fallbackKey) ??
-        profile.sinClassifications[0]
+        effectiveProfile.sinClassifications.find(
+          (opt) => opt.key === fallbackKey,
+        ) ?? effectiveProfile.sinClassifications[0]
       );
     },
-    [profile],
+    [effectiveProfile],
   );
 
   const handleStepChange = useCallback(
@@ -686,44 +676,33 @@ function BoothModeInner() {
     if (navigation.canGoBack()) {
       navigation.goBack();
     } else {
-      navigation.navigate("MainTabs", {
-        screen: "ConfessTab",
-        params: { screen: "ConfessHome" },
-      });
+      navigation.navigate(
+        "MainTabs",
+        {
+          screen: "ConfessTab",
+          params: { screen: "ConfessHome" },
+        },
+        { pop: true },
+      );
     }
   }, [navigation, triggerHaptic]);
 
   const handleToggleDimmer = useCallback(async () => {
     triggerHaptic("selection");
-    if (Platform.OS === "web") {
-      setIsDimmed((prev) => !prev);
-      return;
-    }
+    await toggleDimmer();
+  }, [toggleDimmer, triggerHaptic]);
 
-    try {
-      if (isDimmed) {
-        if (Platform.OS === "android") {
-          await Brightness.restoreSystemBrightnessAsync();
-        } else if (originalBrightnessRef.current !== null) {
-          await Brightness.setBrightnessAsync(originalBrightnessRef.current);
-        }
-        didDimRef.current = false;
-        setIsDimmed(false);
-      } else {
-        if (originalBrightnessRef.current === null) {
-          const current = await Brightness.getBrightnessAsync();
-          if (typeof current === "number" && current >= 0 && current <= 1) {
-            originalBrightnessRef.current = current;
-          }
-        }
-        await Brightness.setBrightnessAsync(BOOTH_DIM_LEVEL);
-        didDimRef.current = true;
-        setIsDimmed(true);
-      }
-    } catch {
-      setIsDimmed((prev) => !prev);
-    }
-  }, [isDimmed, triggerHaptic]);
+  const handleToggleParallelText = useCallback(() => {
+    triggerHaptic("selection");
+    const next = !showParallelText;
+    setShowParallelText(next);
+    void updateSettings({
+      calendarConfig: {
+        ...settings.calendarConfig,
+        showParallelLiturgicalText: next,
+      },
+    });
+  }, [settings.calendarConfig, showParallelText, triggerHaptic, updateSettings]);
 
   const handleSelectRite = useCallback(
     (rite: RiteVariant) => {
@@ -776,10 +755,14 @@ function BoothModeInner() {
       });
 
       triggerHaptic("success");
-      navigation.navigate("MainTabs", {
-        screen: "TodayTab",
-        params: { screen: "TodayHome" },
-      });
+      navigation.navigate(
+        "MainTabs",
+        {
+          screen: "TodayTab",
+          params: { screen: "TodayHome" },
+        },
+        { pop: true },
+      );
     } finally {
       setIsRecording(false);
     }
@@ -803,10 +786,14 @@ function BoothModeInner() {
       () =>
         splitConfessStepText(
           partitionedRite.confessStep,
-          profile,
+          effectiveProfile.riteId,
           settings.kidModeEnabled,
         ),
-      [partitionedRite.confessStep, profile, settings.kidModeEnabled],
+      [
+        effectiveProfile.riteId,
+        partitionedRite.confessStep,
+        settings.kidModeEnabled,
+      ],
     );
 
   return (
@@ -900,6 +887,44 @@ function BoothModeInner() {
             </Pressable>
 
             <View style={styles.rightControls}>
+              {parallelPillCode && activeRite.parallelLanguageLabel ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showParallelText
+                      ? `Hide parallel ${activeRite.parallelLanguageLabel} text`
+                      : `Show parallel ${activeRite.parallelLanguageLabel} text`
+                  }
+                  accessibilityState={{ selected: showParallelText }}
+                  onPress={handleToggleParallelText}
+                  style={({ pressed }) => [
+                    styles.parallelTogglePill,
+                    {
+                      backgroundColor: showParallelText
+                        ? colors.bgTintGold
+                        : colors.bgSurface,
+                      borderColor: showParallelText
+                        ? colors.statusGold
+                        : colors.borderSubtle,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      type.badge,
+                      {
+                        color: showParallelText
+                          ? colors.statusGold
+                          : colors.textSecondary,
+                      },
+                    ]}
+                  >
+                    {parallelPillCode}
+                  </Text>
+                </Pressable>
+              ) : null}
+
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -978,7 +1003,7 @@ function BoothModeInner() {
               ]}
             >
               <Text style={[type.caption, { color: colors.textTertiary }]}>
-                SELECT RITE VARIANT · {profile.name.toUpperCase()}
+                SELECT RITE VARIANT · {effectiveProfile.shortName.toUpperCase()}
               </Text>
               {availableRites.map((rite) => {
                 const selected = rite.id === activeRite.id;
@@ -1109,6 +1134,11 @@ function BoothModeInner() {
                 <Text style={[type.caption, { color: colors.textTertiary }]}>
                   {activeRite.source}
                 </Text>
+                {activeRite.copyrightNotice ? (
+                  <Text style={[type.caption, { color: colors.textTertiary }]}>
+                    {activeRite.copyrightNotice}
+                  </Text>
+                ) : null}
               </View>
 
               {activeRite.openingNote ? (
@@ -1125,8 +1155,10 @@ function BoothModeInner() {
                 <RiteStepCard
                   key={step.id}
                   step={step}
-                  profile={profile}
+                  profile={effectiveProfile}
                   elapsedPhrase={elapsed.boothPhrase}
+                  showParallelText={showParallelText}
+                  defaultParallelLabel={activeRite.parallelLanguageLabel}
                 />
               ))}
             </View>
@@ -1136,27 +1168,31 @@ function BoothModeInner() {
           {activeStep === 1 ? (
             <View style={styles.stepSection}>
               {partitionedRite.confessStep ? (
-                <Card variant="subtle" padding="md" style={styles.confessIntroCard}>
+                <Card
+                  variant="subtle"
+                  padding="md"
+                  style={styles.confessIntroCard}
+                >
                   <View style={styles.riteCardHeader}>
                     <Badge
                       label={
                         getSpeakerBadgeMeta(
                           partitionedRite.confessStep.speaker,
-                          profile,
+                          effectiveProfile,
                           colors,
                         ).label
                       }
                       tone={
                         getSpeakerBadgeMeta(
                           partitionedRite.confessStep.speaker,
-                          profile,
+                          effectiveProfile,
                           colors,
                         ).tone
                       }
                       icon={
                         getSpeakerBadgeMeta(
                           partitionedRite.confessStep.speaker,
-                          profile,
+                          effectiveProfile,
                           colors,
                         ).icon
                       }
@@ -1183,6 +1219,40 @@ function BoothModeInner() {
                     >
                       &ldquo;{confessOpeningFormula}&rdquo;
                     </Text>
+                  ) : null}
+
+                  {showParallelText &&
+                  partitionedRite.confessStep.parallelText ? (
+                    <View
+                      style={[
+                        styles.parallelBox,
+                        {
+                          backgroundColor: colors.bgSurface,
+                          borderColor: colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      {partitionedRite.confessStep.parallelLabel ??
+                      activeRite.parallelLanguageLabel ? (
+                        <Text
+                          style={[type.caption, { color: colors.statusGold }]}
+                        >
+                          {(
+                            partitionedRite.confessStep.parallelLabel ??
+                            activeRite.parallelLanguageLabel ??
+                            ""
+                          ).toUpperCase()}
+                        </Text>
+                      ) : null}
+                      <Text
+                        style={[
+                          type.prayerQuote,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        {partitionedRite.confessStep.parallelText}
+                      </Text>
+                    </View>
                   ) : null}
 
                   {partitionedRite.confessStep.note ? (
@@ -1354,7 +1424,11 @@ function BoothModeInner() {
                   })}
                 </View>
               ) : (
-                <Card variant="default" padding="lg" style={styles.emptyBoothCard}>
+                <Card
+                  variant="default"
+                  padding="lg"
+                  style={styles.emptyBoothCard}
+                >
                   <Text
                     style={[type.prayerBody, { color: colors.textSecondary }]}
                   >
@@ -1398,8 +1472,10 @@ function BoothModeInner() {
                   <RiteStepCard
                     key={step.id}
                     step={step}
-                    profile={profile}
+                    profile={effectiveProfile}
                     elapsedPhrase={elapsed.boothPhrase}
+                    showParallelText={showParallelText}
+                    defaultParallelLabel={activeRite.parallelLanguageLabel}
                   />
                 ))}
 
@@ -1496,6 +1572,47 @@ function BoothModeInner() {
                   >
                     {activeContrition.text}
                   </Text>
+
+                  {showParallelText && activeContrition.parallelText ? (
+                    <View
+                      style={[
+                        styles.parallelBox,
+                        {
+                          backgroundColor: colors.bgSurfaceSubtle,
+                          borderColor: colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      {activeContrition.parallelLabel ??
+                      activeRite.parallelLanguageLabel ? (
+                        <Text
+                          style={[type.caption, { color: colors.statusGold }]}
+                        >
+                          {(
+                            activeContrition.parallelLabel ??
+                            activeRite.parallelLanguageLabel ??
+                            ""
+                          ).toUpperCase()}
+                        </Text>
+                      ) : null}
+                      <Text
+                        style={[
+                          type.prayerQuote,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        {activeContrition.parallelText}
+                      </Text>
+                    </View>
+                  ) : null}
+
+                  {activeContrition.copyrightNotice ? (
+                    <Text
+                      style={[type.caption, { color: colors.textTertiary }]}
+                    >
+                      {activeContrition.copyrightNotice}
+                    </Text>
+                  ) : null}
                 </Card>
               ) : null}
             </View>
@@ -1509,19 +1626,26 @@ function BoothModeInner() {
                   accessibilityRole="header"
                   style={[type.screenTitle, { color: colors.textPrimary }]}
                 >
-                  Absolution & Peace
+                  Absolution &amp; Peace
                 </Text>
                 <Text style={[type.caption, { color: colors.textTertiary }]}>
                   {activeRite.source}
                 </Text>
+                {activeRite.copyrightNotice ? (
+                  <Text style={[type.caption, { color: colors.textTertiary }]}>
+                    {activeRite.copyrightNotice}
+                  </Text>
+                ) : null}
               </View>
 
               {partitionedRite.sealSteps.map((step) => (
                 <RiteStepCard
                   key={step.id}
                   step={step}
-                  profile={profile}
+                  profile={effectiveProfile}
                   elapsedPhrase={elapsed.boothPhrase}
+                  showParallelText={showParallelText}
+                  defaultParallelLabel={activeRite.parallelLanguageLabel}
                 />
               ))}
 
@@ -1535,21 +1659,22 @@ function BoothModeInner() {
                   accessibilityRole="header"
                   style={[type.cardTitle, { color: colors.textPrimary }]}
                 >
-                  Record & Remember
+                  Record &amp; Remember
                 </Text>
 
                 <View style={styles.fieldGroup}>
                   <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    {profile.terminology.penanceLabel} (Optional)
+                    {effectiveProfile.terminology.penanceLabel} (Optional)
                   </Text>
                   <TextInput
                     value={penanceText}
                     onChangeText={setPenanceText}
-                    placeholder="e.g., Three Hail Marys, Psalm 51, or an act of kindness"
+                    placeholder="e.g., Three Hail Marys, One Decade of the Rosary, or Psalm 51"
                     placeholderTextColor={colors.textTertiary}
                     autoCorrect={false}
+                    importantForAutofill="no"
                     multiline
-                    accessibilityLabel={`${profile.terminology.penanceLabel}, optional`}
+                    accessibilityLabel={`${effectiveProfile.terminology.penanceLabel}, optional`}
                     style={[
                       type.body,
                       styles.boothInput,
@@ -1572,6 +1697,7 @@ function BoothModeInner() {
                     placeholder="Optional scripture verse, encouragement, or guidance"
                     placeholderTextColor={colors.textTertiary}
                     autoCorrect={false}
+                    importantForAutofill="no"
                     multiline
                     accessibilityLabel="Confessor's counsel, optional"
                     style={[
@@ -1596,9 +1722,9 @@ function BoothModeInner() {
                   ]}
                 >
                   <Text style={[type.subhead, { color: colors.textPrimary }]}>
-                    Absolution forgives your sins immediately. Recording now
-                    resets your elapsed cadence and saves any penance above to
-                    Today.
+                    Absolution forgives your sins immediately (CCC §1449).
+                    Recording now resets your elapsed cadence and saves any
+                    penance above to Today.
                   </Text>
                 </View>
 
@@ -1847,6 +1973,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  parallelTogglePill: {
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   riteSelectorPill: {
     flex: 1,
     minHeight: layout.minTouchTarget,
@@ -1925,6 +2061,14 @@ const styles = StyleSheet.create({
   },
   riteCardHeader: {
     gap: spacing.sm,
+  },
+  parallelBox: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    gap: spacing.xs,
   },
   responseBox: {
     borderRadius: radii.md,

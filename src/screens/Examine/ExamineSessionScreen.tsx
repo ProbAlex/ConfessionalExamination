@@ -46,11 +46,10 @@ import {
 
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
-import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { MortalDiscernmentModal } from "@/components/MortalDiscernmentModal";
 import { Screen } from "@/components/Screen";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import { buildExamenCategories } from "@/data/examenCatalog";
 import type {
   ExamineStackParamList,
@@ -59,17 +58,16 @@ import type {
 } from "@/navigation/types";
 import { isGraveSeverity } from "@/services/domain";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
-import { getTraditionProfile } from "@/traditions";
 import type {
   ClassificationTone,
+  EffectiveTraditionProfile,
   ExamenCategory,
   ExamenQuestion,
   MatterGravity,
   SinClassificationOption,
   SinSeverityKey,
-  TraditionProfile,
 } from "@/traditions/types";
-import type { ExamenResponse } from "@/types";
+import type { ExamenPresetId, ExamenResponse } from "@/types";
 
 export type ExamineSessionScreenProps = CompositeScreenProps<
   NativeStackScreenProps<ExamineStackParamList, "ExamineSession">,
@@ -115,9 +113,35 @@ function getMatterGravityLabel(gravity: MatterGravity): string {
   }
 }
 
+function getSessionHeaderTitle(
+  preset: ExamenPresetId,
+  profile: EffectiveTraditionProfile,
+  kidMode: boolean,
+): string {
+  switch (preset) {
+    case "quick":
+      return "Quick Examination";
+    case "full":
+      return "Full Examination";
+    case "vocation":
+      return "State of Life";
+    case "beatitudes":
+      return kidMode ? "Beatitudes & Kindness" : "Beatitudes";
+    case "tradition_special":
+      return profile.terminology.specialExamenPackTitle;
+    case "charism_special":
+      return (
+        profile.spirituality?.examenPackTitle ??
+        "Spiritual Charism"
+      );
+    case "children":
+      return "First Confession";
+  }
+}
+
 function normalizeSeverityForProfile(
   severity: SinSeverityKey,
-  profile: TraditionProfile,
+  profile: EffectiveTraditionProfile,
 ): SinSeverityKey {
   if (profile.sinClassifications.some((option) => option.key === severity)) {
     return severity;
@@ -636,22 +660,24 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
     showToast,
   } = useAppStore();
 
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
+  const effectiveProfile = useEffectiveProfile();
 
-  const effectiveKidMode = settings.kidModeEnabled && preset !== "beatitudes";
+  const effectiveKidMode = settings.kidModeEnabled;
 
   const categories = useMemo(
     () =>
       buildExamenCategories(
-        profile,
+        effectiveProfile,
         preset,
         settings.enabledVocations,
         effectiveKidMode,
       ),
-    [profile, preset, settings.enabledVocations, effectiveKidMode],
+    [effectiveProfile, preset, settings.enabledVocations, effectiveKidMode],
+  );
+
+  const sessionHeaderTitle = useMemo(
+    () => getSessionHeaderTitle(preset, effectiveProfile, settings.kidModeEnabled),
+    [effectiveProfile, preset, settings.kidModeEnabled],
   );
 
   const flatQuestions = useMemo<FlatQuestionItem[]>(
@@ -832,7 +858,10 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
       hasInteractedRef.current = true;
       triggerHaptic("selection");
       const qId = discernmentQuestion.id;
-      const mappedSeverity = normalizeSeverityForProfile(severity, profile);
+      const mappedSeverity = normalizeSeverityForProfile(
+        severity,
+        effectiveProfile,
+      );
       setResponses((prev) => {
         const existing = prev[qId];
         return {
@@ -849,7 +878,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
       });
       setDiscernmentQuestion(null);
     },
-    [discernmentQuestion, profile, triggerHaptic],
+    [discernmentQuestion, effectiveProfile, triggerHaptic],
   );
 
   const handleCloseDiscernment = useCallback(() => {
@@ -1039,13 +1068,13 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   );
 
   const showGravityHint =
-    profile.features.showMortalVenialDiscernment &&
+    effectiveProfile.features.showMortalVenialDiscernment &&
     settings.showGravityHints &&
     !settings.kidModeEnabled;
   const showDiscernmentHelper =
-    profile.features.showMortalVenialDiscernment && !settings.kidModeEnabled;
+    effectiveProfile.features.showMortalVenialDiscernment && !settings.kidModeEnabled;
   const showCountPicker =
-    profile.features.showSinCountPicker && !settings.kidModeEnabled;
+    effectiveProfile.features.showSinCountPicker && !settings.kidModeEnabled;
 
   const renderSectionHeader = useCallback(
     ({ section }: { section: SectionListData<ExamenQuestion, ChecklistSection> }) => {
@@ -1105,9 +1134,9 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
         <QuestionCardItem
           question={item}
           response={responses[item.id]}
-          classifications={profile.sinClassifications}
+          classifications={effectiveProfile.sinClassifications}
           kidMode={settings.kidModeEnabled}
-          kidDefaultSeverity={profile.defaultLightSeverity}
+          kidDefaultSeverity={effectiveProfile.defaultLightSeverity}
           showGravityHint={showGravityHint}
           showDiscernmentHelper={showDiscernmentHelper}
           showCountPicker={showCountPicker}
@@ -1119,12 +1148,12 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
       </View>
     ),
     [
+      effectiveProfile.defaultLightSeverity,
+      effectiveProfile.sinClassifications,
       handleAdjustCount,
       handleOpenDiscernment,
       handleToggleFrequencyNote,
       handleToggleSeverity,
-      profile.defaultLightSeverity,
-      profile.sinClassifications,
       responses,
       settings.kidModeEnabled,
       showCountPicker,
@@ -1176,7 +1205,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
           >
             {viewMode === "cards" && flatQuestions.length > 0
               ? `Card ${cardIndex + 1} / ${flatQuestions.length}`
-              : `${categories.length} ${categories.length === 1 ? "Section" : "Sections"}`}
+              : sessionHeaderTitle}
           </Text>
           <Text
             style={[
@@ -1188,7 +1217,9 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
               },
             ]}
           >
-            {flaggedStats.total} noted
+            {viewMode === "checklist"
+              ? `${categories.length} ${categories.length === 1 ? "Section" : "Sections"} · ${flaggedStats.total} noted`
+              : `${flaggedStats.total} noted`}
           </Text>
         </View>
 
@@ -1262,6 +1293,8 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
               placeholderTextColor={colors.textTertiary}
               accessibilityLabel="Search examination questions"
               returnKeyType="search"
+              autoCorrect={false}
+              importantForAutofill="no"
               autoFocus
               style={[type.body, styles.searchInput, { color: colors.textPrimary }]}
             />
@@ -1381,7 +1414,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
         </Text>
         {!settings.kidModeEnabled && flaggedStats.grave > 0 ? (
           <Text style={[type.caption, { color: colors.statusDanger }]}>
-            {flaggedStats.grave} {profile.terminology.graveSinTerm.toLowerCase()}
+            {flaggedStats.grave} {effectiveProfile.terminology.graveSinTerm.toLowerCase()}
           </Text>
         ) : (
           <Text style={[type.caption, { color: colors.textTertiary }]}>
@@ -1445,27 +1478,6 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
               }
             }, 80);
           }}
-          ListHeaderComponent={
-            !settings.kidModeEnabled &&
-            profile.features.showEnumerationFreedomBanner &&
-            profile.terminology.enumerationBannerText ? (
-              <Card variant="tintedGold" padding="sm" style={styles.listBannerCard}>
-                <View style={styles.listBannerRow}>
-                  <Info size={16} color={colors.statusGold} strokeWidth={2} />
-                  <View style={styles.listBannerTextCol}>
-                    <Text style={[type.subhead, { color: colors.textPrimary, fontWeight: "600" }]}>
-                      {profile.terminology.enumerationBannerText}
-                    </Text>
-                    {profile.terminology.enumerationBannerRef ? (
-                      <Text style={[type.caption, { color: colors.textSecondary }]}>
-                        {profile.terminology.enumerationBannerRef}
-                      </Text>
-                    ) : null}
-                  </View>
-                </View>
-              </Card>
-            ) : undefined
-          }
           ListEmptyComponent={
             <EmptyState
               icon={<Search size={28} color={colors.accentPrimary} strokeWidth={2} />}
@@ -1523,9 +1535,9 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
               <QuestionCardItem
                 question={currentCard.question}
                 response={responses[currentCard.question.id]}
-                classifications={profile.sinClassifications}
+                classifications={effectiveProfile.sinClassifications}
                 kidMode={settings.kidModeEnabled}
-                kidDefaultSeverity={profile.defaultLightSeverity}
+                kidDefaultSeverity={effectiveProfile.defaultLightSeverity}
                 showGravityHint={showGravityHint}
                 showDiscernmentHelper={showDiscernmentHelper}
                 showCountPicker={showCountPicker}
@@ -1743,18 +1755,6 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.md,
     paddingBottom: spacing.xxl,
-  },
-  listBannerCard: {
-    marginBottom: spacing.md,
-  },
-  listBannerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.sm,
-  },
-  listBannerTextCol: {
-    flex: 1,
-    gap: 2,
   },
   sectionHeaderBar: {
     flexDirection: "row",

@@ -2,14 +2,28 @@ import { Platform } from "react-native";
 import { addDays } from "date-fns";
 import * as Notifications from "expo-notifications";
 
+import { computeNextParishConfessionSlot } from "@/services/domain";
 import { storage, storageKeys } from "@/services/storage";
-import type { AppNotificationGroup, SettingsState } from "@/types";
+import type {
+  AppNotificationGroup,
+  EucharisticFastState,
+  ParishConfessionSlot,
+  SettingsState,
+} from "@/types";
 
 const isWeb = Platform.OS === "web";
 
 export const ANDROID_NOTIFICATION_CHANNEL_ID = "confessitron_reminders";
 
-export type NotificationRouteTarget = "today" | "confess" | "journal_new";
+export type NotificationRouteTarget =
+  | "today"
+  | "confess"
+  | "journal_new"
+  | "pray_office"
+  | "pray_office_morning"
+  | "pray_office_compline"
+  | "pray_hub"
+  | "pray_intentions";
 
 export type NotificationPermissionState =
   | "granted"
@@ -22,6 +36,9 @@ export interface NotificationSyncSnapshot {
   lastConfessionDate: string | null;
   hasUnresolvedGraveSin: boolean;
   hasPendingPenance: boolean;
+  eucharisticFast?: EucharisticFastState | null;
+  parishSchedules?: ParishConfessionSlot[];
+  hasActiveNovenaReminder?: boolean;
 }
 
 type TrackedNotificationMap = Record<AppNotificationGroup, string[]>;
@@ -31,6 +48,10 @@ const EMPTY_TRACKED_MAP: TrackedNotificationMap = {
   grave_sin: [],
   daily_examen: [],
   penance: [],
+  daily_office: [],
+  eucharistic_fast: [],
+  parish_confession: [],
+  novena: [],
 };
 
 const ALL_GROUPS: AppNotificationGroup[] = [
@@ -38,6 +59,10 @@ const ALL_GROUPS: AppNotificationGroup[] = [
   "grave_sin",
   "daily_examen",
   "penance",
+  "daily_office",
+  "eucharistic_fast",
+  "parish_confession",
+  "novena",
 ];
 
 const FUTURE_BUFFER_MS = 60_000;
@@ -159,6 +184,10 @@ async function loadTrackedIds(): Promise<TrackedNotificationMap> {
     grave_sin: Array.isArray(stored.grave_sin) ? stored.grave_sin : [],
     daily_examen: Array.isArray(stored.daily_examen) ? stored.daily_examen : [],
     penance: Array.isArray(stored.penance) ? stored.penance : [],
+    daily_office: Array.isArray(stored.daily_office) ? stored.daily_office : [],
+    eucharistic_fast: Array.isArray(stored.eucharistic_fast) ? stored.eucharistic_fast : [],
+    parish_confession: Array.isArray(stored.parish_confession) ? stored.parish_confession : [],
+    novena: Array.isArray(stored.novena) ? stored.novena : [],
   };
 }
 
@@ -168,13 +197,14 @@ async function saveTrackedIds(map: TrackedNotificationMap): Promise<void> {
 
 /**
  * PRIVACY INVARIANT:
- * Notification copy NEVER includes user-entered sin descriptions or sensitive
- * theological terms. Discreet mode (default) uses completely neutral copy;
- * non-discreet mode uses only gentle, dignified category copy.
+ * Notification copy NEVER includes user-entered sin descriptions, prayer intention
+ * names, parish details, or sensitive theological terms. Discreet mode (default)
+ * uses completely neutral copy; non-discreet mode uses only gentle, dignified category copy.
  */
 function buildNotificationCopy(
   group: AppNotificationGroup,
   discreet: boolean,
+  variant?: "morning" | "compline",
 ): { title: string; body: string; target: NotificationRouteTarget } {
   if (discreet) {
     switch (group) {
@@ -201,6 +231,36 @@ function buildNotificationCopy(
           title: "Grace & Peace",
           body: "Take a peaceful moment to complete your reflection today.",
           target: "confess",
+        };
+      case "daily_office":
+        return {
+          title: "Grace & Peace",
+          body:
+            variant === "morning"
+              ? "Begin your morning with a quiet moment of prayer."
+              : "Close your evening in quiet peace and prayer.",
+          target:
+            variant === "morning"
+              ? "pray_office_morning"
+              : "pray_office_compline",
+        };
+      case "eucharistic_fast":
+        return {
+          title: "Grace & Peace",
+          body: "Your scheduled preparation window is now complete.",
+          target: "pray_hub",
+        };
+      case "parish_confession":
+        return {
+          title: "Grace & Peace",
+          body: "Your scheduled time for quiet reflection is approaching soon.",
+          target: "confess",
+        };
+      case "novena":
+        return {
+          title: "Grace & Peace",
+          body: "Take a peaceful moment for your daily prayer today.",
+          target: "pray_intentions",
         };
     }
   }
@@ -230,6 +290,36 @@ function buildNotificationCopy(
         body: "Take a quiet moment to complete your assigned penance.",
         target: "confess",
       };
+    case "daily_office":
+      return {
+        title: variant === "morning" ? "Morning Offering" : "Night Prayer (Compline)",
+        body:
+          variant === "morning"
+            ? "Offer your day to the Lord in peace."
+            : "Pause for Night Prayer and entrust your day to Christ.",
+        target:
+          variant === "morning"
+            ? "pray_office_morning"
+            : "pray_office_compline",
+      };
+    case "eucharistic_fast":
+      return {
+        title: "Eucharistic Fast Complete",
+        body: "Your Eucharistic fast before Holy Communion is now complete.",
+        target: "pray_hub",
+      };
+    case "parish_confession":
+      return {
+        title: "Parish Confession Reminder",
+        body: "Your saved parish Confession time begins in 30 minutes.",
+        target: "confess",
+      };
+    case "novena":
+      return {
+        title: "Daily Novena Prayer",
+        body: "Take a quiet moment to pray today's day of your novena.",
+        target: "pray_intentions",
+      };
   }
 }
 
@@ -239,8 +329,6 @@ async function cancelIdsForGroup(
 ): Promise<void> {
   const idsToCancel = new Set<string>(tracked[group]);
 
-  // Also sweep any OS-scheduled notifications tagged with this group so
-  // storage/OS drift can never leave orphaned duplicates.
   if (!isWeb && typeof Notifications.getAllScheduledNotificationsAsync === "function") {
     try {
       const scheduled = await Notifications.getAllScheduledNotificationsAsync();
@@ -277,15 +365,22 @@ export async function cancelNotificationGroup(group: AppNotificationGroup): Prom
 }
 
 /** Cancels every scheduled notification (including any legacy orphans) and clears tracking state. */
-export async function cancelAllScheduledNotifications(): Promise<void> {
-  if (!isWeb) {
-    try {
-      await Notifications.cancelAllScheduledNotificationsAsync();
-    } catch (error) {
-      warnDev("cancelAllScheduledNotificationsAsync failed", error);
-    }
-  }
-  await saveTrackedIds({ ...EMPTY_TRACKED_MAP });
+export function cancelAllScheduledNotifications(): Promise<void> {
+  const next = syncQueue
+    .catch(() => undefined)
+    .then(async () => {
+      lastHandledNotificationId = null;
+      if (!isWeb) {
+        try {
+          await Notifications.cancelAllScheduledNotificationsAsync();
+        } catch (error) {
+          warnDev("cancelAllScheduledNotificationsAsync failed", error);
+        }
+      }
+      await saveTrackedIds({ ...EMPTY_TRACKED_MAP });
+    });
+  syncQueue = next;
+  return next;
 }
 
 function clampInt(value: number, min: number, max: number): number {
@@ -330,20 +425,23 @@ async function scheduleDateNotification(
   }
 }
 
-async function scheduleDailyExamen(
+async function scheduleDailyTrigger(
+  group: AppNotificationGroup,
   hour: number,
   minute: number,
   discreet: boolean,
+  variant?: "morning" | "compline",
 ): Promise<string | null> {
-  const copy = buildNotificationCopy("daily_examen", discreet);
+  const copy = buildNotificationCopy(group, discreet, variant);
   try {
     const id = await Notifications.scheduleNotificationAsync({
       content: {
         title: copy.title,
         body: copy.body,
         data: {
-          group: "daily_examen" as AppNotificationGroup,
+          group,
           target: copy.target,
+          ...(variant ? { variant } : {}),
         },
       },
       trigger: {
@@ -357,7 +455,7 @@ async function scheduleDailyExamen(
     });
     return id;
   } catch (error) {
-    warnDev("scheduleDailyExamen failed", error);
+    warnDev(`scheduleDailyTrigger failed for "${group}"`, error);
     return null;
   }
 }
@@ -370,21 +468,36 @@ async function performSyncAllNotifications(
     return;
   }
 
-  const { settings, lastConfessionDate, hasUnresolvedGraveSin, hasPendingPenance } = snapshot;
+  const {
+    settings,
+    lastConfessionDate,
+    hasUnresolvedGraveSin,
+    hasPendingPenance,
+    eucharisticFast,
+    parishSchedules,
+    hasActiveNovenaReminder,
+  } = snapshot;
   const discreet = settings.discreetNotifications;
   const tracked = await loadTrackedIds();
 
-  // Always cancel every group first before re-scheduling enabled groups
-  // so toggling reminders never leaves orphaned duplicates.
   for (const group of ALL_GROUPS) {
     await cancelIdsForGroup(group, tracked);
   }
+
+  const hasParishReminder =
+    Array.isArray(parishSchedules) &&
+    parishSchedules.some((slot) => slot.reminderEnabled);
+  const hasFastReminder = Boolean(eucharisticFast && eucharisticFast.notifyOnComplete);
 
   const anyEnabled =
     settings.dailyExamenReminder ||
     settings.confessionReminderEnabled ||
     settings.graveSinReminderEnabled ||
-    settings.penanceReminderEnabled;
+    settings.penanceReminderEnabled ||
+    settings.dailyOfficeReminderEnabled ||
+    hasFastReminder ||
+    hasParishReminder ||
+    Boolean(hasActiveNovenaReminder);
 
   if (!anyEnabled) {
     await saveTrackedIds(tracked);
@@ -400,9 +513,10 @@ async function performSyncAllNotifications(
 
   await ensureAndroidNotificationChannel();
 
-  // 1. Daily Examen (cross-platform SchedulableTriggerInputTypes.DAILY)
+  // 1. Daily Examen (DAILY trigger)
   if (settings.dailyExamenReminder) {
-    const id = await scheduleDailyExamen(
+    const id = await scheduleDailyTrigger(
+      "daily_examen",
       settings.dailyExamenTime.hour,
       settings.dailyExamenTime.minute,
       discreet,
@@ -431,7 +545,7 @@ async function performSyncAllNotifications(
     }
   }
 
-  // 3. Unresolved grave matter reminder (discreet / gentle category copy ONLY — never sin text)
+  // 3. Unresolved grave matter reminder (discreet / gentle category copy ONLY)
   if (settings.graveSinReminderEnabled && hasUnresolvedGraveSin) {
     const nowMs = Date.now();
     const offsetsHours = [24, 72, 24 * 7];
@@ -457,6 +571,73 @@ async function performSyncAllNotifications(
     }
   }
 
+  // 5. Daily Office (Morning Offering & Night Prayer / Compline — DAILY triggers)
+  if (settings.dailyOfficeReminderEnabled) {
+    const morningTime = settings.dailyOfficeMorningTime ?? { hour: 7, minute: 30 };
+    const complineTime = settings.dailyOfficeComplineTime ?? { hour: 21, minute: 30 };
+    const morningId = await scheduleDailyTrigger(
+      "daily_office",
+      morningTime.hour,
+      morningTime.minute,
+      discreet,
+      "morning",
+    );
+    const complineId = await scheduleDailyTrigger(
+      "daily_office",
+      complineTime.hour,
+      complineTime.minute,
+      discreet,
+      "compline",
+    );
+    if (morningId) {
+      tracked.daily_office.push(morningId);
+    }
+    if (complineId) {
+      tracked.daily_office.push(complineId);
+    }
+  }
+
+  // 6. Eucharistic Fast completion (future-guarded DATE trigger)
+  if (eucharisticFast && eucharisticFast.notifyOnComplete) {
+    const target = new Date(eucharisticFast.targetCommunionAt);
+    if (!Number.isNaN(target.getTime())) {
+      const id = await scheduleDateNotification("eucharistic_fast", target, discreet);
+      if (id) {
+        tracked.eucharistic_fast.push(id);
+      }
+    }
+  }
+
+  // 7. Next Parish Confession Slot (30 minutes before upcoming saved window)
+  if (hasParishReminder && parishSchedules) {
+    const enabledSlots = parishSchedules.filter((slot) => slot.reminderEnabled);
+    const upcoming = computeNextParishConfessionSlot(enabledSlots);
+    if (upcoming) {
+      let reminderDate = new Date(upcoming.nextDate.getTime() - 30 * 60 * 1000);
+      if (reminderDate.getTime() <= Date.now() + FUTURE_BUFFER_MS) {
+        const nextWeek = computeNextParishConfessionSlot(
+          enabledSlots,
+          new Date(upcoming.nextDate.getTime() + 60_000),
+        );
+        if (nextWeek) {
+          reminderDate = new Date(nextWeek.nextDate.getTime() - 30 * 60 * 1000);
+        }
+      }
+      const id = await scheduleDateNotification("parish_confession", reminderDate, discreet);
+      if (id) {
+        tracked.parish_confession.push(id);
+      }
+    }
+  }
+
+  // 8. Active 9-Day Novena gentle daily prayer cue (DAILY trigger at 9:00 AM)
+  if (hasActiveNovenaReminder) {
+    const id = await scheduleDailyTrigger("novena", 9, 0, discreet);
+    if (id) {
+      tracked.novena.push(id);
+    }
+  }
+
   await saveTrackedIds(tracked);
 }
 
@@ -472,9 +653,20 @@ export function syncAllNotifications(snapshot: NotificationSyncSnapshot): Promis
   return next;
 }
 
-function resolveNotificationTarget(data: Record<string, unknown> | undefined): NotificationRouteTarget {
+function resolveNotificationTarget(
+  data: Record<string, unknown> | undefined,
+): NotificationRouteTarget {
   const target = data?.target;
-  if (target === "today" || target === "confess" || target === "journal_new") {
+  if (
+    target === "today" ||
+    target === "confess" ||
+    target === "journal_new" ||
+    target === "pray_office" ||
+    target === "pray_office_morning" ||
+    target === "pray_office_compline" ||
+    target === "pray_hub" ||
+    target === "pray_intentions"
+  ) {
     return target;
   }
 
@@ -482,8 +674,24 @@ function resolveNotificationTarget(data: Record<string, unknown> | undefined): N
   if (group === "daily_examen") {
     return "journal_new";
   }
-  if (group === "confession" || group === "grave_sin" || group === "penance") {
+  if (
+    group === "confession" ||
+    group === "grave_sin" ||
+    group === "penance" ||
+    group === "parish_confession"
+  ) {
     return "confess";
+  }
+  if (group === "daily_office") {
+    return data?.variant === "morning"
+      ? "pray_office_morning"
+      : "pray_office_compline";
+  }
+  if (group === "eucharistic_fast") {
+    return "pray_hub";
+  }
+  if (group === "novena") {
+    return "pray_intentions";
   }
 
   // Backward-compatible mapping for any legacy v1 payloads
@@ -498,10 +706,7 @@ function resolveNotificationTarget(data: Record<string, unknown> | undefined): N
 }
 
 /**
- * Registers tap routing for local notifications:
- * - `daily_examen` -> `"journal_new"`
- * - `confession` / `grave_sin` / `penance` -> `"confess"`
- * - default -> `"today"`
+ * Registers tap routing for local notifications across all reminder groups.
  */
 export function registerNotificationTapRouting(
   onRoute: (target: NotificationRouteTarget) => void,

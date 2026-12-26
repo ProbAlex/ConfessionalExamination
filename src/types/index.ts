@@ -1,4 +1,61 @@
-export type TraditionId = "catholic" | "orthodox" | "anglican" | "lutheran";
+export type CommunionId = "catholic";
+
+/**
+ * Alias preserved for backward compatibility with v2 imports.
+ * Confessitron is a Catholic project faithful to the Catechism of the Catholic Church.
+ */
+export type TraditionId = CommunionId;
+
+export type LiturgicalRiteId =
+  // Latin Church (CIC 1983)
+  | "roman_ordinary"
+  | "roman_1962"
+  | "ordinariate_dw"
+  // Eastern Catholic Churches sui iuris (CCEO 1990)
+  | "byzantine_catholic"
+  | "maronite"
+  | "syro_malabar";
+
+export type CanonicalCode = "cic_1983" | "cceo_1990";
+
+export type LiturgicalFamily =
+  | "roman"
+  | "byzantine"
+  | "west_syriac"
+  | "east_syriac";
+
+export type HolyDaysRegion = "US" | "CA" | "UK" | "AU" | "IE" | "UNIVERSAL";
+
+export type CalendarStyle = "gregorian" | "revised_julian" | "julian";
+
+export type PaschalionStyle = "gregorian" | "julian";
+
+export type EasternParticularLaw =
+  | "ruthenian_us"
+  | "ukrainian"
+  | "melkite"
+  | "maronite_us"
+  | "syro_malabar_us"
+  | "universal_cceo";
+
+export interface LiturgicalCalendarConfig {
+  holyDaysRegion: HolyDaysRegion;
+  calendarStyle: CalendarStyle;
+  paschalion: PaschalionStyle;
+  showVoluntaryTraditionalFasts: boolean;
+  showParallelLiturgicalText: boolean;
+  easternParticularLaw?: EasternParticularLaw;
+}
+
+export type SpiritualityId =
+  | "none"
+  | "ignatian"
+  | "benedictine"
+  | "carmelite"
+  | "dominican"
+  | "franciscan"
+  | "salesian"
+  | "hesychast";
 
 export type CommandmentNumbering = "augustinian" | "septuagint_philonic";
 
@@ -71,6 +128,7 @@ export interface ConfessionRecord {
   id: string;
   date: string;
   tradition: TraditionId;
+  riteId?: LiturgicalRiteId;
   sinCount: number;
   hadGraveMatter: boolean;
   penanceId?: string;
@@ -105,6 +163,9 @@ export interface ExamenQuestion {
   pastoralNote?: string;
   cccRef?: string;
   traditions?: TraditionId[];
+  rites?: LiturgicalRiteId[];
+  excludeRites?: LiturgicalRiteId[];
+  spiritualities?: SpiritualityId[];
   vocations?: VocationPackId[];
   isQuick?: boolean;
   isCrisisSensitive?: boolean;
@@ -139,9 +200,18 @@ export type ExamenPresetId =
   | "children"
   | "vocation"
   | "beatitudes"
-  | "tradition_special";
+  | "tradition_special"
+  | "charism_special";
 
-export type JournalMode = "examen" | "ignatian_discernment" | "spiritual_direction";
+export type JournalMode =
+  | "examen"
+  | "ignatian_discernment"
+  | "spiritual_direction"
+  | "lectio_divina"
+  | "mental_prayer"
+  | "particular_examen"
+  | "salesian_bouquet"
+  | "nepsis_watchfulness";
 
 export type ConsolationState = "consolation" | "desolation" | "neutral";
 
@@ -173,9 +243,106 @@ export type ThemeMode = "system" | "light" | "dark" | "oled";
 export type ReadingScale = "standard" | "large" | "extra_large";
 export type ConfessionCadenceDays = 14 | 30 | 45 | 60 | 365;
 
+export type PrayerCompanionMode =
+  | "rosary"
+  | "divine_mercy"
+  | "st_michael"
+  | "chotki"
+  | "kid_decade";
+
+export type RosaryMysterySetId =
+  | "joyful"
+  | "luminous"
+  | "sorrowful"
+  | "glorious";
+
+export interface PersistedPrayerSession {
+  mode: PrayerCompanionMode;
+  mysterySet?: RosaryMysterySetId;
+  chotkiTarget?: 33 | 50 | 100 | 0;
+  beadIndex: number;
+  updatedAt: string;
+  useTraditional15Cycle?: boolean;
+}
+
+export interface EucharisticFastState {
+  startedAt: string;
+  durationMinutes: number;
+  targetCommunionAt: string;
+  notifyOnComplete: boolean;
+}
+
+export type VirtueReflectionOutcome =
+  | "practiced_with_grace"
+  | "kept_trying"
+  | "entrusted_to_mercy";
+
+export interface VirtueCheckIn {
+  id: string;
+  date: string;
+  virtueId: string;
+  outcome: VirtueReflectionOutcome;
+  note?: string;
+}
+
+export interface VirtueFocusState {
+  activeVirtueId: string;
+  renewedDate?: string;
+  intentionNote?: string;
+  checkIns: VirtueCheckIn[];
+}
+
+export interface ParishConfessionSlot {
+  id: string;
+  parishName: string;
+  /** 0 = Sunday .. 6 = Saturday */
+  dayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6;
+  startHour: number;
+  startMinute: number;
+  endHour: number;
+  endMinute: number;
+  note?: string;
+  reminderEnabled: boolean;
+}
+
+export interface PrayerIntention {
+  id: string;
+  name: string;
+  category: "living" | "deceased";
+  note?: string;
+  createdAt: string;
+}
+
+export interface NovenaRecord {
+  id: string;
+  presetId: string;
+  title: string;
+  intention?: string;
+  /** Current day 1..9 */
+  currentDay: number;
+  completedDays: number[];
+  startedAt: string;
+  lastPrayedDate?: string;
+  completedAt?: string;
+  reminderEnabled: boolean;
+}
+
+export interface CustomMissalNote {
+  id: string;
+  riteId: LiturgicalRiteId;
+  sectionId: string;
+  text: string;
+  updatedAt: string;
+}
+
 export interface SettingsState {
   hasCompletedOnboarding: boolean;
+  communion: CommunionId;
   tradition: TraditionId;
+  riteId: LiturgicalRiteId;
+  calendarConfig: LiturgicalCalendarConfig;
+  spiritualityId: SpiritualityId;
+  commandmentNumberingOverride: CommandmentNumbering | null;
   riteVariantId: string;
   actOfContritionId: string;
   enabledVocations: VocationPackId[];
@@ -186,6 +353,9 @@ export interface SettingsState {
   defaultExamenView: "checklist" | "cards";
   autoSaveExamenDraft: boolean;
   autoClearSinListOnConfession: boolean;
+  useTraditional15MysteryRosary: boolean;
+  showLeoninePrayers1962: boolean;
+  eucharisticFastDurationMinutes: 60 | 180 | 360;
   appLockEnabled: boolean;
   appLockGraceSeconds: 0 | 60 | 300;
   hideInAppSwitcher: boolean;
@@ -197,6 +367,9 @@ export interface SettingsState {
   dailyExamenReminder: boolean;
   dailyExamenTime: ReminderTime;
   penanceReminderEnabled: boolean;
+  dailyOfficeReminderEnabled: boolean;
+  dailyOfficeMorningTime: ReminderTime;
+  dailyOfficeComplineTime: ReminderTime;
   themeMode: ThemeMode;
   boothAlwaysOled: boolean;
   boothAutoDim: boolean;
@@ -209,7 +382,11 @@ export type AppNotificationGroup =
   | "confession"
   | "grave_sin"
   | "daily_examen"
-  | "penance";
+  | "penance"
+  | "daily_office"
+  | "eucharistic_fast"
+  | "parish_confession"
+  | "novena";
 
 export type ConfessionElapsedStatus = "unset" | "recent" | "approaching" | "consider";
 
@@ -244,5 +421,12 @@ export interface AppDataSnapshot {
   examenDraft: ExamenDraft | null;
   habitualSinsNote: string;
   temptationLogs: TemptationLog[];
+  prayerSession: PersistedPrayerSession | null;
+  eucharisticFast: EucharisticFastState | null;
+  virtueFocus: VirtueFocusState | null;
+  parishSchedules: ParishConfessionSlot[];
+  prayerIntentions: PrayerIntention[];
+  novenas: NovenaRecord[];
+  customMissalNotes: CustomMissalNote[];
   settings: SettingsState;
 }

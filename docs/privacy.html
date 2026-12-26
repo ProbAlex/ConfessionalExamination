@@ -6,7 +6,7 @@
     <title>Privacy Policy — Confessitron</title>
     <meta
       name="description"
-      content="Privacy Policy for Confessitron (com.dialalex.confessitron). Local-only confession preparation: zero user data collected, zero accounts, zero analytics, zero ads, and zero cloud sync."
+      content="Privacy Policy for Confessitron v3.0 (com.dialalex.confessitron). Local-only Catholic confession, liturgy, and prayer companion: zero user data collected, zero accounts, zero analytics, zero location tracking, zero ads, and zero cloud sync."
     />
     <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#12100F" media="(prefers-color-scheme: dark)" />
@@ -48,8 +48,9 @@
         <h1 id="privacy-heading">Confessitron Privacy Policy</h1>
         <p class="lead">
           Confessitron is engineered from the ground up for radical, verifiable privacy. Your examination of
-          conscience, confession preparation list, penance records, and spiritual journal exist solely on your
-          device and are never transmitted to us or to any third party.
+          conscience, confession preparation list, penance records, prayer intentions, novenas, local parish
+          schedules, and spiritual journal exist solely on your device and are never transmitted to us or to
+          any third party.
         </p>
         <div class="meta-row">
           <span><strong>Application:</strong> Confessitron</span>
@@ -73,8 +74,8 @@
             <span class="pledge-desc">No email, name, login, or user profile is ever requested or created.</span>
           </li>
           <li class="pledge-item">
-            <span class="pledge-title">Zero Analytics or Ads</span>
-            <span class="pledge-desc">No third-party tracking SDKs, telemetry, crash beacons, or advertising networks.</span>
+            <span class="pledge-title">Zero Location or Ads</span>
+            <span class="pledge-desc">No GPS/location tracking, no third-party analytics SDKs, no crash beacons, and no ad networks.</span>
           </li>
           <li class="pledge-item">
             <span class="pledge-title">Zero Cloud Sync</span>
@@ -91,23 +92,43 @@
         </p>
         <ul>
           <li>Your name, email address, phone number, or contact details.</li>
-          <li>Your examination of conscience responses, sin list, confession history, penance notes, indulgence logs, or journal entries.</li>
-          <li>Device identifiers, advertising IDs, IP addresses, location data, or usage analytics.</li>
-          <li>Crash diagnostics, behavioral telemetry, or third-party attribution metrics.</li>
+          <li>
+            Your examination of conscience responses, sin list, confession history, penance notes, indulgence
+            logs, prayer intentions, novenas, local parish confession schedules, Eucharistic fast timer
+            records, virtue focus reflections, custom missal notes, prayer session progress, or journal entries.
+          </li>
+          <li>
+            GPS coordinates or location data. Local parish confession schedules are entered manually by you
+            and never involve location permissions or background tracking.
+          </li>
+          <li>Advertising IDs, IP addresses, usage analytics, crash diagnostics, or behavioral telemetry.</li>
         </ul>
         <p>
           For Apple App Store Privacy Nutrition Labels, Confessitron collects <strong>no user data</strong>
           and shares <strong>no data</strong> with third parties. To deliver stability and bug-fix updates via
           Expo Updates (<code>u.expo.dev</code>), the app may perform an anonymous update check on launch that
           sends only the installed app version, platform, and a random non-personal installation identifier —
-          never your name, account, confession list, examination responses, or journal notes.
+          never your name, account, confession list, examination responses, prayer intentions, or journal notes.
+          On Google Play Data Safety, this anonymous <code>expo-updates</code> installation identifier is
+          disclosed under <em>Device or other IDs</em> solely for app functionality (encrypted in transit,
+          never shared).
+        </p>
+        <p>
+          Confessitron also bundles the Public Domain <em>World English Bible — Catholic Edition (WEB-CE)</em>
+          and its 6-rite liturgical calendar completely offline. If you explicitly tap the optional external
+          link to view daily lectionary readings on <code>bible.usccb.org</code>, that link opens directly in
+          your device's external web browser and is governed by the USCCB website's own privacy practices.
+          Confessitron never fetches <code>bible.usccb.org</code> in the background and never tracks link taps.
         </p>
 
         <h2>2. Local-Only Device Storage &amp; Disabled Android Auto Backup</h2>
         <p>
-          All information you enter in Confessitron — including your examination drafts, confession notes,
-          assigned penances, journal reflections, and app preferences — is stored exclusively in local storage
-          sandboxed on your iPhone, iPad, or Android device.
+          All information you enter in Confessitron — including your examination drafts, sin list, confession
+          history, assigned penances, indulgence logs, prayer intentions (Living &amp; Holy Souls), 9-day
+          novenas, local parish confession schedules, Eucharistic fast timer state, virtue focus reflections,
+          custom missal notes, saved prayer companion progress, journal reflections, Catholic rite/charism
+          selections, and app preferences — is stored exclusively in local storage sandboxed on your iPhone,
+          iPad, or Android device.
         </p>
         <p>
           Because confession preparation and spiritual journaling are deeply personal, Confessitron explicitly
@@ -134,13 +155,15 @@
 
         <h2>4. Optional Discreet Local Notifications</h2>
         <p>
-          If you enable reminders (such as a confession cadence reminder, daily Examen prompt, or penance
-          follow-up), notifications are scheduled strictly on your device using native iOS and Android local
-          notification APIs. No push notification servers or device tokens are used.
+          If you opt in to reminders — including confession cadence reminders, daily Examen prompts, penance
+          follow-ups, Eucharistic fast completion alerts, parish confession schedule reminders, or daily
+          novena prayer prompts — notifications are scheduled strictly on your device using native iOS and
+          Android local notification APIs. No push notification servers or remote device tokens are used.
         </p>
         <p>
           Notifications are designed to remain discreet and <strong>never</strong> include sin descriptions,
-          examination answers, or personal journal text on your lock screen or in notification history.
+          examination answers, prayer intentions, custom missal notes, or personal journal text on your lock
+          screen or in notification history.
         </p>
 
         <h2>5. Screen Privacy Safeguards</h2>
@@ -150,30 +173,39 @@
           protections operate entirely locally.
         </p>
 
-        <h2>6. User-Initiated Manual Journal Export</h2>
+        <h2>6. User-Initiated Manual Journal Export &amp; External Links</h2>
         <p>
           Confessitron includes an optional manual journal export feature so you can save or print your own
-          Ignatian Examen and spiritual direction reflections. Exports occur only when you explicitly initiate
-          them and are handed directly to your device's native share sheet (for example, saving to local Files
-          or printing). Once you export and share a file, its handling is governed solely by the destination you
-          choose. Confessitron never uploads or retains a copy of any exported file.
+          Ignatian Examen, virtue reflections, and spiritual direction notes as Markdown (<code>.md</code>).
+          Exports occur only when you explicitly initiate them and are handed directly to your device's
+          native share sheet (for example, saving to local Files or printing). Once you export and share a
+          file, its handling is governed solely by the destination you choose. Confessitron never uploads or
+          retains a copy of any exported file.
+        </p>
+        <p>
+          Any external web links — such as the optional user-initiated link to daily readings at
+          <code>bible.usccb.org</code> or crisis-support resources (<code>988lifeline.org</code>,
+          <code>findahelpline.com</code>) — open only when tapped in your system browser and do not share any
+          data from Confessitron.
         </p>
 
         <h2>7. Children's Privacy</h2>
         <p>
           Confessitron includes an optional Kid / First Confession Mode designed for use with a parent or
           guardian. Because Confessitron collects zero personal data from any user of any age and operates
-          without accounts, cloud profiles, or tracking, no personal information from children is ever
-          collected, stored remotely, or shared.
+          without accounts, cloud profiles, location access, or tracking, no personal information from children
+          is ever collected, stored remotely, or shared.
         </p>
 
         <h2>8. Erasing Your Local Data</h2>
         <p>
           You have complete, immediate control over everything stored on your device. You can permanently erase
-          all local Confessitron data — including your sin list, confession history, penance records, journal
-          entries, and preferences — at any time inside the app under
-          <strong>Settings &rarr; Data, Export &amp; About &rarr; Manage Local Data</strong>. Uninstalling the
-          app from your device also removes its local app data.
+          all local Confessitron data — including your sin list, examination drafts, confession history,
+          penances, indulgence logs, prayer intentions, novenas, parish confession schedules, Eucharistic fast
+          timer, virtue focus reflections, custom missal notes, saved prayer sessions, journal entries, and
+          preferences — at any time inside the app under
+          <strong>Settings &rarr; Data, Export &amp; About &rarr; Erase All Local Data</strong>. Uninstalling
+          the app from your device also removes its local app data.
         </p>
 
         <h2>9. Changes to This Policy</h2>
@@ -202,7 +234,7 @@
         <div class="footer-inner">
           <div>
             <strong>Confessitron</strong> &middot; <code>com.dialalex.confessitron</code>
-            <p class="footer-note">Effective December 26, 2026 &middot; Zero Data Collected.</p>
+            <p class="footer-note">Effective December 26, 2026 &middot; Zero Personal Data Collected.</p>
           </div>
           <ul class="footer-links" aria-label="Footer navigation">
             <li><a href="index.html">Overview</a></li>

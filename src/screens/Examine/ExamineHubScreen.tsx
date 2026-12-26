@@ -15,7 +15,6 @@ import {
   FileText,
   Flame,
   Heart,
-  Info,
   Layers,
   LayoutList,
   ScrollText,
@@ -29,7 +28,7 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import { buildExamenCategories } from "@/data/examenCatalog";
 import type {
   ExamineStackParamList,
@@ -38,12 +37,8 @@ import type {
 } from "@/navigation/types";
 import { parseLocalDateOrIso } from "@/services/domain";
 import { layout, radii, spacing, useTheme } from "@/theme";
-import {
-  getPrayerById,
-  getPrayersForTradition,
-  getTraditionProfile,
-} from "@/traditions";
-import type { TraditionProfile } from "@/traditions/types";
+import { getPrayerById, getPrayersForRite } from "@/traditions";
+import type { EffectiveTraditionProfile } from "@/traditions/types";
 import type { ExamenPresetId, VocationPackId } from "@/types";
 
 export type ExamineHubScreenProps = CompositeScreenProps<
@@ -94,7 +89,7 @@ function formatEstimatedTime(preset: ExamenPresetId, questionCount: number): str
 
 function getPresetDisplayTitle(
   preset: ExamenPresetId,
-  profile: TraditionProfile,
+  profile: EffectiveTraditionProfile,
   kidMode: boolean,
 ): string {
   switch (preset) {
@@ -108,23 +103,27 @@ function getPresetDisplayTitle(
       return kidMode ? "Beatitudes & Kindness" : "Beatitudes & Works of Mercy";
     case "tradition_special":
       return profile.terminology.specialExamenPackTitle;
+    case "charism_special":
+      return (
+        profile.spirituality?.examenPackTitle ??
+        "Spiritual Charism Examination"
+      );
     case "children":
       return "Children / First Confession";
   }
 }
 
 function countCategoriesQuestions(
-  profile: TraditionProfile,
+  profile: EffectiveTraditionProfile,
   preset: ExamenPresetId,
   enabledVocations: VocationPackId[],
   kidMode: boolean,
 ): number {
-  const effectiveKidMode = kidMode && preset !== "beatitudes";
   const categories = buildExamenCategories(
     profile,
     preset,
     enabledVocations,
-    effectiveKidMode,
+    kidMode,
   );
   return categories.reduce((sum, category) => sum + category.questions.length, 0);
 }
@@ -143,18 +142,23 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
 
   const [prayerExpanded, setPrayerExpanded] = useState(false);
 
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
+  const effectiveProfile = useEffectiveProfile();
 
   const beforeExamenPrayer = useMemo(() => {
-    const traditionPrayers = getPrayersForTradition(profile.id);
+    const ritePrayers = getPrayersForRite(
+      settings.riteId,
+      settings.spiritualityId,
+    );
     return (
-      traditionPrayers.find((prayer) => prayer.category === "before_examen") ??
+      ritePrayers.find(
+        (prayer) =>
+          prayer.category === "before_examen" &&
+          Boolean(prayer.rites?.includes(settings.riteId)),
+      ) ??
+      ritePrayers.find((prayer) => prayer.category === "before_examen") ??
       getPrayerById("catholic_before_examen")
     );
-  }, [profile.id]);
+  }, [settings.riteId, settings.spiritualityId]);
 
   const activeDraftInfo = useMemo(() => {
     if (!examenDraft) {
@@ -162,8 +166,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
     }
     if (
       settings.kidModeEnabled &&
-      examenDraft.presetId !== "children" &&
-      examenDraft.presetId !== "beatitudes"
+      examenDraft.presetId !== "children"
     ) {
       return null;
     }
@@ -184,12 +187,12 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
       flaggedCount,
       presetTitle: getPresetDisplayTitle(
         examenDraft.presetId,
-        profile,
+        effectiveProfile,
         settings.kidModeEnabled,
       ),
       updatedLabel,
     };
-  }, [examenDraft, profile, settings.kidModeEnabled]);
+  }, [effectiveProfile, examenDraft, settings.kidModeEnabled]);
 
   const activeAdultVocations = useMemo(
     () =>
@@ -203,14 +206,8 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
   const presets = useMemo<PresetDefinition[]>(() => {
     if (settings.kidModeEnabled) {
       const childrenCount = countCategoriesQuestions(
-        profile,
+        effectiveProfile,
         "children",
-        settings.enabledVocations,
-        true,
-      );
-      const beatitudesCount = countCategoriesQuestions(
-        profile,
-        "beatitudes",
         settings.enabledVocations,
         true,
       );
@@ -226,56 +223,57 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
           highlighted: true,
           highlightBadge: "Recommended",
         },
-        {
-          preset: "beatitudes",
-          title: "Beatitudes & Kindness",
-          description:
-            "Follow Jesus's Beatitudes and everyday ways to show mercy, honesty, and peace.",
-          questionCount: beatitudesCount,
-          estimatedMinutes: formatEstimatedTime("beatitudes", beatitudesCount),
-        },
       ];
     }
 
     const quickCount = countCategoriesQuestions(
-      profile,
+      effectiveProfile,
       "quick",
       settings.enabledVocations,
       false,
     );
     const fullCount = countCategoriesQuestions(
-      profile,
+      effectiveProfile,
       "full",
       settings.enabledVocations,
       false,
     );
     const vocationCount = countCategoriesQuestions(
-      profile,
+      effectiveProfile,
       "vocation",
       settings.enabledVocations,
       false,
     );
     const beatitudesCount = countCategoriesQuestions(
-      profile,
+      effectiveProfile,
       "beatitudes",
       settings.enabledVocations,
       false,
     );
     const specialCount = countCategoriesQuestions(
-      profile,
+      effectiveProfile,
       "tradition_special",
       settings.enabledVocations,
       false,
     );
+    const charismCount =
+      effectiveProfile.spirituality !== null
+        ? countCategoriesQuestions(
+            effectiveProfile,
+            "charism_special",
+            settings.enabledVocations,
+            false,
+          )
+        : 0;
     const childrenCount = countCategoriesQuestions(
-      profile,
+      effectiveProfile,
       "children",
       settings.enabledVocations,
       false,
     );
 
     const numberingLabel =
-      profile.commandmentNumbering === "augustinian"
+      effectiveProfile.commandmentNumbering === "augustinian"
         ? "Augustinian numbering (I–X)"
         : "Septuagint / Philonic numbering (I–X)";
 
@@ -286,7 +284,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
             .join(", ")}.`
         : "Includes all adult states of life. Pick your specific vocation in Settings to personalize.";
 
-    return [
+    const adultPresets: PresetDefinition[] = [
       {
         preset: "quick",
         title: "Quick Examination",
@@ -301,7 +299,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
         preset: "full",
         title: "Full Ten Commandments",
         description:
-          "Thorough examination across the Decalogue, tradition pack, and active state-of-life duties.",
+          "Thorough examination across the Decalogue, rite pack, and active state-of-life duties.",
         footnote: numberingLabel,
         questionCount: fullCount,
         estimatedMinutes: formatEstimatedTime("full", fullCount),
@@ -324,24 +322,39 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
       },
       {
         preset: "tradition_special",
-        title: profile.terminology.specialExamenPackTitle,
-        description: profile.terminology.specialExamenPackDescription,
-        footnote: `${profile.shortName} Tradition`,
+        title: effectiveProfile.terminology.specialExamenPackTitle,
+        description: effectiveProfile.terminology.specialExamenPackDescription,
+        footnote: effectiveProfile.rite.shortName,
         questionCount: specialCount,
         estimatedMinutes: formatEstimatedTime("tradition_special", specialCount),
       },
-      {
-        preset: "children",
-        title: "Children / First Confession",
-        description:
-          "Gentle, family-friendly examination for children and parents preparing for First Reconciliation.",
-        questionCount: childrenCount,
-        estimatedMinutes: formatEstimatedTime("children", childrenCount),
-      },
     ];
+
+    if (effectiveProfile.spirituality !== null && charismCount > 0) {
+      adultPresets.push({
+        preset: "charism_special",
+        title: effectiveProfile.spirituality.examenPackTitle,
+        description: effectiveProfile.spirituality.examenPackDescription,
+        footnote: `${effectiveProfile.spirituality.name} Charism`,
+        highlightBadge: effectiveProfile.spirituality.shortName,
+        questionCount: charismCount,
+        estimatedMinutes: formatEstimatedTime("charism_special", charismCount),
+      });
+    }
+
+    adultPresets.push({
+      preset: "children",
+      title: "Children / First Confession",
+      description:
+        "Gentle, family-friendly examination for children and parents preparing for First Reconciliation.",
+      questionCount: childrenCount,
+      estimatedMinutes: formatEstimatedTime("children", childrenCount),
+    });
+
+    return adultPresets;
   }, [
     activeAdultVocations,
-    profile,
+    effectiveProfile,
     settings.enabledVocations,
     settings.kidModeEnabled,
   ]);
@@ -401,6 +414,8 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
         return <Heart size={iconSize} color={iconColor} strokeWidth={2} />;
       case "tradition_special":
         return <Flame size={iconSize} color={iconColor} strokeWidth={2} />;
+      case "charism_special":
+        return <Sparkles size={iconSize} color={iconColor} strokeWidth={2} />;
       case "children":
         return <Baby size={iconSize} color={iconColor} strokeWidth={2} />;
     }
@@ -425,7 +440,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
             />
           ) : (
             <Badge
-              label={profile.shortName}
+              label={effectiveProfile.rite.shortName}
               tone="primary"
               icon={<Compass size={13} color={colors.accentPrimary} strokeWidth={2.2} />}
             />
@@ -434,7 +449,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
         <Text style={[type.subhead, { color: colors.textSecondary }]}>
           {settings.kidModeEnabled
             ? "Take a quiet moment with Jesus to think about your choices with peace and honesty."
-            : `Prepare calmly for ${profile.terminology.sacramentName} without rush or anxiety.`}
+            : `Prepare calmly for ${effectiveProfile.terminology.sacramentName} without rush or anxiety.`}
         </Text>
       </View>
 
@@ -486,27 +501,6 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
               onPress={() => void handleDiscardDraft()}
               accessibilityLabel="Discard saved examination draft"
             />
-          </View>
-        </Card>
-      ) : null}
-
-      {/* Anglican / Lutheran Pastoral Freedom Banner */}
-      {!settings.kidModeEnabled &&
-      profile.features.showEnumerationFreedomBanner &&
-      profile.terminology.enumerationBannerText ? (
-        <Card variant="tintedGold" padding="sm" style={styles.bannerCard}>
-          <View style={styles.bannerRow}>
-            <Info size={18} color={colors.statusGold} strokeWidth={2} />
-            <View style={styles.bannerTextCol}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                {profile.terminology.enumerationBannerText}
-              </Text>
-              {profile.terminology.enumerationBannerRef ? (
-                <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  {profile.terminology.enumerationBannerRef}
-                </Text>
-              ) : null}
-            </View>
           </View>
         </Card>
       ) : null}
@@ -867,18 +861,6 @@ const styles = StyleSheet.create({
   },
   resumeButton: {
     flex: 1,
-  },
-  bannerCard: {
-    gap: spacing.xs,
-  },
-  bannerRow: {
-    flexDirection: "row",
-    alignItems: "flex-start",
-    gap: spacing.sm,
-  },
-  bannerTextCol: {
-    flex: 1,
-    gap: 2,
   },
   sectionBlock: {
     gap: spacing.md,

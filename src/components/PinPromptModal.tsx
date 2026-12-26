@@ -9,10 +9,10 @@ import {
   Text,
   View,
 } from "react-native";
-import * as Haptics from "expo-haptics";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { AlertCircle, Delete, Lock, ShieldAlert, ShieldCheck, X } from "lucide-react-native";
 
+import { useAppStore } from "@/context/AppStoreContext";
 import { layout, radii, shadows, spacing, useTheme } from "@/theme";
 
 export type PinPromptMode = "set" | "verify" | "confirm_disable";
@@ -48,6 +48,7 @@ export function PinPromptModal({
   forgotPinLabel = "Forgot PIN? Verify with Device Passcode",
 }: PinPromptModalProps) {
   const { colors, type } = useTheme();
+  const { triggerHaptic } = useAppStore();
   const insets = useSafeAreaInsets();
 
   const [pin, setPin] = useState("");
@@ -77,12 +78,10 @@ export function PinPromptModal({
   useEffect(() => {
     if (visible && errorMessage) {
       setPin("");
-      Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
-        () => undefined
-      );
+      triggerHaptic("warning");
       AccessibilityInfo.announceForAccessibility(errorMessage);
     }
-  }, [visible, errorMessage]);
+  }, [visible, errorMessage, triggerHaptic]);
 
   const submitPin = useCallback(
     async (completedPin: string) => {
@@ -105,7 +104,7 @@ export function PinPromptModal({
         return;
       }
 
-      Haptics.selectionAsync().catch(() => undefined);
+      triggerHaptic("selection");
       setLocalError(null);
 
       const nextPin = pin + digit;
@@ -129,9 +128,7 @@ export function PinPromptModal({
           setFirstPin(null);
           setStep("enter");
           setPin("");
-          Haptics.notificationAsync(Haptics.NotificationFeedbackType.Error).catch(
-            () => undefined
-          );
+          triggerHaptic("warning");
           AccessibilityInfo.announceForAccessibility(mismatch);
           return;
         }
@@ -140,17 +137,17 @@ export function PinPromptModal({
       setPin(nextPin);
       void submitPin(nextPin);
     },
-    [firstPin, isSubmitting, mode, pin, step, submitPin]
+    [firstPin, isSubmitting, mode, pin, step, submitPin, triggerHaptic]
   );
 
   const handleBackspace = useCallback(() => {
     if (isSubmitting || pin.length === 0) {
       return;
     }
-    Haptics.selectionAsync().catch(() => undefined);
+    triggerHaptic("selection");
     setLocalError(null);
     setPin((prev) => prev.slice(0, -1));
-  }, [isSubmitting, pin.length]);
+  }, [isSubmitting, pin.length, triggerHaptic]);
 
   const handleCancel = useCallback(() => {
     if (isSubmitting) {
