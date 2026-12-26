@@ -2,6 +2,7 @@ import {
   INDULGENCE_WINDOW_DAYS,
   computeConfessionElapsed,
   computeIndulgenceWindow,
+  computeNextParishConfessionSlot,
   formatJournalAsMarkdown,
   formatSinSentence,
   isWithinIndulgenceWindow,
@@ -9,7 +10,13 @@ import {
   resolveIndulgenceStatus,
   upgradePendingIndulgencesOnConfession,
 } from "@/services/domain";
-import type { IndulgenceRecord, JournalEntry, SinEntry } from "@/types";
+import type {
+  IndulgenceRecord,
+  JournalEntry,
+  JournalMode,
+  ParishConfessionSlot,
+  SinEntry,
+} from "@/types";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
@@ -604,5 +611,79 @@ describe("formatJournalAsMarkdown", () => {
     const md = formatJournalAsMarkdown([entry]);
     const occurrences = md.match(/### Director's Guidance/g) ?? [];
     expect(occurrences).toHaveLength(1);
+  });
+
+  it("formats ALL 8 Catholic JournalModes cleanly without raw JSON artifacts", () => {
+    const modes: Array<{ mode: JournalMode; sections: Record<string, string>; expectedLabel: string }> = [
+      { mode: "examen", sections: { gratitude: "Morning peace." }, expectedLabel: "Daily Ignatian Examen" },
+      { mode: "ignatian_discernment", sections: { movements: "Quiet consolation." }, expectedLabel: "Ignatian Discernment" },
+      { mode: "spiritual_direction", sections: { takeaways: "Keep simple rule." }, expectedLabel: "Spiritual Direction" },
+      { mode: "lectio_divina", sections: { passage: "Luke 15:11-32", lectio: "He ran to meet him." }, expectedLabel: "Lectio Divina" },
+      { mode: "mental_prayer", sections: { presence: "Remaining in silent friendship." }, expectedLabel: "Carmelite Mental Prayer" },
+      { mode: "particular_examen", sections: { virtue: "Humility", evening_review: "Paused before reacting." }, expectedLabel: "Particular Examen" },
+      { mode: "salesian_bouquet", sections: { bouquet: "Live, Jesus!" }, expectedLabel: "Salesian Spiritual Bouquet" },
+      { mode: "nepsis_watchfulness", sections: { watchfulness: "Guarded thoughts with Jesus Prayer." }, expectedLabel: "Evening Watchfulness (Nepsis)" },
+    ];
+
+    const entries: JournalEntry[] = modes.map((item, idx) => ({
+      id: `j_mode_${idx}`,
+      date: `2026-05-${String(10 + idx).padStart(2, "0")}T19:00:00.000Z`,
+      mode: item.mode,
+      sections: item.sections,
+    }));
+
+    const md = formatJournalAsMarkdown(entries);
+    for (const item of modes) {
+      expect(md).toContain(item.expectedLabel);
+    }
+    expect(md).not.toMatch(/\{"|"\}/);
+    expect(md).not.toContain('"sections"');
+  });
+});
+
+describe("computeNextParishConfessionSlot", () => {
+  it("returns null for empty schedules and selects the soonest upcoming slot across same-day and week wrap", () => {
+    expect(computeNextParishConfessionSlot([], new Date(2026, 4, 16, 10, 0, 0))).toBeNull();
+
+    // Saturday May 16, 2026 at 10:00 AM (dayOfWeek = 6)
+    const satMorning = new Date(2026, 4, 16, 10, 0, 0);
+    const slots: ParishConfessionSlot[] = [
+      {
+        id: "sat_afternoon",
+        parishName: "St. Mary Cathedral",
+        dayOfWeek: 6,
+        startHour: 15,
+        startMinute: 30,
+        endHour: 16,
+        endMinute: 30,
+        reminderEnabled: true,
+      },
+      {
+        id: "wed_evening",
+        parishName: "Holy Cross",
+        dayOfWeek: 3,
+        startHour: 18,
+        startMinute: 0,
+        endHour: 19,
+        endMinute: 0,
+        reminderEnabled: true,
+      },
+    ];
+
+    const sameDayNext = computeNextParishConfessionSlot(slots, satMorning);
+    expect(sameDayNext?.slot.id).toBe("sat_afternoon");
+    expect(sameDayNext?.nextDate.getDate()).toBe(16);
+    expect(sameDayNext?.summaryLabel).toContain("St. Mary Cathedral");
+    expect(sameDayNext?.summaryLabel).toContain("Sat 3:30 PM");
+
+    // Same Saturday at 4:00 PM -> Sat 3:30 PM has passed, so Wed 6:00 PM is next
+    const satLate = new Date(2026, 4, 16, 16, 0, 0);
+    const wedNext = computeNextParishConfessionSlot(slots, satLate);
+    expect(wedNext?.slot.id).toBe("wed_evening");
+    expect(wedNext?.nextDate.getDate()).toBe(20);
+
+    // Single slot already passed today -> wraps cleanly by +7 days
+    const wrapped = computeNextParishConfessionSlot([slots[0]], satLate);
+    expect(wrapped?.nextDate.getDate()).toBe(23);
   });
 });

@@ -23,7 +23,11 @@ import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
-import { useAppStore, type NewSinInput } from "@/context/AppStoreContext";
+import {
+  useAppStore,
+  useEffectiveProfile,
+  type NewSinInput,
+} from "@/context/AppStoreContext";
 import {
   buildExamenCategories,
   findExamenQuestionById,
@@ -35,13 +39,12 @@ import type {
 } from "@/navigation/types";
 import { formatSinSentence, isGraveSeverity } from "@/services/domain";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
-import { getTraditionProfile } from "@/traditions";
 import type {
   ClassificationTone,
+  EffectiveTraditionProfile,
   ExamenQuestion,
   SinClassificationOption,
   SinSeverityKey,
-  TraditionProfile,
 } from "@/traditions/types";
 import type { ExamenResponse, SinEntry } from "@/types";
 
@@ -120,7 +123,7 @@ function humanizeCategoryId(categoryId: string): string {
 
 function resolveTraditionSeverity(
   severity: SinSeverityKey,
-  profile: TraditionProfile,
+  profile: EffectiveTraditionProfile,
 ): SinSeverityKey {
   if (profile.sinClassifications.some((opt) => opt.key === severity)) {
     return severity;
@@ -150,13 +153,11 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
   // Idempotency guard so double-taps can never save duplicates
   const saveInFlightRef = useRef(false);
 
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
+  const effectiveProfile = useEffectiveProfile();
 
-  const effectiveKidMode = settings.kidModeEnabled && preset !== "beatitudes";
-  const showCounts = profile.features.showSinCountPicker && !settings.kidModeEnabled;
+  const effectiveKidMode = settings.kidModeEnabled;
+  const showCounts =
+    effectiveProfile.features.showSinCountPicker && !settings.kidModeEnabled;
 
   // Build O(1) question + category title lookup preserving presentation order
   const questionLookup = useMemo(() => {
@@ -167,7 +168,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     let order = 0;
 
     const primaryCategories = buildExamenCategories(
-      profile,
+      effectiveProfile,
       preset,
       settings.enabledVocations,
       effectiveKidMode,
@@ -184,12 +185,35 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
       }
     }
 
-    // Secondary lookup across full + beatitudes + children so resumed drafts always resolve cleanly
+    // Secondary lookup across full + beatitudes + charism + children so resumed drafts always resolve cleanly
     if (!effectiveKidMode) {
       const secondaryCategories = [
-        ...buildExamenCategories(profile, "full", settings.enabledVocations, false),
-        ...buildExamenCategories(profile, "beatitudes", settings.enabledVocations, false),
-        ...buildExamenCategories(profile, "children", settings.enabledVocations, false),
+        ...buildExamenCategories(
+          effectiveProfile,
+          "full",
+          settings.enabledVocations,
+          false,
+        ),
+        ...buildExamenCategories(
+          effectiveProfile,
+          "beatitudes",
+          settings.enabledVocations,
+          false,
+        ),
+        ...(effectiveProfile.spirituality !== null
+          ? buildExamenCategories(
+              effectiveProfile,
+              "charism_special",
+              settings.enabledVocations,
+              false,
+            )
+          : []),
+        ...buildExamenCategories(
+          effectiveProfile,
+          "children",
+          settings.enabledVocations,
+          false,
+        ),
       ];
       for (const category of secondaryCategories) {
         for (const question of category.questions) {
@@ -205,7 +229,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     }
 
     return map;
-  }, [effectiveKidMode, preset, profile, settings.enabledVocations]);
+  }, [effectiveKidMode, effectiveProfile, preset, settings.enabledVocations]);
 
   const flaggedItems = useMemo<ResolvedFlaggedItem[]>(() => {
     const resolved: Array<ResolvedFlaggedItem & { order: number }> = [];
@@ -224,8 +248,8 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
       const categoryTitle =
         indexed?.categoryTitle ?? humanizeCategoryId(question.categoryId);
       const normalizedSeverity = settings.kidModeEnabled
-        ? profile.defaultLightSeverity
-        : resolveTraditionSeverity(response.severity, profile);
+        ? effectiveProfile.defaultLightSeverity
+        : resolveTraditionSeverity(response.severity, effectiveProfile);
 
       const isCountable = question.phraseStyle !== "state";
       const previewEntry: SinEntry = {
@@ -255,7 +279,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     resolved.sort((a, b) => a.order - b.order);
     return resolved;
   }, [
-    profile,
+    effectiveProfile,
     questionLookup,
     reviewResponses,
     settings.kidModeEnabled,
@@ -269,9 +293,9 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
 
     if (settings.kidModeEnabled) {
       const defaultOption =
-        profile.sinClassifications.find(
-          (opt) => opt.key === profile.defaultLightSeverity,
-        ) ?? profile.sinClassifications[0];
+        effectiveProfile.sinClassifications.find(
+          (opt) => opt.key === effectiveProfile.defaultLightSeverity,
+        ) ?? effectiveProfile.sinClassifications[0];
 
       return [
         {
@@ -282,14 +306,14 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
       ];
     }
 
-    return profile.sinClassifications
+    return effectiveProfile.sinClassifications
       .map((option) => ({
         option,
         title: option.label,
         items: flaggedItems.filter((item) => item.severity === option.key),
       }))
       .filter((group) => group.items.length > 0);
-  }, [flaggedItems, profile, settings.kidModeEnabled]);
+  }, [effectiveProfile, flaggedItems, settings.kidModeEnabled]);
 
   const resetExamineStackToHub = useCallback(() => {
     navigation.dispatch(
@@ -444,7 +468,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     triggerHaptic("light");
     void clearExamenDraft();
     resetExamineStackToHub();
-    navigation.navigate("TodayTab", { screen: "Prayers" });
+    navigation.navigate("PrayTab", { screen: "Prayers" });
   }, [clearExamenDraft, navigation, resetExamineStackToHub, triggerHaptic]);
 
   const footerNode =
@@ -550,7 +574,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
             <Text style={[type.subhead, { color: colors.textSecondary }]}>
               {settings.kidModeEnabled
                 ? "Review the things you want to bring to Jesus. You can remove anything before saving."
-                : `Review your prepared phrases below. Everything stays stored privately on this device for ${profile.terminology.shortSacramentName}.`}
+                : `Review your prepared phrases below. Everything stays stored privately on this device for ${effectiveProfile.terminology.shortSacramentName}.`}
             </Text>
           </View>
 

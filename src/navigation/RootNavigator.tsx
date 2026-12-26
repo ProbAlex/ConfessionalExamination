@@ -1,4 +1,4 @@
-import React, { useMemo } from "react";
+import React, { useEffect, useMemo, useRef } from "react";
 import { Platform, View } from "react-native";
 import { createBottomTabNavigator } from "@react-navigation/bottom-tabs";
 import {
@@ -8,8 +8,15 @@ import {
   type Theme as NavigationTheme,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
-import { BookOpen, ClipboardCheck, Compass, ScrollText } from "lucide-react-native";
+import {
+  BookOpen,
+  ClipboardCheck,
+  Compass,
+  Flame,
+  ScrollText,
+} from "lucide-react-native";
 
+import { CalmAnchorModal } from "@/components/CalmAnchorModal";
 import { UndoSnackbar } from "@/components/UndoSnackbar";
 import { useAppStore } from "@/context/AppStoreContext";
 import { BoothModeScreen } from "@/screens/Booth/BoothModeScreen";
@@ -21,19 +28,30 @@ import { JournalDetailScreen } from "@/screens/Journal/JournalDetailScreen";
 import { JournalEditorScreen } from "@/screens/Journal/JournalEditorScreen";
 import { JournalScreen } from "@/screens/Journal/JournalScreen";
 import { OnboardingScreen } from "@/screens/Onboarding/OnboardingScreen";
+import { DailyOfficeScreen } from "@/screens/Pray/DailyOfficeScreen";
+import { KidGoodnightExamenScreen } from "@/screens/Pray/KidGoodnightExamenScreen";
+import { LectioDivinaScreen } from "@/screens/Pray/LectioDivinaScreen";
+import { LiturgicalCalendarScreen } from "@/screens/Pray/LiturgicalCalendarScreen";
+import { LiturgyFollowAlongScreen } from "@/screens/Pray/LiturgyFollowAlongScreen";
+import { PrayerCompanionScreen } from "@/screens/Pray/PrayerCompanionScreen";
+import { PrayHubScreen } from "@/screens/Pray/PrayHubScreen";
+import { StationsOfTheCrossScreen } from "@/screens/Pray/StationsOfTheCrossScreen";
 import { SettingsScreen } from "@/screens/Settings/SettingsScreen";
 import { IndulgencesScreen } from "@/screens/Today/IndulgencesScreen";
+import { ParishScheduleScreen } from "@/screens/Today/ParishScheduleScreen";
 import { PatternsScreen } from "@/screens/Today/PatternsScreen";
+import { PrayerIntentionsScreen } from "@/screens/Today/PrayerIntentionsScreen";
 import { PrayersScreen } from "@/screens/Today/PrayersScreen";
 import { TodayScreen } from "@/screens/Today/TodayScreen";
 import { useTheme } from "@/theme";
 
-import { navigationRef } from "./navigationRef";
+import { flushPendingNotificationRoute, navigationRef } from "./navigationRef";
 import type {
   ConfessStackParamList,
   ExamineStackParamList,
   JournalStackParamList,
   MainTabParamList,
+  PrayStackParamList,
   RootStackParamList,
   TodayStackParamList,
 } from "./types";
@@ -41,6 +59,7 @@ import type {
 const RootStack = createNativeStackNavigator<RootStackParamList>();
 const Tab = createBottomTabNavigator<MainTabParamList>();
 const TodayStack = createNativeStackNavigator<TodayStackParamList>();
+const PrayStack = createNativeStackNavigator<PrayStackParamList>();
 const ExamineStack = createNativeStackNavigator<ExamineStackParamList>();
 const ConfessStack = createNativeStackNavigator<ConfessStackParamList>();
 const JournalStack = createNativeStackNavigator<JournalStackParamList>();
@@ -71,14 +90,81 @@ function TodayNavigator() {
       <TodayStack.Screen
         name="Patterns"
         component={PatternsScreen}
-        options={{ title: "Patterns & Temptations" }}
+        options={{ title: "Virtue & Patterns" }}
       />
       <TodayStack.Screen
+        name="ParishSchedule"
+        component={ParishScheduleScreen}
+        options={{ title: "Parish Confession Times" }}
+      />
+      <TodayStack.Screen
+        name="PrayerIntentions"
+        component={PrayerIntentionsScreen}
+        options={{ title: "Intentions & Novenas" }}
+      />
+    </TodayStack.Navigator>
+  );
+}
+
+function PrayNavigator() {
+  const { colors } = useTheme();
+  return (
+    <PrayStack.Navigator
+      screenOptions={{
+        headerStyle: { backgroundColor: colors.bgCanvas },
+        headerTintColor: colors.accentPrimary,
+        headerTitleStyle: { color: colors.textPrimary, fontWeight: "600" },
+        headerShadowVisible: false,
+        headerBackButtonDisplayMode: "minimal",
+        contentStyle: { backgroundColor: colors.bgCanvas },
+      }}
+    >
+      <PrayStack.Screen
+        name="PrayHub"
+        component={PrayHubScreen}
+        options={{ headerShown: false }}
+      />
+      <PrayStack.Screen
+        name="LiturgyFollowAlong"
+        component={LiturgyFollowAlongScreen}
+        options={{ headerShown: false }}
+      />
+      <PrayStack.Screen
+        name="LiturgicalCalendar"
+        component={LiturgicalCalendarScreen}
+        options={{ title: "Liturgical Calendar" }}
+      />
+      <PrayStack.Screen
+        name="PrayerCompanion"
+        component={PrayerCompanionScreen}
+        options={{ headerShown: false }}
+      />
+      <PrayStack.Screen
+        name="DailyOffice"
+        component={DailyOfficeScreen}
+        options={{ title: "Daily Office & Hours" }}
+      />
+      <PrayStack.Screen
+        name="LectioDivina"
+        component={LectioDivinaScreen}
+        options={{ title: "Lectio Divina" }}
+      />
+      <PrayStack.Screen
+        name="StationsOfTheCross"
+        component={StationsOfTheCrossScreen}
+        options={{ headerShown: false }}
+      />
+      <PrayStack.Screen
         name="Prayers"
         component={PrayersScreen}
         options={{ title: "Prayers & Rites" }}
       />
-    </TodayStack.Navigator>
+      <PrayStack.Screen
+        name="KidGoodnightExamen"
+        component={KidGoodnightExamenScreen}
+        options={{ title: "Goodnight Examen" }}
+      />
+    </PrayStack.Navigator>
   );
 }
 
@@ -195,6 +281,9 @@ function MainTabsNavigator() {
           if (route.name === "TodayTab") {
             return <Compass color={color} size={size} strokeWidth={strokeWidth} />;
           }
+          if (route.name === "PrayTab") {
+            return <Flame color={color} size={size} strokeWidth={strokeWidth} />;
+          }
           if (route.name === "ExamineTab") {
             return <ClipboardCheck color={color} size={size} strokeWidth={strokeWidth} />;
           }
@@ -211,6 +300,14 @@ function MainTabsNavigator() {
         options={{
           title: "Today",
           tabBarAccessibilityLabel: "Today tab",
+        }}
+      />
+      <Tab.Screen
+        name="PrayTab"
+        component={PrayNavigator}
+        options={{
+          title: "Pray",
+          tabBarAccessibilityLabel: "Pray and Liturgy tab",
         }}
       />
       <Tab.Screen
@@ -257,6 +354,25 @@ function MainTabsNavigator() {
 export function RootNavigator() {
   const { colors } = useTheme();
   const { settings, toast, dismissToast } = useAppStore();
+  const prevOnboardingRef = useRef(settings.hasCompletedOnboarding);
+
+  useEffect(() => {
+    const wasOnboarded = prevOnboardingRef.current;
+    prevOnboardingRef.current = settings.hasCompletedOnboarding;
+
+    if (
+      wasOnboarded &&
+      !settings.hasCompletedOnboarding &&
+      navigationRef.isReady()
+    ) {
+      navigationRef.reset({
+        index: 0,
+        routes: [{ name: "Onboarding" }],
+      });
+    }
+
+    flushPendingNotificationRoute(settings.hasCompletedOnboarding);
+  }, [settings.hasCompletedOnboarding]);
 
   const navTheme = useMemo<NavigationTheme>(() => {
     const base = colors.scheme === "dark" ? DarkTheme : DefaultTheme;
@@ -277,7 +393,13 @@ export function RootNavigator() {
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.bgCanvas }}>
-      <NavigationContainer ref={navigationRef} theme={navTheme}>
+      <NavigationContainer
+        ref={navigationRef}
+        theme={navTheme}
+        onReady={() =>
+          flushPendingNotificationRoute(settings.hasCompletedOnboarding)
+        }
+      >
         <RootStack.Navigator
           initialRouteName={settings.hasCompletedOnboarding ? "MainTabs" : "Onboarding"}
           screenOptions={{
@@ -303,6 +425,15 @@ export function RootNavigator() {
             component={SettingsScreen}
             options={{
               presentation: Platform.OS === "ios" ? "modal" : "card",
+              headerShown: false,
+            }}
+          />
+          <RootStack.Screen
+            name="CalmAnchor"
+            component={CalmAnchorModal}
+            options={{
+              presentation: Platform.OS === "ios" ? "modal" : "fullScreenModal",
+              animation: "fade",
               headerShown: false,
             }}
           />

@@ -1,17 +1,41 @@
 import type {
+  CalendarStyle,
+  CommandmentNumbering,
+  ConfessionCadenceDays,
+  EasternParticularLaw,
+  HolyDaysRegion,
+  LiturgicalCalendarConfig,
+  LiturgicalRiteId,
+  PaschalionStyle,
+  ReadingScale,
+  ReminderTime,
+  SettingsState,
+  SpiritualityId,
+  ThemeMode,
+  VocationPackId,
+} from "@/types";
+import type {
+  EffectiveTraditionProfile,
   IndulgenceWorkOption,
   TraditionId,
   TraditionProfile,
 } from "@/traditions/types";
+import { getRiteProfile } from "@/traditions/ritesCatalog";
+import {
+  SPIRITUALITY_OVERLAYS,
+  getSpiritualityOverlay,
+} from "@/traditions/spiritualities";
+import { getRiteById } from "@/traditions/rites";
+import { getPrayerById } from "@/traditions/prayers";
 
 export const TRADITION_PROFILES: Record<TraditionId, TraditionProfile> = {
   catholic: {
     id: "catholic",
-    name: "Roman Catholic",
+    name: "Catholic",
     shortName: "Catholic",
-    subtitle: "Order of Penance (2023) · Augustinian Decalogue",
+    subtitle: "Catechism of the Catholic Church · Latin & Eastern Catholic Rites",
     description:
-      "Sacrament of Penance and Reconciliation rooted in the Catechism of the Catholic Church, the 2023 Order of Penance, the Five Precepts, and optional Plenary Indulgence tracking.",
+      "Sacrament of Penance and Reconciliation in full communion with the Bishop of Rome, rooted in the Catechism of the Catholic Church, CIC 1983, CCEO 1990, the Precepts of the Church, and Catholic Indulgence tracking.",
     commandmentNumbering: "augustinian",
     defaultRiteVariantId: "order_of_penance_2023",
     defaultActOfContritionId: "catholic_contrition_traditional",
@@ -39,8 +63,8 @@ export const TRADITION_PROFILES: Record<TraditionId, TraditionProfile> = {
       lightSinTerm: "Venial Sin",
       eucharisticNoticeTitle: "Before Receiving Holy Communion",
       eucharisticNoticeBody:
-        "Anyone conscious of a grave (mortal) sin must receive sacramental absolution before receiving Holy Communion (CCC 1385; CIC Can. 916). While awaiting Confession, you may unite yourself to Christ through an Act of Spiritual Communion and an Act of Perfect Contrition.",
-      eucharisticNoticeRef: "CCC 1385, 1452; CIC Can. 916",
+        "Anyone conscious of a grave (mortal) sin must receive sacramental absolution before receiving Holy Communion (CCC 1385; CIC Can. 916; CCEO Can. 711). While awaiting Confession, you may unite yourself to Christ through an Act of Spiritual Communion and an Act of Perfect Contrition.",
+      eucharisticNoticeRef: "CCC 1385, 1452; CIC Can. 916; CCEO Can. 711",
       specialExamenPackTitle: "Precepts & Capital Sins",
       specialExamenPackDescription:
         "The Five Precepts of the Church (CCC 2041–2043) and the Seven Capital Sins (CCC 1866).",
@@ -52,7 +76,7 @@ export const TRADITION_PROFILES: Record<TraditionId, TraditionProfile> = {
         label: "Mortal Sin",
         shortLabel: "Mortal",
         description:
-          "Grave matter committed with full knowledge and deliberate consent (CCC 1857). Confess by kind and approximate number.",
+          "Grave matter committed with full knowledge and deliberate consent (CCC 1857). Confess by kind and approximate number (CCC 1456).",
         isGrave: true,
         tone: "danger",
         requiresCount: true,
@@ -85,9 +109,9 @@ export const TRADITION_PROFILES: Record<TraditionId, TraditionProfile> = {
     authoritativeSources: [
       "Catechism of the Catholic Church (CCC §§1422–1498, 1735, 1854–1876, 2041–2557)",
       "Order of Penance (Revised English Edition, ICEL / USCCB, 2023)",
-      "Code of Canon Law (1983, Canons 916, 919, 959–997, 1246–1253)",
+      "Code of Canon Law (CIC 1983, Canons 916, 919, 959–997, 1246–1253)",
+      "Code of Canons of the Eastern Churches (CCEO 1990, Canons 711, 718–736)",
       "Enchiridion Indulgentiarum (Manual of Indulgences, 4th ed., 1999, Norms 18–20)",
-      "St. Ignatius of Loyola, Spiritual Exercises (Daily Examen & Discernment)",
     ],
     pastoralSummary:
       "Confession is Christ's tribunal of mercy, not a courtroom of fear. For a sin to be mortal, three conditions must be met simultaneously: grave matter, full knowledge, and deliberate consent (CCC 1857). When in doubt, trust God's mercy and speak honestly with your confessor.",
@@ -95,270 +119,477 @@ export const TRADITION_PROFILES: Record<TraditionId, TraditionProfile> = {
     mortalConditionsNote:
       "All three conditions are required simultaneously for mortal sin: (1) grave matter, (2) full knowledge of its sinfulness, and (3) deliberate consent of the will (CCC 1857). Habit, anxiety, fear, or psychological distress can lessen culpability (CCC 1735).",
   },
-
-  orthodox: {
-    id: "orthodox",
-    name: "Eastern Orthodox",
-    shortName: "Orthodox",
-    subtitle: "Holy Mystery of Confession · Septuagint Decalogue",
-    description:
-      "Therapeutic healing of the soul standing before Christ in the Cross and Holy Gospel, incorporating the Eight Principal Passions and Slavic or Greek rites.",
-    commandmentNumbering: "septuagint_philonic",
-    defaultRiteVariantId: "orthodox_slavic",
-    defaultActOfContritionId: "orthodox_jesus_prayer",
-    features: {
-      showIndulgences: false,
-      showPreceptsOfChurch: false,
-      showMortalVenialDiscernment: false,
-      showEucharisticAbstentionNotice: true,
-      showSinCountPicker: false,
-      showAssignedPenanceTracker: true,
-      showPerfectContritionGuide: false,
-      showIgnatianDiscernment: false,
-      showEnumerationFreedomBanner: false,
-    },
-    terminology: {
-      sacramentName: "Holy Mystery of Confession",
-      shortSacramentName: "Confession",
-      confessorTitle: "Spiritual Father / Priest",
-      confessorAddress: "Father",
-      boothLabel: "Before the Cross & Gospel",
-      penanceLabel: "Spiritual Rule / Epitimia",
-      penanceEmptyHint:
-        "Note any prayer rule, fasting guidance, or spiritual medicine (epitimia) recommended by your spiritual father.",
-      graveSinTerm: "Weighty Burden",
-      lightSinTerm: "Ongoing Passion",
-      eucharisticNoticeTitle: "Preparation for the Holy Mysteries",
-      eucharisticNoticeBody:
-        "In Orthodox pastoral practice, sins weighing heavily on the conscience are brought to your spiritual father in Confession before approaching the Holy Chalice (1 Cor. 11:27–29). Seek your priest's blessing regarding your preparation and communion discipline.",
-      eucharisticNoticeRef: "1 Cor. 11:27–29; Orthodox Pastoral Tradition",
-      specialExamenPackTitle: "The Eight Principal Passions",
-      specialExamenPackDescription:
-        "Classic patristic examination of the root passions (Evagrius Ponticus & St. John Climacus).",
-      journalExamenTitle: "Evening Watchfulness (Nepsis)",
-    },
-    sinClassifications: [
-      {
-        key: "weighty_burden",
-        label: "Weighty Sin / Burden",
-        shortLabel: "Weighty",
-        description:
-          "A serious wound to the soul or neighbor that should be brought promptly to your spiritual father for healing.",
-        isGrave: true,
-        tone: "danger",
-      },
-      {
-        key: "ongoing_passion",
-        label: "Ongoing Passion",
-        shortLabel: "Passion",
-        description:
-          "A recurring habit or disordered inclination of the heart needing watchful prayer and spiritual counsel.",
-        isGrave: false,
-        tone: "warning",
-      },
-      {
-        key: "general_failing",
-        label: "Everyday Falling Short",
-        shortLabel: "Failing",
-        description:
-          "Daily stumbles in speech, patience, or attentiveness offered honestly to Christ the Physician.",
-        isGrave: false,
-        tone: "neutral",
-      },
-    ],
-    defaultGraveSeverity: "weighty_burden",
-    defaultLightSeverity: "ongoing_passion",
-    defaultUncertainSeverity: "general_failing",
-    graveSeverityKeys: ["weighty_burden"],
-    authoritativeSources: [
-      "The Holy Scriptures (Septuagint Psalter, Gospel of Luke, 1 Corinthians 11)",
-      "Great Book of Needs (Trebnik) & Mega Euchologion — Mystery of Repentance",
-      "St. John Climacus, The Ladder of Divine Ascent & Evagrius Ponticus (Eight Principal Passions)",
-      "St. Ephrem the Syrian, Prayer of Repentance & The Philokalia (Nepsis)",
-      "Orthodox Pastoral Theology of Confession and Spiritual Fatherhood",
-    ],
-    pastoralSummary:
-      "The Church is a spiritual hospital, and Confession is not a legal courtroom but an encounter with Christ the Physician. Rather than dividing sins into rigid legal tiers, bring every wound and passion openly before the Cross and Gospel to be healed.",
-    recommendedCadenceDays: 30,
-  },
-
-  anglican: {
-    id: "anglican",
-    name: "Anglican / Episcopal",
-    shortName: "Anglican",
-    subtitle: "Reconciliation of a Penitent · Book of Common Prayer",
-    description:
-      "Grounded in the Book of Common Prayer (Forms One & Two), the Baptismal Covenant, sins of commission and omission, and classical Anglican pastoral freedom.",
-    commandmentNumbering: "septuagint_philonic",
-    defaultRiteVariantId: "anglican_bcp_form_1",
-    defaultActOfContritionId: "anglican_contrition",
-    features: {
-      showIndulgences: false,
-      showPreceptsOfChurch: false,
-      showMortalVenialDiscernment: false,
-      showEucharisticAbstentionNotice: false,
-      showSinCountPicker: false,
-      showAssignedPenanceTracker: true,
-      showPerfectContritionGuide: false,
-      showIgnatianDiscernment: true,
-      showEnumerationFreedomBanner: true,
-    },
-    terminology: {
-      sacramentName: "Reconciliation of a Penitent",
-      shortSacramentName: "Reconciliation",
-      confessorTitle: "Priest",
-      confessorAddress: "Father / Mother",
-      boothLabel: "Reconciliation Room",
-      penanceLabel: "Counsel & Acts of Amendment",
-      penanceEmptyHint:
-        "Record any godly counsel, prayers, or acts of restitution and amendment discussed with your priest.",
-      graveSinTerm: "Weighty Sin",
-      lightSinTerm: "General Failing",
-      enumerationBannerText: "All may, some should, none must.",
-      enumerationBannerRef: "Classical Anglican Pastoral Maxim · BCP Reconciliation of a Penitent",
-      specialExamenPackTitle: "Baptismal Covenant & Commission/Omission",
-      specialExamenPackDescription:
-        "Examining life by the promises of Holy Baptism and things done and left undone (BCP).",
-      journalExamenTitle: "Daily Self-Examination",
-    },
-    sinClassifications: [
-      {
-        key: "weighty_burden",
-        label: "Weighty Sin",
-        shortLabel: "Weighty",
-        description:
-          "A serious offense against God or neighbor weighing heavily on your conscience.",
-        isGrave: true,
-        tone: "danger",
-      },
-      {
-        key: "general_failing",
-        label: "Sin of Commission",
-        shortLabel: "Commission",
-        description:
-          "Things done contrary to God's law in thought, word, or deed.",
-        isGrave: false,
-        tone: "warning",
-      },
-      {
-        key: "omission",
-        label: "Sin of Omission",
-        shortLabel: "Omission",
-        description:
-          "Good things left undone through neglect, fear, or indifference.",
-        isGrave: false,
-        tone: "info",
-      },
-    ],
-    defaultGraveSeverity: "weighty_burden",
-    defaultLightSeverity: "general_failing",
-    defaultUncertainSeverity: "general_failing",
-    graveSeverityKeys: ["weighty_burden"],
-    authoritativeSources: [
-      "The Book of Common Prayer (1979 ECUSA & 2019 ACNA) — Reconciliation of a Penitent",
-      "The Baptismal Covenant & Summary of the Law (Matthew 22:37–40)",
-      "Classical Anglican Moral & Ascetical Theology (Jeremy Taylor, Holy Living)",
-      "Anglican Pastoral Maxim: 'All may, some should, none must.'",
-    ],
-    pastoralSummary:
-      "In the Anglican way, sacramental Reconciliation is offered freely as a ministry of grace, counsel, and assurance ('All may, some should, none must'). Honest self-examination looks at both what we have done and what we have left undone, leading us back to joyful amendment of life.",
-    recommendedCadenceDays: 60,
-  },
-
-  lutheran: {
-    id: "lutheran",
-    name: "Lutheran",
-    shortName: "Lutheran",
-    subtitle: "Individual Confession & Absolution · Small Catechism",
-    description:
-      "Centered on Christ's Gospel promise in the Office of the Keys, Luther's Small Catechism Chief Part V, the Augustinian Decalogue, and the Table of Duties (Haustafel).",
-    commandmentNumbering: "augustinian",
-    defaultRiteVariantId: "lutheran_small_catechism",
-    defaultActOfContritionId: "lutheran_psalm51_contrition",
-    features: {
-      showIndulgences: false,
-      showPreceptsOfChurch: false,
-      showMortalVenialDiscernment: false,
-      showEucharisticAbstentionNotice: false,
-      showSinCountPicker: false,
-      showAssignedPenanceTracker: false,
-      showPerfectContritionGuide: false,
-      showIgnatianDiscernment: false,
-      showEnumerationFreedomBanner: true,
-    },
-    terminology: {
-      sacramentName: "Individual Confession & Absolution",
-      shortSacramentName: "Confession",
-      confessorTitle: "Pastor / Confessor",
-      confessorAddress: "Pastor",
-      boothLabel: "Private Confession",
-      penanceLabel: "Pastoral Counsel Note",
-      penanceEmptyHint:
-        "Absolution is completely free in Christ — optionally jot down any Scripture or encouragement your pastor shared.",
-      graveSinTerm: "Troubling Burden",
-      lightSinTerm: "Daily Failing",
-      enumerationBannerText:
-        "Enumeration of every sin is not required — Augsburg Confession Art. XI.",
-      enumerationBannerRef: "Augsburg Confession Art. XI & XXV; Small Catechism Part V",
-      specialExamenPackTitle: "Table of Duties (Haustafel) & Office of the Keys",
-      specialExamenPackDescription:
-        "Examining your daily calling and trust in Christ's absolution (Luther's Small Catechism).",
-      journalExamenTitle: "Evening Confession & Thanksgiving",
-    },
-    sinClassifications: [
-      {
-        key: "weighty_burden",
-        label: "Troubling Burden",
-        shortLabel: "Burden",
-        description:
-          "A specific sin you know and feel in your heart that troubles your conscience (Small Catechism Part V).",
-        isGrave: true,
-        tone: "danger",
-      },
-      {
-        key: "general_failing",
-        label: "Daily Failing",
-        shortLabel: "Failing",
-        description:
-          "Everyday sins in thought, word, and deed within your calling and relationships.",
-        isGrave: false,
-        tone: "warning",
-      },
-      {
-        key: "omission",
-        label: "Neglect of Vocation",
-        shortLabel: "Omission",
-        description:
-          "Failing to serve neighbor faithfully in your station of life.",
-        isGrave: false,
-        tone: "info",
-      },
-    ],
-    defaultGraveSeverity: "weighty_burden",
-    defaultLightSeverity: "general_failing",
-    defaultUncertainSeverity: "general_failing",
-    graveSeverityKeys: ["weighty_burden"],
-    authoritativeSources: [
-      "The Book of Concord (1580): Augsburg Confession Articles XI, XII, & XXV",
-      "Martin Luther, Small Catechism (Ten Commandments, Confession, Table of Duties / Haustafel)",
-      "Martin Luther, Large Catechism (A Brief Exhortation to Confession)",
-      "Lutheran Service Book (2006) — Individual Confession and Absolution",
-    ],
-    pastoralSummary:
-      "Confession has two parts: first, that we confess our sins; and second, that we receive absolution — forgiveness from the pastor as from God Himself, not doubting, but firmly believing that by it our sins are forgiven before God in heaven (Small Catechism Part V). No penance pays for sin; Christ has paid it all.",
-    recommendedCadenceDays: 60,
-  },
 };
 
-export const TRADITION_LIST: TraditionProfile[] = [
-  TRADITION_PROFILES.catholic,
-  TRADITION_PROFILES.orthodox,
-  TRADITION_PROFILES.anglican,
-  TRADITION_PROFILES.lutheran,
-];
+export const TRADITION_LIST: TraditionProfile[] = [TRADITION_PROFILES.catholic];
 
-export const getTraditionProfile = (id: TraditionId): TraditionProfile =>
-  TRADITION_PROFILES[id] ?? TRADITION_PROFILES.catholic;
+export const getTraditionProfile = (_id?: TraditionId): TraditionProfile =>
+  TRADITION_PROFILES.catholic;
+
+export const resolveEffectiveProfile = (
+  settings: SettingsState,
+): EffectiveTraditionProfile => {
+  const rite = getRiteProfile(settings.riteId);
+  const spirituality = getSpiritualityOverlay(settings.spiritualityId);
+  const commandmentNumbering =
+    settings.commandmentNumberingOverride ?? rite.commandmentNumbering;
+  const calendarConfig: LiturgicalCalendarConfig = {
+    ...rite.defaultCalendarConfig,
+    ...settings.calendarConfig,
+  };
+
+  return {
+    id: "catholic",
+    communion: "catholic",
+    riteId: rite.id,
+    canonicalCode: rite.canonicalCode,
+    rite,
+    spirituality,
+    calendarConfig,
+    name: rite.name,
+    shortName: rite.shortName,
+    subtitle: rite.subtitle,
+    description: rite.description,
+    commandmentNumbering,
+    defaultRiteVariantId: rite.defaultRiteVariantId,
+    defaultActOfContritionId: rite.defaultActOfContritionId,
+    features: {
+      ...rite.features,
+      showIndulgences: settings.showIndulgences,
+      showIgnatianDiscernment: true,
+      showEnumerationFreedomBanner: false,
+    },
+    terminology: rite.terminology,
+    sinClassifications: rite.sinClassifications,
+    defaultGraveSeverity: rite.defaultGraveSeverity,
+    defaultLightSeverity: rite.defaultLightSeverity,
+    defaultUncertainSeverity: rite.defaultUncertainSeverity,
+    graveSeverityKeys: rite.graveSeverityKeys,
+    authoritativeSources: rite.authoritativeSources,
+    pastoralSummary: rite.pastoralSummary,
+    recommendedCadenceDays: rite.recommendedCadenceDays,
+    mortalConditionsNote: rite.mortalConditionsNote,
+  };
+};
+
+// ─── Settings v3 Normalization & Legacy Migration ────────────────────────────
+
+const isRecord = (value: unknown): value is Record<string, unknown> =>
+  typeof value === "object" && value !== null && !Array.isArray(value);
+
+const VALID_RITE_IDS: ReadonlySet<string> = new Set<LiturgicalRiteId>([
+  "roman_ordinary",
+  "roman_1962",
+  "ordinariate_dw",
+  "byzantine_catholic",
+  "maronite",
+  "syro_malabar",
+]);
+
+const VALID_SPIRITUALITY_IDS: ReadonlySet<string> = new Set<SpiritualityId>(
+  Object.keys(SPIRITUALITY_OVERLAYS) as SpiritualityId[],
+);
+
+const VALID_HOLY_DAYS_REGIONS: ReadonlySet<string> = new Set<HolyDaysRegion>([
+  "US",
+  "CA",
+  "UK",
+  "AU",
+  "IE",
+  "UNIVERSAL",
+]);
+
+const VALID_CALENDAR_STYLES: ReadonlySet<string> = new Set<CalendarStyle>([
+  "gregorian",
+  "revised_julian",
+  "julian",
+]);
+
+const VALID_PASCHALION_STYLES: ReadonlySet<string> = new Set<PaschalionStyle>([
+  "gregorian",
+  "julian",
+]);
+
+const VALID_EASTERN_LAWS: ReadonlySet<string> = new Set<EasternParticularLaw>([
+  "ruthenian_us",
+  "ukrainian",
+  "melkite",
+  "maronite_us",
+  "syro_malabar_us",
+  "universal_cceo",
+]);
+
+const VALID_VOCATION_IDS: ReadonlySet<string> = new Set<VocationPackId>([
+  "general",
+  "children",
+  "teen_student",
+  "single",
+  "married",
+  "parent",
+  "clergy_religious",
+]);
+
+const VALID_THEME_MODES: ReadonlySet<string> = new Set<ThemeMode>([
+  "system",
+  "light",
+  "dark",
+  "oled",
+]);
+
+const VALID_READING_SCALES: ReadonlySet<string> = new Set<ReadingScale>([
+  "standard",
+  "large",
+  "extra_large",
+]);
+
+const VALID_CADENCE_DAYS: ReadonlySet<number> = new Set<ConfessionCadenceDays>([
+  14, 30, 45, 60, 365,
+]);
+
+const VALID_FAST_MINUTES: ReadonlySet<number> = new Set<60 | 180 | 360>([
+  60, 180, 360,
+]);
+
+const VALID_GRACE_SECONDS: ReadonlySet<number> = new Set<0 | 60 | 300>([
+  0, 60, 300,
+]);
+
+const LEGACY_RITE_VARIANT_MAP: Record<string, string> = {
+  orthodox_slavic: "byzantine_catholic_slavic",
+  orthodox_greek: "byzantine_catholic_greek",
+  anglican_bcp_form_1: "ordinariate_reconciliation",
+  anglican_bcp_form_2: "ordinariate_reconciliation",
+  lutheran_small_catechism: "order_of_penance_2023",
+  lutheran_lsb: "order_of_penance_2023",
+};
+
+const LEGACY_CONTRITION_MAP: Record<string, string> = {
+  orthodox_jesus_prayer: "byzantine_catholic_repentance",
+  anglican_contrition: "ordinariate_contrition_pd",
+  lutheran_psalm51_contrition: "catholic_contrition_traditional",
+};
+
+const normalizeReminderTime = (
+  value: unknown,
+  fallback: ReminderTime,
+): ReminderTime => {
+  if (!isRecord(value)) {
+    return fallback;
+  }
+  const hour =
+    typeof value.hour === "number" &&
+    Number.isInteger(value.hour) &&
+    value.hour >= 0 &&
+    value.hour <= 23
+      ? value.hour
+      : fallback.hour;
+  const minute =
+    typeof value.minute === "number" &&
+    Number.isInteger(value.minute) &&
+    value.minute >= 0 &&
+    value.minute <= 59
+      ? value.minute
+      : fallback.minute;
+  return { hour, minute };
+};
+
+const normalizeCalendarConfig = (
+  raw: unknown,
+  defaults: LiturgicalCalendarConfig,
+): LiturgicalCalendarConfig => {
+  if (!isRecord(raw)) {
+    return { ...defaults };
+  }
+  const holyDaysRegion: HolyDaysRegion =
+    typeof raw.holyDaysRegion === "string" &&
+    VALID_HOLY_DAYS_REGIONS.has(raw.holyDaysRegion)
+      ? (raw.holyDaysRegion as HolyDaysRegion)
+      : defaults.holyDaysRegion;
+  const calendarStyle: CalendarStyle =
+    typeof raw.calendarStyle === "string" &&
+    VALID_CALENDAR_STYLES.has(raw.calendarStyle)
+      ? (raw.calendarStyle as CalendarStyle)
+      : defaults.calendarStyle;
+  const paschalion: PaschalionStyle =
+    typeof raw.paschalion === "string" &&
+    VALID_PASCHALION_STYLES.has(raw.paschalion)
+      ? (raw.paschalion as PaschalionStyle)
+      : defaults.paschalion;
+  const showVoluntaryTraditionalFasts =
+    typeof raw.showVoluntaryTraditionalFasts === "boolean"
+      ? raw.showVoluntaryTraditionalFasts
+      : defaults.showVoluntaryTraditionalFasts;
+  const showParallelLiturgicalText =
+    typeof raw.showParallelLiturgicalText === "boolean"
+      ? raw.showParallelLiturgicalText
+      : defaults.showParallelLiturgicalText;
+  const easternParticularLaw: EasternParticularLaw | undefined =
+    typeof raw.easternParticularLaw === "string" &&
+    VALID_EASTERN_LAWS.has(raw.easternParticularLaw)
+      ? (raw.easternParticularLaw as EasternParticularLaw)
+      : defaults.easternParticularLaw;
+
+  return {
+    holyDaysRegion,
+    calendarStyle,
+    paschalion,
+    showVoluntaryTraditionalFasts,
+    showParallelLiturgicalText,
+    ...(easternParticularLaw ? { easternParticularLaw } : {}),
+  };
+};
+
+/**
+ * Safely migrates persisted v1/v2/v3 settings into a strictly Catholic v3 SettingsState.
+ * Maps legacy non-Catholic traditions to their closest authentic Catholic liturgical rite:
+ * - "orthodox" -> "byzantine_catholic"
+ * - "anglican" -> "ordinariate_dw"
+ * - "lutheran" -> "roman_ordinary"
+ */
+export const normalizeSettingsV3 = (
+  raw: unknown,
+  defaultSettingsBase: SettingsState,
+): SettingsState => {
+  if (!isRecord(raw)) {
+    return {
+      ...defaultSettingsBase,
+      communion: "catholic",
+      tradition: "catholic",
+    };
+  }
+
+  const legacyTradition =
+    typeof raw.tradition === "string" ? raw.tradition : undefined;
+  const isLegacyNonCatholic =
+    legacyTradition === "orthodox" ||
+    legacyTradition === "anglican" ||
+    legacyTradition === "lutheran";
+
+  let riteId: LiturgicalRiteId = defaultSettingsBase.riteId;
+  if (typeof raw.riteId === "string" && VALID_RITE_IDS.has(raw.riteId)) {
+    riteId = raw.riteId as LiturgicalRiteId;
+  } else if (legacyTradition === "orthodox") {
+    riteId = "byzantine_catholic";
+  } else if (legacyTradition === "anglican") {
+    riteId = "ordinariate_dw";
+  } else if (legacyTradition === "lutheran") {
+    riteId = "roman_ordinary";
+  }
+
+  const rite = getRiteProfile(riteId);
+
+  let spiritualityId: SpiritualityId = defaultSettingsBase.spiritualityId;
+  if (
+    typeof raw.spiritualityId === "string" &&
+    VALID_SPIRITUALITY_IDS.has(raw.spiritualityId)
+  ) {
+    spiritualityId = raw.spiritualityId as SpiritualityId;
+  } else if (legacyTradition === "orthodox") {
+    spiritualityId = "hesychast";
+  } else if (typeof raw.riteId !== "string") {
+    spiritualityId = rite.defaultSpiritualityId;
+  }
+
+  const rawRiteVariantId =
+    typeof raw.riteVariantId === "string" ? raw.riteVariantId : undefined;
+  const mappedRiteVariantId = rawRiteVariantId
+    ? (LEGACY_RITE_VARIANT_MAP[rawRiteVariantId] ?? rawRiteVariantId)
+    : undefined;
+  const riteVariantId =
+    mappedRiteVariantId && getRiteById(mappedRiteVariantId)
+      ? mappedRiteVariantId
+      : rite.defaultRiteVariantId;
+
+  const rawContritionId =
+    typeof raw.actOfContritionId === "string"
+      ? raw.actOfContritionId
+      : undefined;
+  const mappedContritionId = rawContritionId
+    ? (LEGACY_CONTRITION_MAP[rawContritionId] ?? rawContritionId)
+    : undefined;
+  const actOfContritionId =
+    mappedContritionId && getPrayerById(mappedContritionId)
+      ? mappedContritionId
+      : rite.defaultActOfContritionId;
+
+  const commandmentNumberingOverride: CommandmentNumbering | null =
+    raw.commandmentNumberingOverride === "augustinian" ||
+    raw.commandmentNumberingOverride === "septuagint_philonic"
+      ? raw.commandmentNumberingOverride
+      : null;
+
+  const calendarConfig = normalizeCalendarConfig(
+    raw.calendarConfig,
+    rite.defaultCalendarConfig,
+  );
+
+  const enabledVocations: VocationPackId[] = Array.isArray(raw.enabledVocations)
+    ? (raw.enabledVocations.filter(
+        (v): v is VocationPackId =>
+          typeof v === "string" && VALID_VOCATION_IDS.has(v),
+      ) as VocationPackId[])
+    : [...defaultSettingsBase.enabledVocations];
+
+  const showIndulgences = isLegacyNonCatholic
+    ? rite.features.defaultShowIndulgences
+    : typeof raw.showIndulgences === "boolean"
+      ? raw.showIndulgences
+      : rite.features.defaultShowIndulgences;
+
+  const defaultExamenView: "checklist" | "cards" =
+    raw.defaultExamenView === "checklist" || raw.defaultExamenView === "cards"
+      ? raw.defaultExamenView
+      : defaultSettingsBase.defaultExamenView;
+
+  const eucharisticFastDurationMinutes: 60 | 180 | 360 =
+    typeof raw.eucharisticFastDurationMinutes === "number" &&
+    VALID_FAST_MINUTES.has(raw.eucharisticFastDurationMinutes)
+      ? (raw.eucharisticFastDurationMinutes as 60 | 180 | 360)
+      : rite.defaultEucharisticFastMinutes;
+
+  const appLockGraceSeconds: 0 | 60 | 300 =
+    typeof raw.appLockGraceSeconds === "number" &&
+    VALID_GRACE_SECONDS.has(raw.appLockGraceSeconds)
+      ? (raw.appLockGraceSeconds as 0 | 60 | 300)
+      : defaultSettingsBase.appLockGraceSeconds;
+
+  const confessionCadenceDays: ConfessionCadenceDays =
+    typeof raw.confessionCadenceDays === "number" &&
+    VALID_CADENCE_DAYS.has(raw.confessionCadenceDays)
+      ? (raw.confessionCadenceDays as ConfessionCadenceDays)
+      : defaultSettingsBase.confessionCadenceDays;
+
+  const themeMode: ThemeMode =
+    typeof raw.themeMode === "string" && VALID_THEME_MODES.has(raw.themeMode)
+      ? (raw.themeMode as ThemeMode)
+      : defaultSettingsBase.themeMode;
+
+  const readingScale: ReadingScale =
+    typeof raw.readingScale === "string" &&
+    VALID_READING_SCALES.has(raw.readingScale)
+      ? (raw.readingScale as ReadingScale)
+      : defaultSettingsBase.readingScale;
+
+  return {
+    hasCompletedOnboarding:
+      typeof raw.hasCompletedOnboarding === "boolean"
+        ? raw.hasCompletedOnboarding
+        : defaultSettingsBase.hasCompletedOnboarding,
+    communion: "catholic",
+    tradition: "catholic",
+    riteId,
+    calendarConfig,
+    spiritualityId,
+    commandmentNumberingOverride,
+    riteVariantId,
+    actOfContritionId,
+    enabledVocations:
+      enabledVocations.length > 0 ? enabledVocations : ["general"],
+    kidModeEnabled:
+      typeof raw.kidModeEnabled === "boolean"
+        ? raw.kidModeEnabled
+        : defaultSettingsBase.kidModeEnabled,
+    hasKidModePin:
+      typeof raw.hasKidModePin === "boolean"
+        ? raw.hasKidModePin
+        : defaultSettingsBase.hasKidModePin,
+    showIndulgences,
+    showGravityHints:
+      typeof raw.showGravityHints === "boolean"
+        ? raw.showGravityHints
+        : defaultSettingsBase.showGravityHints,
+    defaultExamenView,
+    autoSaveExamenDraft:
+      typeof raw.autoSaveExamenDraft === "boolean"
+        ? raw.autoSaveExamenDraft
+        : defaultSettingsBase.autoSaveExamenDraft,
+    autoClearSinListOnConfession:
+      typeof raw.autoClearSinListOnConfession === "boolean"
+        ? raw.autoClearSinListOnConfession
+        : defaultSettingsBase.autoClearSinListOnConfession,
+    useTraditional15MysteryRosary:
+      typeof raw.useTraditional15MysteryRosary === "boolean"
+        ? raw.useTraditional15MysteryRosary
+        : riteId === "roman_1962"
+          ? true
+          : defaultSettingsBase.useTraditional15MysteryRosary,
+    showLeoninePrayers1962:
+      typeof raw.showLeoninePrayers1962 === "boolean"
+        ? raw.showLeoninePrayers1962
+        : riteId === "roman_1962"
+          ? true
+          : defaultSettingsBase.showLeoninePrayers1962,
+    eucharisticFastDurationMinutes,
+    appLockEnabled:
+      typeof raw.appLockEnabled === "boolean"
+        ? raw.appLockEnabled
+        : defaultSettingsBase.appLockEnabled,
+    appLockGraceSeconds,
+    hideInAppSwitcher:
+      typeof raw.hideInAppSwitcher === "boolean"
+        ? raw.hideInAppSwitcher
+        : defaultSettingsBase.hideInAppSwitcher,
+    preventScreenshots:
+      typeof raw.preventScreenshots === "boolean"
+        ? raw.preventScreenshots
+        : defaultSettingsBase.preventScreenshots,
+    discreetNotifications:
+      typeof raw.discreetNotifications === "boolean"
+        ? raw.discreetNotifications
+        : defaultSettingsBase.discreetNotifications,
+    confessionCadenceDays,
+    confessionReminderEnabled:
+      typeof raw.confessionReminderEnabled === "boolean"
+        ? raw.confessionReminderEnabled
+        : defaultSettingsBase.confessionReminderEnabled,
+    graveSinReminderEnabled:
+      typeof raw.graveSinReminderEnabled === "boolean"
+        ? raw.graveSinReminderEnabled
+        : defaultSettingsBase.graveSinReminderEnabled,
+    dailyExamenReminder:
+      typeof raw.dailyExamenReminder === "boolean"
+        ? raw.dailyExamenReminder
+        : defaultSettingsBase.dailyExamenReminder,
+    dailyExamenTime: normalizeReminderTime(
+      raw.dailyExamenTime,
+      defaultSettingsBase.dailyExamenTime,
+    ),
+    penanceReminderEnabled:
+      typeof raw.penanceReminderEnabled === "boolean"
+        ? raw.penanceReminderEnabled
+        : defaultSettingsBase.penanceReminderEnabled,
+    dailyOfficeReminderEnabled:
+      typeof raw.dailyOfficeReminderEnabled === "boolean"
+        ? raw.dailyOfficeReminderEnabled
+        : defaultSettingsBase.dailyOfficeReminderEnabled,
+    dailyOfficeMorningTime: normalizeReminderTime(
+      raw.dailyOfficeMorningTime,
+      defaultSettingsBase.dailyOfficeMorningTime,
+    ),
+    dailyOfficeComplineTime: normalizeReminderTime(
+      raw.dailyOfficeComplineTime,
+      defaultSettingsBase.dailyOfficeComplineTime,
+    ),
+    themeMode,
+    boothAlwaysOled:
+      typeof raw.boothAlwaysOled === "boolean"
+        ? raw.boothAlwaysOled
+        : defaultSettingsBase.boothAlwaysOled,
+    boothAutoDim:
+      typeof raw.boothAutoDim === "boolean"
+        ? raw.boothAutoDim
+        : defaultSettingsBase.boothAutoDim,
+    boothKeepAwake:
+      typeof raw.boothKeepAwake === "boolean"
+        ? raw.boothKeepAwake
+        : defaultSettingsBase.boothKeepAwake,
+    readingScale,
+    hapticsEnabled:
+      typeof raw.hapticsEnabled === "boolean"
+        ? raw.hapticsEnabled
+        : defaultSettingsBase.hapticsEnabled,
+  };
+};
 
 /**
  * Standard plenary-indulgenced daily works from the Enchiridion Indulgentiarum (4th ed., 1999).

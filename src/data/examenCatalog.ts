@@ -1,13 +1,21 @@
 import type {
   CommandmentNumbering,
   DecalogueTopic,
+  EffectiveTraditionProfile,
   ExamenCategory,
   ExamenPresetId,
   ExamenQuestion,
-  TraditionId,
+  LiturgicalRiteId,
+  SpiritualityId,
   TraditionProfile,
   VocationPackId,
 } from "@/traditions/types";
+
+const EASTERN_CATHOLIC_RITES: LiturgicalRiteId[] = [
+  "byzantine_catholic",
+  "maronite",
+  "syro_malabar",
+];
 
 interface DecalogueCommandmentSchema {
   id: string;
@@ -228,18 +236,6 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
       "Deliberately denying Christ or the faith in serious circumstances is grave, though sudden fear or social awkwardness can lessen culpability (CCC 1816, 2089).",
   },
   {
-    id: "1-12b",
-    categoryId: "decalogue",
-    topic: "worship_of_god",
-    questionText: "Have I denied or hidden my Christian faith out of shame or fear of others?",
-    confessionPhrase: "denied or hidden my Christian faith out of shame",
-    matterGravity: "context_dependent",
-    phraseStyle: "countable",
-    traditions: ["orthodox", "anglican", "lutheran"],
-    pastoralNote:
-      "Sudden awkwardness or shyness differs from deliberate denial of Christ; ask God for quiet courage.",
-  },
-  {
     id: "1-13",
     categoryId: "decalogue",
     topic: "worship_of_god",
@@ -386,7 +382,7 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
     confessionPhrase: "spoken irreverently of Mary or the saints",
     matterGravity: "light",
     phraseStyle: "countable",
-    traditions: ["catholic", "orthodox", "anglican"],
+    traditions: ["catholic"],
     cccRef: "CCC 2148",
   },
   {
@@ -466,35 +462,25 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
     id: "3-1",
     categoryId: "decalogue",
     topic: "lords_day",
-    questionText: "Have I deliberately missed Mass on Sunday or a Holy Day of Obligation without a serious reason?",
-    confessionPhrase: "missed Mass on Sunday or a Holy Day of Obligation without serious reason",
+    questionText:
+      "Have I deliberately missed Mass (or the Divine Liturgy / Holy Qurbana) on Sunday or a Holy Day of Obligation without a serious reason?",
+    confessionPhrase:
+      "missed Mass or the Divine Liturgy on Sunday or a Holy Day of Obligation without serious reason",
     matterGravity: "grave",
     phraseStyle: "countable",
     traditions: ["catholic"],
-    cccRef: "CCC 2180–2181",
+    cccRef: "CCC 2180–2181; CIC Can. 1247; CCEO Can. 881",
     pastoralNote:
       "Illness, caring for infants or the sick, dangerous weather, or unavoidable duty excuse one from the Sunday obligation (CCC 2181).",
-    isQuick: true,
-  },
-  {
-    id: "3-1b",
-    categoryId: "decalogue",
-    topic: "lords_day",
-    questionText: "Have I neglected Sunday worship or the Divine Liturgy without a serious reason?",
-    confessionPhrase: "neglected Sunday worship without a serious reason",
-    matterGravity: "context_dependent",
-    phraseStyle: "countable",
-    traditions: ["orthodox", "anglican", "lutheran"],
-    pastoralNote:
-      "Illness, care of family, or unavoidable duties are not sinful; willfully withdrawing from the Lord's assembly starves the soul.",
     isQuick: true,
   },
   {
     id: "3-2",
     categoryId: "decalogue",
     topic: "lords_day",
-    questionText: "Have I willfully missed a substantial part of Sunday or holy day Mass by arriving significantly late without serious reason?",
-    confessionPhrase: "willfully missed a substantial part of Mass by arriving late",
+    questionText:
+      "Have I willfully missed a substantial part of Sunday or holy day Mass (or the Divine Liturgy) by arriving significantly late without serious reason?",
+    confessionPhrase: "willfully missed a substantial part of Mass or the Divine Liturgy by arriving late",
     matterGravity: "context_dependent",
     phraseStyle: "countable",
     traditions: ["catholic"],
@@ -503,21 +489,12 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
       "Unavoidable delays (traffic, caring for children, illness) are not sinful. Gravity applies only to deliberately missing a substantial portion of the liturgy (CCC 2180–2181).",
   },
   {
-    id: "3-2b",
-    categoryId: "decalogue",
-    topic: "lords_day",
-    questionText: "Have I arrived late, left early, or been deliberately inattentive during Sunday worship?",
-    confessionPhrase: "been irreverent or willfully inattentive during Sunday worship",
-    matterGravity: "light",
-    phraseStyle: "countable",
-    traditions: ["orthodox", "anglican", "lutheran"],
-  },
-  {
     id: "3-3",
     categoryId: "decalogue",
     topic: "lords_day",
-    questionText: "Have I willfully left Sunday or holy day Mass early, missing a substantial part without serious reason?",
-    confessionPhrase: "willfully left Mass early without serious reason",
+    questionText:
+      "Have I willfully left Sunday or holy day Mass (or the Divine Liturgy) early, missing a substantial part without serious reason?",
+    confessionPhrase: "willfully left Mass or the Divine Liturgy early without serious reason",
     matterGravity: "context_dependent",
     phraseStyle: "countable",
     traditions: ["catholic"],
@@ -529,8 +506,9 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
     id: "3-4",
     categoryId: "decalogue",
     topic: "lords_day",
-    questionText: "Have I been deliberately inattentive, distracted, or irreverent during Mass?",
-    confessionPhrase: "been deliberately inattentive or irreverent at Mass",
+    questionText:
+      "Have I been deliberately inattentive, distracted, or irreverent during Mass or the Divine Liturgy?",
+    confessionPhrase: "been deliberately inattentive or irreverent during Mass or the Divine Liturgy",
     matterGravity: "light",
     phraseStyle: "countable",
     traditions: ["catholic"],
@@ -587,21 +565,25 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
     matterGravity: "light",
     phraseStyle: "countable",
     traditions: ["catholic"],
-    cccRef: "CIC Can. 919",
+    excludeRites: EASTERN_CATHOLIC_RITES,
+    cccRef: "CIC Can. 919; CCC 1387",
     pastoralNote:
       "Canon 919 requires fasting from food and drink for one hour before receiving Holy Communion. Water and medicine do not break the fast; the elderly, the infirm, and those who care for them are exempt.",
   },
   {
-    id: "3-9b",
+    id: "3-9e",
     categoryId: "decalogue",
     topic: "lords_day",
-    questionText: "Have I willfully neglected my Eucharistic preparation or fast before receiving the Holy Mysteries?",
-    confessionPhrase: "neglected preparation or fasting before Holy Communion",
+    questionText:
+      "Have I willfully neglected the Eucharistic fast prescribed by my Eastern Catholic Church before receiving the Holy Mysteries?",
+    confessionPhrase: "neglected the Eastern Catholic Eucharistic fast before Holy Communion",
     matterGravity: "light",
     phraseStyle: "countable",
-    traditions: ["orthodox"],
+    traditions: ["catholic"],
+    rites: EASTERN_CATHOLIC_RITES,
+    cccRef: "CCEO Can. 713 §2; CCC 1387",
     pastoralNote:
-      "Follow your spiritual father's guidance regarding fasting, especially for health, pregnancy, or medical needs.",
+      "Observe the Eucharistic fast according to the particular law of your Eastern Catholic Church sui iuris (CCEO Can. 713 §2). The sick, the elderly, expectant mothers, and those with medical needs are excused or follow their confessor's pastoral guidance.",
   },
   {
     id: "3-10",
@@ -612,18 +594,7 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
     matterGravity: "grave",
     phraseStyle: "countable",
     traditions: ["catholic"],
-    cccRef: "CCC 1385; CIC Can. 916",
-  },
-  {
-    id: "3-10b",
-    categoryId: "decalogue",
-    topic: "lords_day",
-    questionText: "Have I approached Holy Communion carelessly, without self-examination or repentance?",
-    confessionPhrase: "approached Holy Communion carelessly or without repentance",
-    matterGravity: "context_dependent",
-    phraseStyle: "countable",
-    traditions: ["orthodox", "anglican", "lutheran"],
-    pastoralNote: "St. Paul urges us to examine ourselves reverently before eating of the Bread and drinking of the Cup (1 Cor. 11:28).",
+    cccRef: "CCC 1385; CIC Can. 916; CCEO Can. 711",
   },
 
   // Topic: parents_authority
@@ -1825,7 +1796,7 @@ const DECALOGUE_QUESTIONS: ExamenQuestion[] = [
   },
 ];
 
-// ─── Catholic: All Five Precepts of the Church (Canonical Order 1–5) ─────────
+// ─── Catholic: Latin Church Five Precepts (Canonical Order 1–5) ──────────────
 
 const PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
   id: "precepts-of-church",
@@ -1844,6 +1815,7 @@ const PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
       matterGravity: "grave",
       phraseStyle: "countable",
       traditions: ["catholic"],
+      excludeRites: EASTERN_CATHOLIC_RITES,
       cccRef: "CCC 2042; CIC Can. 1246–1248",
       pastoralNote:
         "Illness, caring for infants or the sick, or other grave reasons excuse one from this obligation.",
@@ -1858,6 +1830,7 @@ const PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
       matterGravity: "grave",
       phraseStyle: "state",
       traditions: ["catholic"],
+      excludeRites: EASTERN_CATHOLIC_RITES,
       cccRef: "CCC 2042; CIC Can. 989",
       pastoralNote:
         "Canon 989 strictly binds those conscious of grave sin to confess at least once a year, while the Church warmly recommends regular confession of venial sins as well.",
@@ -1872,6 +1845,7 @@ const PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
       matterGravity: "grave",
       phraseStyle: "state",
       traditions: ["catholic"],
+      excludeRites: EASTERN_CATHOLIC_RITES,
       cccRef: "CCC 2042; CIC Can. 920",
     },
     {
@@ -1884,6 +1858,7 @@ const PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
       matterGravity: "context_dependent",
       phraseStyle: "countable",
       traditions: ["catholic"],
+      excludeRites: EASTERN_CATHOLIC_RITES,
       cccRef: "CCC 2043; CIC Can. 1250–1253",
       pastoralNote:
         "Fasting binds ages 18–59 (unless excused for health, pregnancy, or heavy labor); abstinence from meat binds ages 14 and older. On non-Lenten Fridays, some form of penance or abstinence is kept according to local bishops' norms.",
@@ -1898,7 +1873,93 @@ const PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
       matterGravity: "context_dependent",
       phraseStyle: "state",
       traditions: ["catholic"],
+      excludeRites: EASTERN_CATHOLIC_RITES,
       cccRef: "CCC 2043; CIC Can. 222",
+    },
+  ],
+};
+
+// ─── Eastern Catholic: Five Precepts under CCEO 1990 ─────────────────────────
+
+const EASTERN_PRECEPTS_OF_CHURCH_CATEGORY: ExamenCategory = {
+  id: "eastern-precepts-of-church",
+  title: "Precepts of the Eastern Catholic Churches",
+  shortTitle: "Eastern Precepts",
+  description:
+    "The five essential duties of Eastern Catholic Christian life under the Code of Canons of the Eastern Churches (CCEO Can. 880–883, 708, 719, 25; CCC 2041–2043).",
+  questions: [
+    {
+      id: "ecp-1",
+      categoryId: "eastern-precepts-of-church",
+      questionText:
+        "1st Precept: Have I deliberately missed the Divine Liturgy (or Holy Qurbana / Qurbono) on Sundays or feast days of obligation, or failed to rest from unnecessary work?",
+      confessionPhrase:
+        "missed the Divine Liturgy or Holy Qurbana on Sunday or a feast day of obligation",
+      matterGravity: "grave",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: EASTERN_CATHOLIC_RITES,
+      cccRef: "CCEO Can. 880–881; CCC 2042",
+      pastoralNote:
+        "Illness, caring for infants or the sick, dangerous conditions, or other grave reasons excuse one from this obligation (CCEO Can. 881; CCC 2181).",
+    },
+    {
+      id: "ecp-2",
+      categoryId: "eastern-precepts-of-church",
+      questionText:
+        "2nd Precept: Have I failed to confess my grave sins in the Holy Mystery of Penance as soon as possible and at least once a year?",
+      confessionPhrase:
+        "failed to confess my grave sins in the Mystery of Penance at least once a year",
+      matterGravity: "grave",
+      phraseStyle: "state",
+      traditions: ["catholic"],
+      rites: EASTERN_CATHOLIC_RITES,
+      cccRef: "CCEO Can. 719; CCC 2042",
+      pastoralNote:
+        "CCEO Can. 719 binds anyone conscious of serious sin to receive the Mystery of Penance as soon as possible, and strongly recommends frequent confession for spiritual healing and growth.",
+    },
+    {
+      id: "ecp-3",
+      categoryId: "eastern-precepts-of-church",
+      questionText:
+        "3rd Precept: Have I failed to receive the Divine Eucharist at least during the Paschal season according to the law of my Church sui iuris?",
+      confessionPhrase:
+        "failed to receive Holy Communion during the Paschal season",
+      matterGravity: "grave",
+      phraseStyle: "state",
+      traditions: ["catholic"],
+      rites: EASTERN_CATHOLIC_RITES,
+      cccRef: "CCEO Can. 708; CCC 2042",
+      pastoralNote:
+        "The Eastern Catholic Churches warmly encourage frequent worthy reception of the Holy Mysteries on Sundays, feast days, and throughout the Paschal season (CCEO Can. 708, 713).",
+    },
+    {
+      id: "ecp-4",
+      categoryId: "eastern-precepts-of-church",
+      questionText:
+        "4th Precept: Have I willfully failed to observe the prescribed days of fasting and abstinence of my Eastern Catholic Church sui iuris?",
+      confessionPhrase:
+        "willfully failed to observe the prescribed fasts and abstinence of my Eastern Catholic Church",
+      matterGravity: "context_dependent",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: EASTERN_CATHOLIC_RITES,
+      cccRef: "CCEO Can. 882; CCC 2043",
+      pastoralNote:
+        "Observe the fasts (such as the Great Fast, Wednesdays/Fridays, and traditional seasonal fasts) according to the particular law of your Church sui iuris (CCEO Can. 882), with prudent pastoral dispensation for illness, age, pregnancy, or hardship.",
+    },
+    {
+      id: "ecp-5",
+      categoryId: "eastern-precepts-of-church",
+      questionText:
+        "5th Precept: Have I neglected to assist with the material needs of the Church, my parish, and works of charity according to my ability?",
+      confessionPhrase:
+        "neglected to support the material needs of my parish and the Church when able",
+      matterGravity: "context_dependent",
+      phraseStyle: "state",
+      traditions: ["catholic"],
+      rites: EASTERN_CATHOLIC_RITES,
+      cccRef: "CCEO Can. 25; CCC 2043",
     },
   ],
 };
@@ -2143,7 +2204,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-1",
         categoryId: "kids-love-god",
         questionText: "Did I forget to pray to God in the morning, at meals, or before bed?",
-        confessionPhrase: "forgot to pray to God",
+        confessionPhrase: "forgotten to pray to God",
         matterGravity: "light",
         phraseStyle: "countable",
         vocations: ["children"],
@@ -2185,16 +2246,6 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         vocations: ["children"],
       },
       {
-        id: "kid-4b",
-        categoryId: "kids-church",
-        questionText: "Did I complain about going to church or worship on Sunday?",
-        confessionPhrase: "complained about going to church",
-        matterGravity: "light",
-        phraseStyle: "countable",
-        traditions: ["orthodox", "anglican", "lutheran"],
-        vocations: ["children"],
-      },
-      {
         id: "kid-5",
         categoryId: "kids-church",
         questionText: "Did I fool around, talk loudly, or distract other people during church?",
@@ -2207,7 +2258,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-6",
         categoryId: "kids-church",
         questionText: "Did I forget to listen to the readings and thank Jesus on Sunday?",
-        confessionPhrase: "did not try to listen and pray on Sunday",
+        confessionPhrase: "not tried to listen and pray on Sunday",
         matterGravity: "light",
         phraseStyle: "countable",
         vocations: ["children"],
@@ -2242,7 +2293,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-9",
         categoryId: "kids-parents-teachers",
         questionText: "Was I disrespectful to my teachers, coaches, babysitters, or grandparents?",
-        confessionPhrase: "was disrespectful to teachers or elders",
+        confessionPhrase: "been disrespectful to teachers or elders",
         matterGravity: "light",
         phraseStyle: "countable",
         vocations: ["children"],
@@ -2251,7 +2302,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-10",
         categoryId: "kids-parents-teachers",
         questionText: "Did I pout, slam doors, or throw a tantrum when I didn't get my way?",
-        confessionPhrase: "pouted or threw a tantrum when I did not get my way",
+        confessionPhrase: "pouted or thrown a tantrum when I did not get my way",
         matterGravity: "light",
         phraseStyle: "countable",
         vocations: ["children"],
@@ -2347,7 +2398,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-18",
         categoryId: "kids-sharing",
         questionText: "Did I take something that belonged to someone else without asking?",
-        confessionPhrase: "took something that did not belong to me",
+        confessionPhrase: "taken something that did not belong to me",
         matterGravity: "context_dependent",
         phraseStyle: "countable",
         vocations: ["children"],
@@ -2356,7 +2407,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-19",
         categoryId: "kids-sharing",
         questionText: "Was I selfish with my toys, games, or turns instead of sharing kindly?",
-        confessionPhrase: "was selfish and refused to share",
+        confessionPhrase: "been selfish and refused to share",
         matterGravity: "light",
         phraseStyle: "countable",
         vocations: ["children"],
@@ -2365,7 +2416,7 @@ const CHILDREN_CATEGORIES: ExamenCategory[] = [
         id: "kid-20",
         categoryId: "kids-sharing",
         questionText: "Did I complain a lot or feel jealous of what other kids have instead of thanking God?",
-        confessionPhrase: "complained or was jealous instead of being thankful",
+        confessionPhrase: "complained or been jealous instead of being thankful",
         matterGravity: "light",
         phraseStyle: "state",
         vocations: ["children"],
@@ -2803,281 +2854,770 @@ const VOCATION_CATEGORIES: Record<
   },
 };
 
-// ─── Tradition-Specific Examination Packs ────────────────────────────────────
+// ─── Rite-Specific Catholic Examination Packs ────────────────────────────────
 
-const ORTHODOX_EIGHT_PASSIONS_CATEGORY: ExamenCategory = {
-  id: "orthodox-eight-passions",
+const EASTERN_EIGHT_PASSIONS_CATEGORY: ExamenCategory = {
+  id: "eastern-eight-passions",
   title: "The Eight Principal Passions",
   shortTitle: "Eight Passions",
   description:
-    "Patristic examination of the eight root passions (Evagrius Ponticus & St. John Climacus).",
+    "Eastern Catholic patristic examination of the eight root passions (St. John Cassian, Evagrius, & St. John Climacus; CCC 1866).",
   questions: [
     {
-      id: "orth-passion-1",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-1",
+      categoryId: "eastern-eight-passions",
       questionText:
         "Gluttony (Gastrimargia): Have I been ruled by appetite — overeating, drinking excessively, or willfully disregarding the Church's fasts without need?",
       confessionPhrase: "yielded to the passion of gluttony and excess",
       matterGravity: "context_dependent",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2290; CCEO Can. 882",
+      pastoralNote:
+        "The Eastern Fathers teach that prudent fasting heals the heart and frees us for charity; illness, age, or medical need are never sinful.",
     },
     {
-      id: "orth-passion-2",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-2",
+      categoryId: "eastern-eight-passions",
       questionText:
         "Lust / Impurity (Porneia): Have I welcomed impure thoughts, images, or unchaste acts that darken the heart?",
       confessionPhrase: "yielded to the passion of lust and impurity",
       matterGravity: "context_dependent",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2351, 2517",
+      pastoralNote:
+        "Passing temptations (logismoi) are not sin; sin enters only when we knowingly welcome and consent to them (CCC 2847).",
     },
     {
-      id: "orth-passion-3",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-3",
+      categoryId: "eastern-eight-passions",
       questionText:
-        "Avarice (Philargyria): Have I loved money, clung anxiously to possessions, or closed my hand to the poor?",
+        "Greed / Avarice (Philargyria): Have I loved money, clung anxiously to possessions, or closed my hand to the poor?",
       confessionPhrase: "yielded to the passion of avarice and love of money",
       matterGravity: "context_dependent",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2536, 2447",
     },
     {
-      id: "orth-passion-4",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-4",
+      categoryId: "eastern-eight-passions",
       questionText:
-        "Anger (Orge): Have I given way to wrath, sharp words, remembrance of wrongs (mnisikakia), or refusal to forgive?",
-      confessionPhrase: "yielded to anger and remembrance of wrongs",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["orthodox"],
-    },
-    {
-      id: "orth-passion-5",
-      categoryId: "orthodox-eight-passions",
-      questionText:
-        "Sadness / Dejection (Lupe): Have I indulged worldly sorrow, self-pity, or resentment when my desires were crossed?",
+        "Sadness / Dejection (Lupe): Have I indulged worldly sorrow, self-pity, or bitter resentment when my desires were crossed?",
       confessionPhrase: "given in to worldly sadness and self-pity",
       matterGravity: "light",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2091",
       pastoralNote:
-        "Clinical depression or grief is an affliction to be treated with compassion and care, distinct from willful bitterness.",
+        "Clinical depression, trauma, or natural grief is an affliction calling for tender compassion and care, distinct from willful bitterness (CCC 1735).",
     },
     {
-      id: "orth-passion-6",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-5",
+      categoryId: "eastern-eight-passions",
       questionText:
-        "Acedia (Spiritual Listlessness): Have I grown weary of prayer, distracted from watchfulness (nepsis), or careless with my spiritual rule?",
+        "Anger / Wrath (Orge): Have I given way to wrath, sharp words, remembrance of wrongs (mnisikakia), or refusal to forgive?",
+      confessionPhrase: "yielded to anger and remembrance of wrongs",
+      matterGravity: "context_dependent",
+      phraseStyle: "state",
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2302, 2842",
+    },
+    {
+      id: "ep-6",
+      categoryId: "eastern-eight-passions",
+      questionText:
+        "Acedia / Sloth: Have I grown weary of prayer, distracted from sober watchfulness (nepsis), or careless with my spiritual rule?",
       confessionPhrase: "fallen into acedia and spiritual listlessness",
       matterGravity: "light",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2094, 2733",
     },
     {
-      id: "orth-passion-7",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-7",
+      categoryId: "eastern-eight-passions",
       questionText:
         "Vainglory (Kenodoxia): Have I fasted, prayed, or done good deeds to be admired, or been overly wounded by criticism?",
       confessionPhrase: "sought human praise through vainglory",
       matterGravity: "light",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2480–2481",
     },
     {
-      id: "orth-passion-8",
-      categoryId: "orthodox-eight-passions",
+      id: "ep-8",
+      categoryId: "eastern-eight-passions",
       questionText:
         "Pride (Hyperephania): Have I judged my brother, relied on my own righteousness, or forgotten that every good gift comes from God?",
       confessionPhrase: "yielded to pride and judging my neighbor",
       matterGravity: "context_dependent",
       phraseStyle: "state",
-      traditions: ["orthodox"],
+      traditions: ["catholic"],
+      cccRef: "CCC 1866, 2094, 2559",
     },
   ],
 };
 
-const ANGLICAN_BAPTISMAL_CATEGORY: ExamenCategory = {
-  id: "anglican-baptismal-covenant",
-  title: "Baptismal Covenant & Commission/Omission",
-  shortTitle: "Baptismal Covenant",
+const ROMAN_1962_TRADITIONAL_CATEGORY: ExamenCategory = {
+  id: "roman-1962-traditional",
+  title: "Traditional Moral Categories (1962)",
+  shortTitle: "Traditional (1962)",
   description:
-    "Examining life by the promises of Holy Baptism and things done and left undone (BCP 1979 / 2019).",
+    "Classic Catholic examination of the Nine Ways of Being Accessory to Another's Sin (CCC 1868), Six Sins Against the Holy Spirit (CCC 1864), and Four Sins Crying to Heaven (CCC 1867).",
   questions: [
+    // Nine Ways of Being Accessory to Another's Sin (CCC 1868)
     {
-      id: "ang-bap-1",
-      categoryId: "anglican-baptismal-covenant",
+      id: "trad-acc-1",
+      categoryId: "roman-1962-traditional",
       questionText:
-        "Have I neglected to continue in the apostles' teaching and fellowship, in the breaking of bread, and in the prayers?",
-      confessionPhrase: "neglected Scripture, Christian fellowship, the Eucharist, or daily prayer",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-2",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Have I failed to persevere in resisting evil, or been slow to repent and return to the Lord when I fell into sin?",
-      confessionPhrase: "failed to resist evil or delayed returning to the Lord in repentance",
+        "Accessory to Sin (Counsel, Command, Consent, Provocation): Have I deliberately advised, ordered, consented to, or provoked another person to commit sin?",
+      confessionPhrase:
+        "been accessory to another's sin by counsel, command, consent, or provocation",
       matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-3",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Have I failed to proclaim by word and example the Good News of God in Christ?",
-      confessionPhrase: "failed to witness to Christ by word and example",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-4",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Have I failed to seek and serve Christ in all persons, loving my neighbor as myself?",
-      confessionPhrase: "failed to seek and serve Christ in my neighbor",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-5",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Have I failed to strive for justice and peace among all people, and to respect the dignity of every human being?",
-      confessionPhrase: "failed to strive for justice, peace, and human dignity",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-6",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Sins of Commission: What willful wrongs have I done in thought, word, or deed that wound God, neighbor, or my own integrity?",
-      confessionPhrase: "sinned by willful commission in thought, word, or deed",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-7",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Sins of Omission: What good have I left undone through apathy, cowardice, busyness, or self-protection?",
-      confessionPhrase: "sinned by omission, leaving good undone",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-    {
-      id: "ang-bap-8",
-      categoryId: "anglican-baptismal-covenant",
-      questionText:
-        "Have I neglected faithful stewardship of God's creation and generous participation in the common life of the Church?",
-      confessionPhrase: "neglected stewardship of creation and the common life of the Church",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["anglican"],
-    },
-  ],
-};
-
-const LUTHERAN_HAUSTAFEL_CATEGORY: ExamenCategory = {
-  id: "lutheran-haustafel",
-  title: "Table of Duties (Haustafel) & Office of the Keys",
-  shortTitle: "Table of Duties",
-  description:
-    "Examining daily vocation, trust in God's Word, and joyful reliance on Christ's absolution (Small Catechism).",
-  questions: [
-    {
-      id: "luth-haus-1",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Have I despised preaching and God's Word instead of holding it sacred and gladly hearing and learning it?",
-      confessionPhrase: "neglected or despised God's Word and preaching",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-2",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Have I neglected the Lord's Supper or doubted Christ's clear promise 'given and shed for you for the forgiveness of sins'?",
-      confessionPhrase: "neglected the Lord's Supper or doubted Christ's promise of forgiveness",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-3",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Have I forgotten my Holy Baptism instead of returning daily in contrition and faith to new life in Christ?",
-      confessionPhrase: "failed to live daily in the grace of my Holy Baptism",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-4",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Earthly Vocation: Have I been unfaithful, lazy, or self-serving in my daily work and calling instead of serving my neighbor through it?",
-      confessionPhrase: "been unfaithful or self-serving in my daily vocation",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-5",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Citizenship: Have I spoken contemptuously of civil authorities or failed to pray for peace and good government (1 Tim. 2:1–2)?",
-      confessionPhrase: "failed to honor civil authorities or pray for those who govern",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-6",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Household & Care: Have I failed to serve faithfully in my household — as spouse, parent, child, worker, or supervisor?",
-      confessionPhrase: "failed to serve faithfully in my household and station in life",
-      matterGravity: "light",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-7",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Office of the Keys: Have I tried to justify myself by works or despaired over past sins instead of trusting Christ's absolution?",
-      confessionPhrase: "trusted in self-justification or doubted Christ's absolution",
-      matterGravity: "context_dependent",
-      phraseStyle: "state",
-      traditions: ["lutheran"],
-    },
-    {
-      id: "luth-haus-8",
-      categoryId: "lutheran-haustafel",
-      questionText:
-        "Best Construction (8th Commandment): Have I failed to defend my neighbor, speak well of them, and explain everything in the kindest way?",
-      confessionPhrase: "failed to speak well of my neighbor and put the best construction on everything",
-      matterGravity: "light",
       phraseStyle: "countable",
-      traditions: ["lutheran"],
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1868, 1735, 1857",
+      pastoralNote:
+        "Moral responsibility requires knowing and willing cooperation (CCC 1735, 1857). Do not burden your conscience with scruples over unintended influence or actions you did not foresee.",
+    },
+    {
+      id: "trad-acc-2",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Accessory to Sin (Praise, Flattery, Concealment): Have I praised or flattered someone in their sin, or knowingly concealed serious wrongdoing when justice required disclosure?",
+      confessionPhrase:
+        "been accessory to another's sin by praise, flattery, or unjust concealment",
+      matterGravity: "context_dependent",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1868, 1735, 1857",
+      pastoralNote:
+        "Prudent discretion and charity are not sinful concealment; culpability requires deliberate cooperation where one had a clear duty to act (CCC 1735, 1857, 1868).",
+    },
+    {
+      id: "trad-acc-3",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Accessory to Sin (Partaking, Silence, Defense): Have I willingly partaken in another's sin, remained silent out of cowardice when I had a clear duty to intervene, or defended grave evil?",
+      confessionPhrase:
+        "been accessory to another's sin by partaking, culpable silence, or defending wrongdoing",
+      matterGravity: "context_dependent",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1868, 1735, 1857",
+      pastoralNote:
+        "Silence is only sinful when one has a real duty and prudent ability to prevent serious harm without disproportionate danger (CCC 1735, 1857, 1868).",
+    },
+    // Six Sins Against the Holy Spirit (CCC 1864, 2091–2092)
+    {
+      id: "trad-hs-1",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Sins Against the Holy Spirit (Presumption & Despair): Have I willfully presumed upon God's mercy so as to persist in sin without conversion, or willfully despaired of His forgiveness?",
+      confessionPhrase:
+        "sinned against hope through willful presumption or despair of God's mercy",
+      matterGravity: "grave",
+      phraseStyle: "state",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1864, 2091–2092",
+      pastoralNote:
+        "There are no limits to the mercy of God (CCC 1864). Anxiety, discouragement, or scrupulosity is not despair; coming to Confession is itself a sign of hope and openness to grace (CCC 1735, 1857).",
+    },
+    {
+      id: "trad-hs-2",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Sins Against the Holy Spirit (Impugning Truth, Envy of Grace, Obstinacy, Impenitence): Have I deliberately resisted known Catholic truth, envied another's spiritual good, or hardened my heart in obstinate refusal to repent?",
+      confessionPhrase:
+        "deliberately resisted known truth, envied another's spiritual grace, or persisted in obstinacy",
+      matterGravity: "context_dependent",
+      phraseStyle: "state",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1864, 2089, 2539",
+      pastoralNote:
+        "Honest intellectual questions or human weakness are not sins against the Holy Spirit. Only deliberate, unrepentant refusal of God's mercy closes the heart (CCC 1864, 1735, 1857).",
+    },
+    // Four Sins Crying to Heaven for Vengeance (CCC 1867)
+    {
+      id: "trad-cry-1",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Sins Crying to Heaven — Willful Murder: Have I taken or willfully cooperated in taking innocent human life?",
+      confessionPhrase: "committed or cooperated in willful murder of innocent human life",
+      matterGravity: "grave",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1867, 2268",
+    },
+    {
+      id: "trad-cry-2",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Sins Crying to Heaven — Grave Sins Against Nature: Have I willfully committed grave sexual sins contrary to the natural law and human dignity?",
+      confessionPhrase: "committed grave sins against the natural order of chastity",
+      matterGravity: "grave",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1867, 2357–2358",
+      pastoralNote:
+        "Every person is created in the image of God and must be met with respect, compassion, and sensitivity (CCC 2358); habitual struggle or distress can lessen personal culpability (CCC 1735).",
+    },
+    {
+      id: "trad-cry-3",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Sins Crying to Heaven — Oppression of the Poor, Widows, and Orphans: Have I oppressed, exploited, or callously neglected the poor, vulnerable, or defenseless?",
+      confessionPhrase: "oppressed or callously neglected the poor and vulnerable",
+      matterGravity: "context_dependent",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1867, 2443–2449",
+    },
+    {
+      id: "trad-cry-4",
+      categoryId: "roman-1962-traditional",
+      questionText:
+        "Sins Crying to Heaven — Defrauding Laborers of Just Wages: Have I withheld just wages, cheated workers, or taken unjust advantage of another's labor?",
+      confessionPhrase: "defrauded laborers of their just wages",
+      matterGravity: "context_dependent",
+      phraseStyle: "countable",
+      traditions: ["catholic"],
+      rites: ["roman_1962"],
+      cccRef: "CCC 1867, 2434",
     },
   ],
+};
+
+// ─── Catholic Spiritual Charism Examination Packs ────────────────────────────
+
+const CHARISM_CATEGORIES: Record<
+  Exclude<SpiritualityId, "none">,
+  ExamenCategory
+> = {
+  ignatian: {
+    id: "charism-ignatian",
+    title: "Ignatian Discernment Examen",
+    shortTitle: "Ignatian",
+    description:
+      "Examining gratitude, interior freedom, consolation, desolation, and childlike trust (St. Ignatius of Loyola, Spiritual Exercises; CCC 2637, 2728).",
+    questions: [
+      {
+        id: "char-ign-1",
+        categoryId: "charism-ignatian",
+        questionText:
+          "Gratitude: Have I rushed through my days without pausing to thank God for His concrete gifts, mercy, and presence?",
+        confessionPhrase: "neglected gratitude for God's daily gifts and presence",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["ignatian"],
+        cccRef: "CCC 2637–2638; SpEx 43, 233",
+      },
+      {
+        id: "char-ign-2",
+        categoryId: "charism-ignatian",
+        questionText:
+          "Ignatian Indifference & Freedom: Have I clung to disordered attachments (comfort, status, control, or human approval) instead of choosing what serves God's greater glory?",
+        confessionPhrase: "clung to disordered attachments rather than interior freedom for God",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["ignatian"],
+        cccRef: "CCC 1731, 2544; SpEx 23",
+      },
+      {
+        id: "char-ign-3",
+        categoryId: "charism-ignatian",
+        questionText:
+          "Response in Desolation: During times of dryness or spiritual desolation, have I hastily changed good resolutions or abandoned prayer instead of persevering with trust?",
+        confessionPhrase: "abandoned prayer or good resolutions hastily during spiritual desolation",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["ignatian"],
+        cccRef: "CCC 2728–2733; SpEx 318–319",
+      },
+      {
+        id: "char-ign-4",
+        categoryId: "charism-ignatian",
+        questionText:
+          "Stewardship of Consolation: In times of spiritual consolation, have I grown complacent or proud instead of humbling myself and storing up strength for service?",
+        confessionPhrase: "failed to steward spiritual consolation with humility and gratitude",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["ignatian"],
+        cccRef: "CCC 2742; SpEx 323–324",
+      },
+      {
+        id: "char-ign-5",
+        categoryId: "charism-ignatian",
+        questionText:
+          "Scruples & Childlike Trust: Have I indulged anxious scrupulosity or distrusted God's mercy instead of peacefully obeying sound spiritual counsel?",
+        confessionPhrase: "yielded to anxious scruples instead of trusting God's mercy",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["ignatian"],
+        cccRef: "CCC 1785, 2090; SpEx 346–351",
+        pastoralNote:
+          "St. Ignatius teaches that the enemy tries to make a sensitive conscience see sin where there is no sin (SpEx 349). Trust God's peace and your confessor's guidance.",
+      },
+    ],
+  },
+
+  benedictine: {
+    id: "charism-benedictine",
+    title: "Benedictine Rule Examen",
+    shortTitle: "Benedictine",
+    description:
+      "Examining humility, the instruments of good works, prayer and work, speech, and hospitality (Rule of St. Benedict; CCC 2427, 2559).",
+    questions: [
+      {
+        id: "char-ben-1",
+        categoryId: "charism-benedictine",
+        questionText:
+          "Twelve Degrees of Humility (RB Ch. 7): Have I insisted proudly on my own will, made excuses for my faults, or forgotten that I walk always in the presence of God?",
+        confessionPhrase: "failed in Benedictine humility by insisting on my own will",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["benedictine"],
+        cccRef: "CCC 2546, 2559; RB Ch. 7",
+      },
+      {
+        id: "char-ben-2",
+        categoryId: "charism-benedictine",
+        questionText:
+          "Instruments of Good Works (RB Ch. 4): Have I neglected the daily tools of Christian love — relieving the poor, comforting the sorrowful, making peace before sunset, and never despairing of God's mercy?",
+        confessionPhrase: "neglected the daily instruments of good works and charity",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["benedictine"],
+        cccRef: "CCC 2447, 2091; RB Ch. 4",
+      },
+      {
+        id: "char-ben-3",
+        categoryId: "charism-benedictine",
+        questionText:
+          "Ora et Labora (Prayer & Work): Have I let busyness crowd out the Liturgy and prayer, or performed my daily work sloppily instead of offering it to God?",
+        confessionPhrase: "failed to unite prayer and work in the spirit of Ora et Labora",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["benedictine"],
+        cccRef: "CCC 2427, 2698; RB Ch. 43, 48",
+      },
+      {
+        id: "char-ben-4",
+        categoryId: "charism-benedictine",
+        questionText:
+          "Custody of Speech & Listening (RB Ch. 6): Have I engaged in murmuring, complaining, or idle talk instead of guarding my speech and listening with the ear of the heart?",
+        confessionPhrase: "yielded to murmuring or unguarded speech",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["benedictine"],
+        cccRef: "CCC 2477, 2717; RB Prol., Ch. 6",
+      },
+      {
+        id: "char-ben-5",
+        categoryId: "charism-benedictine",
+        questionText:
+          "Hospitality (RB Ch. 53): Have I met guests, strangers, family members, or the needy with annoyance or coldness rather than receiving Christ in them?",
+        confessionPhrase: "failed to welcome others with Christian hospitality",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["benedictine"],
+        cccRef: "CCC 2449; RB Ch. 53",
+      },
+      {
+        id: "char-ben-6",
+        categoryId: "charism-benedictine",
+        questionText:
+          "Stability & Conversion of Life (Conversatio Morum): Have I grown restless and resentful of my ordinary vocation instead of persevering faithfully where God has planted me?",
+        confessionPhrase: "resisted stability and daily conversion in my state of life",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["benedictine"],
+        cccRef: "CCC 1428, 2015; RB Ch. 58",
+      },
+    ],
+  },
+
+  carmelite: {
+    id: "charism-carmelite",
+    title: "Carmelite Way of Love Examen",
+    shortTitle: "Carmelite",
+    description:
+      "Examining the Little Way, purity of intention, silent mental prayer, and detachment from perfectionism (St. Teresa of Avila, St. John of the Cross, St. Thérèse; CCC 2011, 2709).",
+    questions: [
+      {
+        id: "char-car-1",
+        categoryId: "charism-carmelite",
+        questionText:
+          "St. Thérèse's Little Way: Have I despised small hidden sacrifices or relied on my own spiritual effort rather than trusting as a little child in Jesus's merciful love?",
+        confessionPhrase: "trusted in my own strength rather than childlike surrender to God's mercy",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["carmelite"],
+        cccRef: "CCC 2011, 2558; St. Thérèse, Story of a Soul",
+      },
+      {
+        id: "char-car-2",
+        categoryId: "charism-carmelite",
+        questionText:
+          "Purity of Intention: Have I prayed, served, or made sacrifices to be praised by others rather than out of pure love for God alone?",
+        confessionPhrase: "acted for human praise rather than purity of intention before God",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["carmelite"],
+        cccRef: "CCC 1752, 2518; St. John of the Cross",
+      },
+      {
+        id: "char-car-3",
+        categoryId: "charism-carmelite",
+        questionText:
+          "Silent Mental Prayer: Have I neglected quiet, friendly time alone with Christ in mental prayer, letting noise and distraction crowd out His presence?",
+        confessionPhrase: "neglected quiet mental prayer and interior recollection",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["carmelite"],
+        cccRef: "CCC 2709–2719; St. Teresa of Avila, Life Ch. 8",
+      },
+      {
+        id: "char-car-4",
+        categoryId: "charism-carmelite",
+        questionText:
+          "Detachment from Perfectionism: Have I grown angry or discouraged over my small faults out of wounded pride instead of offering my weakness peacefully to God?",
+        confessionPhrase: "clung to wounded pride and perfectionism instead of humble peace",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["carmelite"],
+        cccRef: "CCC 1428, 2090; St. Thérèse of Lisieux",
+        pastoralNote:
+          "St. Thérèse reminds us that God does not ask for flawless self-reliance, only a humble heart that rises promptly in love.",
+      },
+      {
+        id: "char-car-5",
+        categoryId: "charism-carmelite",
+        questionText:
+          "Charity in Little Things: Have I withheld a gentle word, patient smile, or small act of service from someone who tested my patience?",
+        confessionPhrase: "withheld small acts of fraternal charity and patience",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["carmelite"],
+        cccRef: "CCC 1822–1829; St. Thérèse, Manuscript C",
+      },
+    ],
+  },
+
+  dominican: {
+    id: "charism-dominican",
+    title: "Dominican Veritas & Virtue Examen",
+    shortTitle: "Dominican",
+    description:
+      "Examining the Thomistic virtues, love of truth, contemplative study and witness, and Marian Rosary fidelity (St. Thomas Aquinas & St. Dominic; CCC 1805, 2465).",
+    questions: [
+      {
+        id: "char-dom-1",
+        categoryId: "charism-dominican",
+        questionText:
+          "Thomistic Virtues vs. Vices: Have I neglected prudence, justice, fortitude, or temperance, allowing disordered impulses to rule my decisions?",
+        confessionPhrase: "neglected the cardinal virtues in my daily decisions",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["dominican"],
+        cccRef: "CCC 1805–1809; St. Thomas Aquinas, ST I-II, q. 61",
+      },
+      {
+        id: "char-dom-2",
+        categoryId: "charism-dominican",
+        questionText:
+          "Love of Truth (Veritas): Have I bent the truth to win arguments, spoken carelessly about matters of faith, or neglected faithful study of Catholic teaching?",
+        confessionPhrase: "compromised love of truth or neglected sound formation in the faith",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["dominican"],
+        cccRef: "CCC 2465–2470; ST II-II, q. 109",
+      },
+      {
+        id: "char-dom-3",
+        categoryId: "charism-dominican",
+        questionText:
+          "Contemplative Study & Witness (Contemplata Aliis Tradere): Have I debated faith without charity, or failed to share the fruits of prayerful study with gentleness and humility?",
+        confessionPhrase: "spoken of the faith without charity or neglected contemplative witness",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["dominican"],
+        cccRef: "CCC 2044, 2714; ST II-II, q. 188, a. 6",
+      },
+      {
+        id: "char-dom-4",
+        categoryId: "charism-dominican",
+        questionText:
+          "Marian Rosary Fidelity: Have I neglected meditating on the mysteries of Christ through the Holy Rosary or rushed vocal prayer without attention of heart?",
+        confessionPhrase: "neglected devotion to the Holy Rosary or prayed without attention of heart",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["dominican"],
+        cccRef: "CCC 971, 2678, 2708",
+      },
+      {
+        id: "char-dom-5",
+        categoryId: "charism-dominican",
+        questionText:
+          "Charity as Friendship with God: Have I reduced Christian life to cold legalism instead of living in loving friendship with God and mercy toward neighbor?",
+        confessionPhrase: "lived by cold rule-keeping rather than charity and friendship with God",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["dominican"],
+        cccRef: "CCC 1822, 1829; ST II-II, q. 23, a. 1",
+      },
+    ],
+  },
+
+  franciscan: {
+    id: "charism-franciscan",
+    title: "Franciscan Gospel Simplicity Examen",
+    shortTitle: "Franciscan",
+    description:
+      "Examining Gospel simplicity, peacemaking, care for the poor and creation, and joyful penance (St. Francis of Assisi; CCC 2415, 2443, 2544).",
+    questions: [
+      {
+        id: "char-fra-1",
+        categoryId: "charism-franciscan",
+        questionText:
+          "Gospel Simplicity: Have I chased unnecessary luxuries, status, or possessions instead of walking in joyful simplicity and gratitude?",
+        confessionPhrase: "strayed from Gospel simplicity into excess or materialism",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["franciscan"],
+        cccRef: "CCC 2544–2547; St. Francis, Earlier Rule",
+      },
+      {
+        id: "char-fra-2",
+        categoryId: "charism-franciscan",
+        questionText:
+          "Peacemaking (Pax et Bonum): Have I answered sharpness with sharpness or stoked conflict instead of becoming an instrument of Christ's peace?",
+        confessionPhrase: "failed to act as an instrument of Christ's peace and reconciliation",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["franciscan"],
+        cccRef: "CCC 2304–2305; St. Francis, Admonitions 13–15",
+      },
+      {
+        id: "char-fra-3",
+        categoryId: "charism-franciscan",
+        questionText:
+          "Care for the Poor & Suffering: Have I avoided or looked down upon the poor, lonely, or suffering instead of recognizing Christ in them?",
+        confessionPhrase: "turned away from the poor or suffering out of indifference",
+        matterGravity: "context_dependent",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["franciscan"],
+        cccRef: "CCC 2443–2449; St. Francis, Testament",
+      },
+      {
+        id: "char-fra-4",
+        categoryId: "charism-franciscan",
+        questionText:
+          "Care for Creation: Have I wasted food, energy, or earthly goods carelessly instead of praising the Creator and stewarding creation with reverence?",
+        confessionPhrase: "failed to care reverently for God's creation and earthly gifts",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["franciscan"],
+        cccRef: "CCC 2415–2418; Canticle of the Creatures",
+      },
+      {
+        id: "char-fra-5",
+        categoryId: "charism-franciscan",
+        questionText:
+          "Meekness & Joyful Penance: Have I practiced penance with gloom or self-righteousness, or resented small humiliations instead of embracing humble conversion?",
+        confessionPhrase: "failed in meekness and joyful, humble penance",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["franciscan"],
+        cccRef: "CCC 1430–1435; St. Francis, Admonitions 19",
+      },
+    ],
+  },
+
+  salesian: {
+    id: "charism-salesian",
+    title: "Salesian Devout Life Examen",
+    shortTitle: "Salesian",
+    description:
+      "Examining holiness in ordinary lay life, gentleness with self and neighbor, direction of intention, and the little virtues (St. Francis de Sales; CCC 1829, 2013).",
+    questions: [
+      {
+        id: "char-sal-1",
+        categoryId: "charism-salesian",
+        questionText:
+          "Duties of State in Lay Life: Have I neglected my concrete responsibilities to family, work, or community while pursuing self-chosen distractions?",
+        confessionPhrase: "neglected the ordinary duties of my state in life",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["salesian"],
+        cccRef: "CCC 2013, 2427; St. Francis de Sales, Intro. Devout Life I.3",
+      },
+      {
+        id: "char-sal-2",
+        categoryId: "charism-salesian",
+        questionText:
+          "Gentleness with Self & Neighbor: Have I treated others harshly — or scolded myself bitterly after stumbling instead of rising gently in humility?",
+        confessionPhrase: "failed in Salesian gentleness toward my neighbor or myself",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["salesian"],
+        cccRef: "CCC 1829, 2559; Intro. Devout Life III.8–9",
+        pastoralNote:
+          "St. Francis de Sales counsels patience with everyone, and above all with yourself: rise gently when you fall and return quietly to God.",
+      },
+      {
+        id: "char-sal-3",
+        categoryId: "charism-salesian",
+        questionText:
+          "Direction of Intention: Have I plunged through my day without offering my ordinary tasks to God or pausing to renew my love for Him?",
+        confessionPhrase: "neglected to direct my daily intentions and ordinary tasks to God",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["salesian"],
+        cccRef: "CCC 1752, 2697; Intro. Devout Life II.10–13",
+      },
+      {
+        id: "char-sal-4",
+        categoryId: "charism-salesian",
+        questionText:
+          "The Little Virtues: Have I overlooked everyday humility, cheerfulness, courtesy, and bearing with others' quirks while longing for dramatic heroism?",
+        confessionPhrase: "neglected the little virtues of patience, courtesy, and humility",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["salesian"],
+        cccRef: "CCC 1803, 1829; Intro. Devout Life III.1",
+      },
+      {
+        id: "char-sal-5",
+        categoryId: "charism-salesian",
+        questionText:
+          "Freedom from Anxious Hurry: Have I surrendered to frantic worry and agitation instead of working diligently in calm trust in God's Providence?",
+        confessionPhrase: "yielded to anxious hurry instead of peaceful trust in God's Providence",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["salesian"],
+        cccRef: "CCC 305, 2547; Intro. Devout Life III.10",
+      },
+    ],
+  },
+
+  hesychast: {
+    id: "charism-hesychast",
+    title: "Hesychast Watchfulness (Nepsis) Examen",
+    shortTitle: "Hesychast",
+    description:
+      "Examining custody of the heart, the Jesus Prayer, watchfulness over thoughts (logismoi), and fasting united with charity (Eastern Catholic patristic tradition; CCEO & CCC 2667).",
+    questions: [
+      {
+        id: "char-hes-1",
+        categoryId: "charism-hesychast",
+        questionText:
+          "Custody of the Heart (Nepsis): Have I let my mind drift carelessly into vanity, resentment, or noise instead of keeping sober watchfulness before God?",
+        confessionPhrase: "neglected sober watchfulness and custody of the heart",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["hesychast"],
+        cccRef: "CCC 2517, 2725; CCEO Can. 13",
+      },
+      {
+        id: "char-hes-2",
+        categoryId: "charism-hesychast",
+        questionText:
+          "Fidelity to the Jesus Prayer: Have I neglected calling upon the Holy Name of Jesus with humility and remembrance of God throughout the day?",
+        confessionPhrase: "neglected remembrance of God and the Jesus Prayer",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["hesychast"],
+        cccRef: "CCC 2667–2668; Philokalia",
+      },
+      {
+        id: "char-hes-3",
+        categoryId: "charism-hesychast",
+        questionText:
+          "Watchfulness over Thoughts (Logismoi): Have I entertained and conversed with tempting, proud, or judgmental thoughts instead of cutting them off promptly with prayer?",
+        confessionPhrase: "entertained tempting or judgmental thoughts instead of turning to prayer",
+        matterGravity: "light",
+        phraseStyle: "countable",
+        traditions: ["catholic"],
+        spiritualities: ["hesychast"],
+        cccRef: "CCC 2847; St. Hesychios of Sinai",
+        pastoralNote:
+          "An uninvited thought (logismos) knocking at the door of the mind is not a sin; sin begins only when we knowingly welcome and dwell upon it (CCC 2847).",
+      },
+      {
+        id: "char-hes-4",
+        categoryId: "charism-hesychast",
+        questionText:
+          "Fasting with Charity: Have I fasted with irritation, pride, or judgment of others rather than uniting bodily abstinence with almsgiving and mercy?",
+        confessionPhrase: "separated fasting from humility, charity, and mercy",
+        matterGravity: "light",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["hesychast"],
+        cccRef: "CCC 1434, 1438; CCEO Can. 882",
+      },
+      {
+        id: "char-hes-5",
+        categoryId: "charism-hesychast",
+        questionText:
+          "Stillness (Hesychia) & Forgiveness: Have I nursed remembrance of wrongs (mnisikakia) or inner agitation instead of forgiving from the heart so my prayer may be pure?",
+        confessionPhrase: "held onto remembrance of wrongs instead of forgiving from the heart",
+        matterGravity: "context_dependent",
+        phraseStyle: "state",
+        traditions: ["catholic"],
+        spiritualities: ["hesychast"],
+        cccRef: "CCC 2717, 2840–2845",
+      },
+    ],
+  },
 };
 
 // ─── Filtering & Construction Helpers ────────────────────────────────────────
+
+type AnyTraditionProfile = TraditionProfile | EffectiveTraditionProfile;
 
 const ADULT_VOCATION_ORDER: Exclude<VocationPackId, "general" | "children">[] = [
   "single",
@@ -3087,10 +3627,40 @@ const ADULT_VOCATION_ORDER: Exclude<VocationPackId, "general" | "children">[] = 
   "clergy_religious",
 ];
 
-const matchesTradition = (
+const getRiteIdFromProfile = (profile: AnyTraditionProfile): LiturgicalRiteId =>
+  "riteId" in profile ? profile.riteId : "roman_ordinary";
+
+const getSpiritualityIdFromProfile = (
+  profile: AnyTraditionProfile,
+): SpiritualityId =>
+  "spirituality" in profile ? (profile.spirituality?.id ?? "none") : "none";
+
+const isEasternCatholicRite = (riteId: LiturgicalRiteId): boolean =>
+  EASTERN_CATHOLIC_RITES.includes(riteId);
+
+const matchesProfile = (
   question: ExamenQuestion,
-  traditionId: TraditionId,
-): boolean => !question.traditions || question.traditions.includes(traditionId);
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
+): boolean => {
+  if (question.traditions && !question.traditions.includes("catholic")) {
+    return false;
+  }
+  if (question.rites && !question.rites.includes(riteId)) {
+    return false;
+  }
+  if (question.excludeRites && question.excludeRites.includes(riteId)) {
+    return false;
+  }
+  if (
+    question.spiritualities &&
+    (spiritualityId === "none" ||
+      !question.spiritualities.includes(spiritualityId))
+  ) {
+    return false;
+  }
+  return true;
+};
 
 const matchesVocations = (
   question: ExamenQuestion,
@@ -3107,10 +3677,11 @@ const matchesVocations = (
 
 const filterCategoryQuestions = (
   category: ExamenCategory,
-  traditionId: TraditionId,
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
 ): ExamenCategory | null => {
   const questions = category.questions.filter((q) =>
-    matchesTradition(q, traditionId),
+    matchesProfile(q, riteId, spiritualityId),
   );
   if (questions.length === 0) {
     return null;
@@ -3121,8 +3692,41 @@ const filterCategoryQuestions = (
   };
 };
 
+const deduplicateCategories = (
+  categories: ExamenCategory[],
+): ExamenCategory[] => {
+  const seenCategoryIds = new Set<string>();
+  const seenQuestionIds = new Set<string>();
+  const result: ExamenCategory[] = [];
+
+  for (const category of categories) {
+    if (seenCategoryIds.has(category.id)) {
+      continue;
+    }
+    const uniqueQuestions = category.questions.filter((question) => {
+      if (seenQuestionIds.has(question.id)) {
+        return false;
+      }
+      seenQuestionIds.add(question.id);
+      return true;
+    });
+    if (uniqueQuestions.length === 0) {
+      continue;
+    }
+    seenCategoryIds.add(category.id);
+    result.push({
+      ...category,
+      questions: uniqueQuestions,
+    });
+  }
+
+  return result;
+};
+
 const buildDecalogueCategories = (
-  profile: TraditionProfile,
+  profile: AnyTraditionProfile,
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
   enabledVocations: VocationPackId[],
   quickOnly: boolean,
 ): ExamenCategory[] => {
@@ -3134,11 +3738,14 @@ const buildDecalogueCategories = (
         if (!question.topic || !schema.topics.includes(question.topic)) {
           return false;
         }
-        if (!matchesTradition(question, profile.id)) {
+        if (!matchesProfile(question, riteId, spiritualityId)) {
           return false;
         }
         if (quickOnly) {
-          return question.isQuick === true && matchesVocations(question, enabledVocations);
+          return (
+            question.isQuick === true &&
+            matchesVocations(question, enabledVocations)
+          );
         }
         return matchesVocations(question, enabledVocations);
       }).map((question) => ({
@@ -3158,32 +3765,105 @@ const buildDecalogueCategories = (
 };
 
 const buildTraditionSpecialCategories = (
-  profile: TraditionProfile,
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
 ): ExamenCategory[] => {
   const rawCategories: ExamenCategory[] = [];
 
-  if (profile.id === "catholic") {
+  if (isEasternCatholicRite(riteId)) {
+    rawCategories.push(
+      EASTERN_PRECEPTS_OF_CHURCH_CATEGORY,
+      EASTERN_EIGHT_PASSIONS_CATEGORY,
+    );
+  } else if (riteId === "roman_1962") {
+    rawCategories.push(
+      PRECEPTS_OF_CHURCH_CATEGORY,
+      CAPITAL_SINS_CATEGORY,
+      ROMAN_1962_TRADITIONAL_CATEGORY,
+    );
+  } else {
     rawCategories.push(PRECEPTS_OF_CHURCH_CATEGORY, CAPITAL_SINS_CATEGORY);
-  } else if (profile.id === "orthodox") {
-    rawCategories.push(ORTHODOX_EIGHT_PASSIONS_CATEGORY);
-  } else if (profile.id === "anglican") {
-    rawCategories.push(ANGLICAN_BAPTISMAL_CATEGORY);
-  } else if (profile.id === "lutheran") {
-    rawCategories.push(LUTHERAN_HAUSTAFEL_CATEGORY);
   }
 
-  return rawCategories
-    .map((category) => filterCategoryQuestions(category, profile.id))
-    .filter((category): category is ExamenCategory => category !== null);
+  return deduplicateCategories(
+    rawCategories
+      .map((category) =>
+        filterCategoryQuestions(category, riteId, spiritualityId),
+      )
+      .filter((category): category is ExamenCategory => category !== null),
+  );
 };
 
-const buildChildrenCategories = (traditionId: TraditionId): ExamenCategory[] =>
+const buildCharismSpecialCategories = (
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
+): ExamenCategory[] => {
+  if (spiritualityId === "none") {
+    return [];
+  }
+
+  const rawCategories: ExamenCategory[] = [CHARISM_CATEGORIES[spiritualityId]];
+  if (spiritualityId === "hesychast") {
+    rawCategories.push(EASTERN_EIGHT_PASSIONS_CATEGORY);
+  }
+
+  return deduplicateCategories(
+    rawCategories
+      .map((category) =>
+        filterCategoryQuestions(category, riteId, spiritualityId),
+      )
+      .filter((category): category is ExamenCategory => category !== null),
+  );
+};
+
+const adaptKidChurchCategoryForRite = (
+  category: ExamenCategory,
+  riteId: LiturgicalRiteId,
+): ExamenCategory => {
+  if (category.id !== "kids-church" || !isEasternCatholicRite(riteId)) {
+    return category;
+  }
+
+  const liturgyLabel =
+    riteId === "syro_malabar"
+      ? "Holy Qurbana"
+      : riteId === "maronite"
+        ? "the Divine Liturgy (Qurbono)"
+        : "the Divine Liturgy";
+
+  const categoryTitle =
+    riteId === "syro_malabar"
+      ? "Holy Qurbana & Church"
+      : "Divine Liturgy & Church";
+
+  return {
+    ...category,
+    title: categoryTitle,
+    questions: category.questions.map((question) =>
+      question.id === "kid-4"
+        ? {
+            ...question,
+            questionText: `Did I complain about going to ${liturgyLabel} or ask to skip church on Sunday without being sick?`,
+            confessionPhrase: `complained about going to ${liturgyLabel}`,
+          }
+        : question,
+    ),
+  };
+};
+
+const buildChildrenCategories = (
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
+): ExamenCategory[] =>
   CHILDREN_CATEGORIES.map((category) =>
-    filterCategoryQuestions(category, traditionId),
-  ).filter((category): category is ExamenCategory => category !== null);
+    adaptKidChurchCategoryForRite(category, riteId),
+  )
+    .map((category) => filterCategoryQuestions(category, riteId, spiritualityId))
+    .filter((category): category is ExamenCategory => category !== null);
 
 const buildVocationCategories = (
-  traditionId: TraditionId,
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId,
   enabledVocations: VocationPackId[],
   fallbackToAllIfNoneSelected: boolean,
 ): ExamenCategory[] => {
@@ -3200,7 +3880,11 @@ const buildVocationCategories = (
 
   return vocationsToInclude
     .map((vocation) =>
-      filterCategoryQuestions(VOCATION_CATEGORIES[vocation], traditionId),
+      filterCategoryQuestions(
+        VOCATION_CATEGORIES[vocation],
+        riteId,
+        spiritualityId,
+      ),
     )
     .filter((category): category is ExamenCategory => category !== null);
 };
@@ -3208,46 +3892,82 @@ const buildVocationCategories = (
 // ─── Public Catalog API ──────────────────────────────────────────────────────
 
 export const buildExamenCategories = (
-  profile: TraditionProfile,
+  profile: AnyTraditionProfile,
   preset: ExamenPresetId,
   enabledVocations: VocationPackId[],
   kidMode = false,
 ): ExamenCategory[] => {
+  const riteId = getRiteIdFromProfile(profile);
+  const spiritualityId = getSpiritualityIdFromProfile(profile);
+
+  // CRITICAL KID MODE SAFETY INVARIANT:
+  // When kidMode is true, EVERY preset strictly returns ONLY safe kid-* questions.
   if (kidMode || preset === "children") {
-    return buildChildrenCategories(profile.id);
+    return buildChildrenCategories(riteId, spiritualityId);
   }
 
   switch (preset) {
     case "quick":
-      return buildDecalogueCategories(profile, enabledVocations, true);
+      return buildDecalogueCategories(
+        profile,
+        riteId,
+        spiritualityId,
+        enabledVocations,
+        true,
+      );
 
     case "beatitudes":
       return BEATITUDES_CATEGORIES.map((category) =>
-        filterCategoryQuestions(category, profile.id),
+        filterCategoryQuestions(category, riteId, spiritualityId),
       ).filter((category): category is ExamenCategory => category !== null);
 
     case "vocation":
-      return buildVocationCategories(profile.id, enabledVocations, true);
+      return buildVocationCategories(
+        riteId,
+        spiritualityId,
+        enabledVocations,
+        true,
+      );
 
     case "tradition_special":
-      return buildTraditionSpecialCategories(profile);
+      return buildTraditionSpecialCategories(riteId, spiritualityId);
+
+    case "charism_special":
+      return buildCharismSpecialCategories(riteId, spiritualityId);
 
     case "full":
     default:
-      return [
-        ...buildDecalogueCategories(profile, enabledVocations, false),
-        ...buildTraditionSpecialCategories(profile),
-        ...buildVocationCategories(profile.id, enabledVocations, false),
-      ];
+      return deduplicateCategories([
+        ...buildDecalogueCategories(
+          profile,
+          riteId,
+          spiritualityId,
+          enabledVocations,
+          false,
+        ),
+        ...buildTraditionSpecialCategories(riteId, spiritualityId),
+        ...buildCharismSpecialCategories(riteId, spiritualityId),
+        ...buildVocationCategories(
+          riteId,
+          spiritualityId,
+          enabledVocations,
+          false,
+        ),
+      ]);
   }
 };
 
 export const getAllQuestionsForTradition = (
-  profile: TraditionProfile,
+  profile: AnyTraditionProfile,
   kidMode = false,
 ): ExamenQuestion[] => {
+  const riteId = getRiteIdFromProfile(profile);
+  const spiritualityId = getSpiritualityIdFromProfile(profile);
+
   if (kidMode) {
-    return buildChildrenCategories(profile.id).flatMap((c) => c.questions);
+    return buildChildrenCategories(riteId, spiritualityId).flatMap(
+      (c) => c.questions,
+    );
   }
 
   const allAdultVocations: VocationPackId[] = [
@@ -3255,14 +3975,26 @@ export const getAllQuestionsForTradition = (
     ...ADULT_VOCATION_ORDER,
   ];
 
-  const categories: ExamenCategory[] = [
-    ...buildDecalogueCategories(profile, allAdultVocations, false),
-    ...buildTraditionSpecialCategories(profile),
+  const categories = deduplicateCategories([
+    ...buildDecalogueCategories(
+      profile,
+      riteId,
+      spiritualityId,
+      allAdultVocations,
+      false,
+    ),
+    ...buildTraditionSpecialCategories(riteId, spiritualityId),
+    ...buildCharismSpecialCategories(riteId, spiritualityId),
     ...BEATITUDES_CATEGORIES.map((category) =>
-      filterCategoryQuestions(category, profile.id),
+      filterCategoryQuestions(category, riteId, spiritualityId),
     ).filter((category): category is ExamenCategory => category !== null),
-    ...buildVocationCategories(profile.id, allAdultVocations, true),
-  ];
+    ...buildVocationCategories(
+      riteId,
+      spiritualityId,
+      allAdultVocations,
+      true,
+    ),
+  ]);
 
   return categories.flatMap((category) => category.questions);
 };
@@ -3271,22 +4003,31 @@ export const getAllQuestionsForTradition = (
 const ALL_CATALOG_QUESTIONS: ExamenQuestion[] = [
   ...DECALOGUE_QUESTIONS,
   ...PRECEPTS_OF_CHURCH_CATEGORY.questions,
+  ...EASTERN_PRECEPTS_OF_CHURCH_CATEGORY.questions,
   ...CAPITAL_SINS_CATEGORY.questions,
+  ...EASTERN_EIGHT_PASSIONS_CATEGORY.questions,
+  ...ROMAN_1962_TRADITIONAL_CATEGORY.questions,
+  ...Object.values(CHARISM_CATEGORIES).flatMap((c) => c.questions),
   ...BEATITUDES_CATEGORIES.flatMap((c) => c.questions),
   ...CHILDREN_CATEGORIES.flatMap((c) => c.questions),
   ...ADULT_VOCATION_ORDER.flatMap((v) => VOCATION_CATEGORIES[v].questions),
-  ...ORTHODOX_EIGHT_PASSIONS_CATEGORY.questions,
-  ...ANGLICAN_BAPTISMAL_CATEGORY.questions,
-  ...LUTHERAN_HAUSTAFEL_CATEGORY.questions,
 ];
 
 const QUESTION_BY_ID = new Map<string, ExamenQuestion>(
   ALL_CATALOG_QUESTIONS.map((question) => [question.id, question]),
 );
 
-/** Legacy ID aliases preserved after moving 3-11 (fasting/abstinence) to the 4th Precept. */
+/** Legacy ID aliases preserved for backward compatibility with earlier sin entries. */
 const LEGACY_QUESTION_ID_ALIASES: Record<string, string> = {
   "3-11": "cp-4",
+  "orth-passion-1": "ep-1",
+  "orth-passion-2": "ep-2",
+  "orth-passion-3": "ep-3",
+  "orth-passion-4": "ep-4",
+  "orth-passion-5": "ep-5",
+  "orth-passion-6": "ep-6",
+  "orth-passion-7": "ep-7",
+  "orth-passion-8": "ep-8",
 };
 
 export const findExamenQuestionById = (

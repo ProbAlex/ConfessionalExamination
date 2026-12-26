@@ -20,3 +20,10 @@ coverage/
 credentials.json
 *.log
 .DS_Store
+HANDOFF.md
+*.jks
+*.keystore
+*.pem
+*.key
+*service-account*.json
+google-services*.json

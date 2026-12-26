@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from "react";
 import {
   AccessibilityInfo,
   AppState,
+  Modal,
   Platform,
   StyleSheet,
   Text,
@@ -57,9 +58,6 @@ export function AppLockGate({ children }: AppLockGateProps) {
   const mountedRef = useRef(true);
   const isAuthenticatingRef = useRef(false);
   const backgroundedAtRef = useRef<number | null>(null);
-  const prevAppStateRef = useRef<AppStateStatus>(
-    normalizeAppState(AppState.currentState),
-  );
   const hasAutoPromptedRef = useRef(false);
   const settingsRef = useRef(settings);
 
@@ -147,8 +145,6 @@ export function AppLockGate({ children }: AppLockGateProps) {
   // Track background transitions for grace-period relocking and app-switcher shielding.
   useEffect(() => {
     const subscription = AppState.addEventListener("change", (nextState) => {
-      const prevState = prevAppStateRef.current;
-      prevAppStateRef.current = nextState;
       setAppState(nextState);
 
       if (nextState === "background") {
@@ -156,7 +152,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
         return;
       }
 
-      if (nextState === "active" && prevState === "background") {
+      if (nextState === "active" && backgroundedAtRef.current !== null) {
         const bgAt = backgroundedAtRef.current;
         backgroundedAtRef.current = null;
 
@@ -164,8 +160,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
         if (
           canUseBiometricLock &&
           currentSettings.appLockEnabled &&
-          !isAuthenticatingRef.current &&
-          bgAt !== null
+          !isAuthenticatingRef.current
         ) {
           const elapsedSeconds = (Date.now() - bgAt) / 1000;
           if (elapsedSeconds >= currentSettings.appLockGraceSeconds) {
@@ -190,6 +185,148 @@ export function AppLockGate({ children }: AppLockGateProps) {
 
   const isContentObscured = isLocked || showPrivacyCurtain;
 
+  const overlayContent = isLocked ? (
+    <View
+      accessibilityViewIsModal
+      style={[
+        StyleSheet.absoluteFill,
+        styles.lockScreen,
+        {
+          backgroundColor: colors.bgCanvas,
+          paddingTop: insets.top + spacing.xl,
+          paddingBottom: insets.bottom + spacing.xl,
+          paddingLeft: insets.left + spacing.lg,
+          paddingRight: insets.right + spacing.lg,
+        },
+      ]}
+    >
+      <View style={styles.lockCard}>
+        <BrandEmblem size={88} />
+
+        <View style={styles.lockHeaderGroup}>
+          <View
+            style={[
+              styles.lockPill,
+              {
+                backgroundColor: colors.bgTintPrimary,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+          >
+            <Lock size={14} color={colors.accentPrimary} strokeWidth={2.2} />
+            <Text style={[type.badge, { color: colors.accentPrimary }]}>
+              App Lock Active
+            </Text>
+          </View>
+
+          <Text
+            accessibilityRole="header"
+            style={[
+              type.screenTitle,
+              styles.centeredText,
+              { color: colors.textPrimary },
+            ]}
+          >
+            Confessitron is locked
+          </Text>
+
+          <Text
+            style={[
+              type.body,
+              styles.centeredText,
+              { color: colors.textSecondary },
+            ]}
+          >
+            Authenticate with {capabilityLabel} to access your private examination
+            and notes.
+          </Text>
+        </View>
+
+        {authNotice ? (
+          <View
+            accessibilityLiveRegion="polite"
+            style={[
+              styles.noticeBox,
+              {
+                backgroundColor: colors.bgSurfaceSubtle,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+          >
+            <Text
+              style={[
+                type.subhead,
+                styles.centeredText,
+                { color: colors.textSecondary },
+              ]}
+            >
+              {authNotice}
+            </Text>
+          </View>
+        ) : null}
+
+        <View style={styles.actionWrap}>
+          <Button
+            title={`Unlock with ${capabilityLabel}`}
+            variant="primary"
+            size="lg"
+            fullWidth
+            loading={isAuthenticating}
+            onPress={() => {
+              void handleUnlock();
+            }}
+            icon={
+              <ShieldCheck
+                size={20}
+                color={colors.onAccentFill}
+                strokeWidth={2.2}
+              />
+            }
+            accessibilityLabel={`Unlock with ${capabilityLabel}`}
+          />
+        </View>
+      </View>
+    </View>
+  ) : showPrivacyCurtain ? (
+    <View
+      accessibilityViewIsModal
+      accessibilityLabel="Confessitron privacy shield active"
+      style={[
+        StyleSheet.absoluteFill,
+        styles.curtainContainer,
+        {
+          backgroundColor:
+            Platform.OS === "ios" ? "transparent" : colors.bgCanvas,
+        },
+      ]}
+    >
+      {Platform.OS === "ios" ? (
+        <BlurView
+          intensity={95}
+          tint={colors.scheme === "dark" ? "dark" : "light"}
+          style={StyleSheet.absoluteFill}
+        />
+      ) : null}
+      <View
+        style={[
+          styles.curtainBadge,
+          {
+            backgroundColor: colors.bgSurface,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <BrandEmblem size={72} />
+        <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+          Confessitron
+        </Text>
+        <Text style={[type.caption, { color: colors.textSecondary }]}>
+          Private on this device
+        </Text>
+      </View>
+    </View>
+  ) : null;
+
   return (
     <View style={styles.root}>
       <View
@@ -202,149 +339,30 @@ export function AppLockGate({ children }: AppLockGateProps) {
         {children}
       </View>
 
-      {showPrivacyCurtain ? (
-        <View
-          accessibilityViewIsModal
-          accessibilityLabel="Confessitron privacy shield active"
-          style={[
-            StyleSheet.absoluteFill,
-            styles.curtainContainer,
-            {
-              backgroundColor:
-                Platform.OS === "ios" ? "transparent" : colors.bgCanvas,
-            },
+      {Platform.OS === "web" ? (
+        overlayContent
+      ) : (
+        <Modal
+          visible={isContentObscured}
+          transparent
+          animationType="none"
+          statusBarTranslucent
+          supportedOrientations={[
+            "portrait",
+            "portrait-upside-down",
+            "landscape",
+            "landscape-left",
+            "landscape-right",
           ]}
+          onRequestClose={() => {
+            if (isLocked) {
+              void handleUnlock();
+            }
+          }}
         >
-          {Platform.OS === "ios" ? (
-            <BlurView
-              intensity={95}
-              tint={colors.scheme === "dark" ? "dark" : "light"}
-              style={StyleSheet.absoluteFill}
-            />
-          ) : null}
-          <View
-            style={[
-              styles.curtainBadge,
-              {
-                backgroundColor: colors.bgSurface,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <BrandEmblem size={72} />
-            <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
-              Confessitron
-            </Text>
-            <Text style={[type.caption, { color: colors.textSecondary }]}>
-              Private on this device
-            </Text>
-          </View>
-        </View>
-      ) : null}
-
-      {isLocked ? (
-        <View
-          accessibilityViewIsModal
-          style={[
-            StyleSheet.absoluteFill,
-            styles.lockScreen,
-            {
-              backgroundColor: colors.bgCanvas,
-              paddingTop: insets.top + spacing.xl,
-              paddingBottom: insets.bottom + spacing.xl,
-              paddingLeft: insets.left + spacing.lg,
-              paddingRight: insets.right + spacing.lg,
-            },
-          ]}
-        >
-          <View style={styles.lockCard}>
-            <BrandEmblem size={88} />
-
-            <View style={styles.lockHeaderGroup}>
-              <View
-                style={[
-                  styles.lockPill,
-                  {
-                    backgroundColor: colors.bgTintPrimary,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <Lock size={14} color={colors.accentPrimary} strokeWidth={2.2} />
-                <Text style={[type.badge, { color: colors.accentPrimary }]}>
-                  App Lock Active
-                </Text>
-              </View>
-
-              <Text
-                accessibilityRole="header"
-                style={[
-                  type.screenTitle,
-                  styles.centeredText,
-                  { color: colors.textPrimary },
-                ]}
-              >
-                Confessitron is locked
-              </Text>
-
-              <Text
-                style={[
-                  type.body,
-                  styles.centeredText,
-                  { color: colors.textSecondary },
-                ]}
-              >
-                Authenticate with {capabilityLabel} to access your private examination
-                and notes.
-              </Text>
-            </View>
-
-            {authNotice ? (
-              <View
-                accessibilityLiveRegion="polite"
-                style={[
-                  styles.noticeBox,
-                  {
-                    backgroundColor: colors.bgSurfaceSubtle,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    type.subhead,
-                    styles.centeredText,
-                    { color: colors.textSecondary },
-                  ]}
-                >
-                  {authNotice}
-                </Text>
-              </View>
-            ) : null}
-
-            <View style={styles.actionWrap}>
-              <Button
-                title={`Unlock with ${capabilityLabel}`}
-                variant="primary"
-                size="lg"
-                fullWidth
-                loading={isAuthenticating}
-                onPress={() => {
-                  void handleUnlock();
-                }}
-                icon={
-                  <ShieldCheck
-                    size={20}
-                    color={colors.onAccentFill}
-                    strokeWidth={2.2}
-                  />
-                }
-                accessibilityLabel={`Unlock with ${capabilityLabel}`}
-              />
-            </View>
-          </View>
-        </View>
-      ) : null}
+          {overlayContent}
+        </Modal>
+      )}
     </View>
   );
 }

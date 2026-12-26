@@ -10,10 +10,15 @@ import {
   Calendar,
   CloudRain,
   Compass,
+  Eye,
+  Flame,
+  Heart,
   MessageSquareQuote,
   Minus,
   Pencil,
+  ScrollText,
   Sun,
+  Target,
   Trash2,
   Users,
 } from "lucide-react-native";
@@ -22,11 +27,14 @@ import { Badge, type BadgeTone } from "@/components/Badge";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { Screen } from "@/components/Screen";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import type { JournalStackParamList } from "@/navigation/types";
-import { getOrderedJournalSections, parseLocalDateOrIso } from "@/services/domain";
+import {
+  JOURNAL_MODE_LABELS,
+  getOrderedJournalSections,
+  parseLocalDateOrIso,
+} from "@/services/domain";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
-import { getTraditionProfile } from "@/traditions";
 import type { ConsolationState, JournalMode } from "@/types";
 
 const EDITORIAL_SECTION_LABELS: Record<string, string> = {
@@ -61,21 +69,51 @@ function getModeMeta(
   switch (mode) {
     case "examen":
       return {
-        label: "Daily Examen",
+        label: JOURNAL_MODE_LABELS.examen,
         tone: "primary",
         icon: <BookOpen size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
       };
     case "ignatian_discernment":
       return {
-        label: "Discernment",
+        label: JOURNAL_MODE_LABELS.ignatian_discernment,
         tone: "gold",
         icon: <Compass size={13} color={colors.statusGold} strokeWidth={2.1} />,
       };
     case "spiritual_direction":
       return {
-        label: "Spiritual Direction",
+        label: JOURNAL_MODE_LABELS.spiritual_direction,
         tone: "neutral",
         icon: <Users size={13} color={colors.textSecondary} strokeWidth={2.1} />,
+      };
+    case "lectio_divina":
+      return {
+        label: JOURNAL_MODE_LABELS.lectio_divina,
+        tone: "primary",
+        icon: <ScrollText size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
+      };
+    case "mental_prayer":
+      return {
+        label: JOURNAL_MODE_LABELS.mental_prayer,
+        tone: "gold",
+        icon: <Flame size={13} color={colors.statusGold} strokeWidth={2.1} />,
+      };
+    case "particular_examen":
+      return {
+        label: JOURNAL_MODE_LABELS.particular_examen,
+        tone: "primary",
+        icon: <Target size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
+      };
+    case "salesian_bouquet":
+      return {
+        label: JOURNAL_MODE_LABELS.salesian_bouquet,
+        tone: "success",
+        icon: <Heart size={13} color={colors.statusSuccess} strokeWidth={2.1} />,
+      };
+    case "nepsis_watchfulness":
+      return {
+        label: JOURNAL_MODE_LABELS.nepsis_watchfulness,
+        tone: "gold",
+        icon: <Eye size={13} color={colors.statusGold} strokeWidth={2.1} />,
       };
   }
 }
@@ -119,14 +157,10 @@ export function JournalDetailScreen() {
     useNavigation<NativeStackNavigationProp<JournalStackParamList, "JournalDetail">>();
   const route = useRoute<RouteProp<JournalStackParamList, "JournalDetail">>();
   const { colors, type } = useTheme();
-  const { journalEntries, settings, deleteJournalEntryWithUndo, triggerHaptic } =
+  const { journalEntries, deleteJournalEntryWithUndo, triggerHaptic } =
     useAppStore();
+  const effectiveProfile = useEffectiveProfile();
   const tabBarHeight = useSafeBottomTabBarHeight();
-
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
 
   const entry = useMemo(
     () => journalEntries.find((item) => item.id === route.params.entryId),
@@ -256,10 +290,8 @@ export function JournalDetailScreen() {
 
   const fallbackHeading =
     entry.mode === "examen"
-      ? profile.terminology.journalExamenTitle
-      : entry.mode === "ignatian_discernment"
-        ? "Ignatian Discernment"
-        : "Spiritual Direction";
+      ? effectiveProfile.terminology.journalExamenTitle
+      : JOURNAL_MODE_LABELS[entry.mode];
 
   const displayTitle = entry.title?.trim() || fallbackHeading;
 

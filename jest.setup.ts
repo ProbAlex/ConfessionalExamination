@@ -69,8 +69,10 @@ jest.mock("expo-haptics", () => ({
 
 jest.mock("expo-local-authentication", () => ({
   AuthenticationType: { FINGERPRINT: 1, FACIAL_RECOGNITION: 2, IRIS: 3 },
+  SecurityLevel: { NONE: 0, SECRET: 1, BIOMETRIC_WEAK: 2, BIOMETRIC_STRONG: 3 },
   hasHardwareAsync: jest.fn(async () => true),
   isEnrolledAsync: jest.fn(async () => true),
+  getEnrolledLevelAsync: jest.fn(async () => 3),
   supportedAuthenticationTypesAsync: jest.fn(async () => [2]),
   authenticateAsync: jest.fn(async () => ({ success: true })),
 }));
@@ -78,12 +80,56 @@ jest.mock("expo-local-authentication", () => ({
 jest.mock("expo-screen-capture", () => ({
   preventScreenCaptureAsync: jest.fn(async () => undefined),
   allowScreenCaptureAsync: jest.fn(async () => undefined),
+  enableAppSwitcherProtectionAsync: jest.fn(async () => undefined),
+  disableAppSwitcherProtectionAsync: jest.fn(async () => undefined),
 }));
 
+jest.mock("expo-blur", () => {
+  const ReactActual = require("react") as typeof import("react");
+  const { View } = require("react-native") as typeof import("react-native");
+  return {
+    BlurView: ({ children, ...props }: { children?: React.ReactNode }) =>
+      ReactActual.createElement(View, props, children),
+  };
+});
+
 jest.mock("expo-brightness", () => ({
+  isAvailableAsync: jest.fn(async () => true),
   getBrightnessAsync: jest.fn(async () => 0.7),
   setBrightnessAsync: jest.fn(async () => undefined),
+  restoreSystemBrightnessAsync: jest.fn(async () => undefined),
 }));
+
+jest.mock("react-native-reanimated", () => {
+  const { View, Text, ScrollView } = require("react-native") as typeof import("react-native");
+  return {
+    __esModule: true,
+    default: {
+      View,
+      Text,
+      ScrollView,
+      createAnimatedComponent: (Comp: unknown) => Comp,
+    },
+    View,
+    Text,
+    ScrollView,
+    Easing: {
+      linear: (t: number) => t,
+      ease: (t: number) => t,
+      sin: (t: number) => t,
+      inOut: (fn: (t: number) => number) => fn,
+      in: (fn: (t: number) => number) => fn,
+      out: (fn: (t: number) => number) => fn,
+    },
+    useSharedValue: <T,>(initial: T) => ({ value: initial }),
+    useAnimatedStyle: (updater: () => Record<string, unknown>) => updater(),
+    withTiming: <T,>(toValue: T) => toValue,
+    withSpring: <T,>(toValue: T) => toValue,
+    withRepeat: <T,>(val: T) => val,
+    withSequence: <T,>(...vals: T[]) => vals[vals.length - 1],
+    cancelAnimation: jest.fn(),
+  };
+});
 
 jest.mock("expo-keep-awake", () => ({
   activateKeepAwakeAsync: jest.fn(async () => undefined),
@@ -93,14 +139,24 @@ jest.mock("expo-keep-awake", () => ({
 jest.mock("expo-notifications", () => ({
   AndroidImportance: { DEFAULT: 3, HIGH: 4 },
   AndroidNotificationVisibility: { PRIVATE: 0, PUBLIC: 1, SECRET: -1 },
+  IosAuthorizationStatus: {
+    NOT_DETERMINED: 0,
+    DENIED: 1,
+    AUTHORIZED: 2,
+    PROVISIONAL: 3,
+    EPHEMERAL: 4,
+  },
   SchedulableTriggerInputTypes: { DAILY: "daily", DATE: "date", CALENDAR: "calendar" },
   setNotificationHandler: jest.fn(),
   setNotificationChannelAsync: jest.fn(async () => null),
   getPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
   requestPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
   scheduleNotificationAsync: jest.fn(async () => "notif-id-1"),
+  getAllScheduledNotificationsAsync: jest.fn(async () => []),
   cancelScheduledNotificationAsync: jest.fn(async () => undefined),
   cancelAllScheduledNotificationsAsync: jest.fn(async () => undefined),
+  getLastNotificationResponse: jest.fn(() => null),
+  clearLastNotificationResponse: jest.fn(),
   addNotificationResponseReceivedListener: jest.fn(() => ({ remove: jest.fn() })),
 }));
 
@@ -124,13 +180,13 @@ jest.mock("expo-file-system", () => {
 });
 
 jest.mock("expo-application", () => ({
-  nativeApplicationVersion: "2.0.0",
+  nativeApplicationVersion: "3.0.0",
   nativeBuildVersion: "1",
 }));
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
-    expoConfig: { version: "2.0.0" },
+    expoConfig: { version: "3.0.0" },
   },
 }));

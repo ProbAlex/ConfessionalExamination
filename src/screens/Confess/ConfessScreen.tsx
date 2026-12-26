@@ -20,6 +20,7 @@ import {
   AlertCircle,
   AlertTriangle,
   BookOpen,
+  CalendarClock,
   Check,
   CheckCircle2,
   ChevronRight,
@@ -28,7 +29,6 @@ import {
   Feather,
   Heart,
   HelpCircle,
-  Info,
   Minus,
   Pencil,
   Plus,
@@ -44,7 +44,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { QuickLogSinModal } from "@/components/QuickLogSinModal";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import type {
   ConfessStackParamList,
   MainTabParamList,
@@ -52,17 +52,14 @@ import type {
 } from "@/navigation/types";
 import {
   computeConfessionElapsed,
+  computeNextParishConfessionSlot,
   formatSinSentence,
   isGraveSeverity,
   parseLocalDateOrIso,
 } from "@/services/domain";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
-import {
-  getTraditionProfile,
-  type ClassificationTone,
-  type SinClassificationOption,
-} from "@/traditions";
-import type { AssignedPenance, SinEntry } from "@/types";
+import type { ClassificationTone, SinClassificationOption } from "@/traditions";
+import type { AssignedPenance, PrayerCompanionMode, SinEntry } from "@/types";
 
 type ConfessNavigationProp = CompositeNavigationProp<
   NativeStackNavigationProp<ConfessStackParamList, "ConfessHome">,
@@ -75,6 +72,44 @@ type ConfessNavigationProp = CompositeNavigationProp<
 interface GroupedSinSection {
   option: SinClassificationOption;
   items: SinEntry[];
+}
+
+type PenancePrayTarget =
+  | { kind: "companion"; mode: PrayerCompanionMode; label: string }
+  | { kind: "stations"; label: string }
+  | { kind: "prayers"; label: string };
+
+function resolvePenancePrayTarget(
+  description: string,
+  kidModeEnabled: boolean,
+): PenancePrayTarget | null {
+  const lower = description.toLowerCase();
+
+  if (/\bstations\b|\bway of the cross\b/.test(lower)) {
+    return { kind: "stations", label: "Pray Now" };
+  }
+  if (/\bchotki\b|\bprayer rope\b|\bjesus prayer\b/.test(lower)) {
+    return { kind: "companion", mode: "chotki", label: "Pray Now" };
+  }
+  if (/\bchaplet\b|\bmercy\b/.test(lower)) {
+    return { kind: "companion", mode: "divine_mercy", label: "Pray Now" };
+  }
+  if (/\brosary\b|\bdecade\b/.test(lower)) {
+    return {
+      kind: "companion",
+      mode: kidModeEnabled ? "kid_decade" : "rosary",
+      label: "Pray Now",
+    };
+  }
+  if (
+    /\bprayer\b|\bpsalm\b|\bhail mary\b|\bour father\b|\blitany\b|\bmiserere\b/.test(
+      lower,
+    )
+  ) {
+    return { kind: "prayers", label: "Pray Now" };
+  }
+
+  return null;
 }
 
 function mapClassificationToneToBadge(tone: ClassificationTone): BadgeTone {
@@ -155,7 +190,11 @@ function SinRowItem({
   const canDecrement = sin.count !== null && sin.count > 1;
 
   const renderRightActions = useCallback(
-    (_progress: unknown, _translation: unknown, swipeableMethods: SwipeableMethods) => {
+    (
+      _progress: unknown,
+      _translation: unknown,
+      swipeableMethods: SwipeableMethods,
+    ) => {
       const actionBg =
         colors.scheme === "light" ? colors.statusDanger : colors.bgTintDanger;
       const actionFg =
@@ -303,7 +342,11 @@ function SinRowItem({
                   { color: colors.textPrimary },
                 ]}
               >
-                {sin.frequencyNote ? "Note" : currentCount > 0 ? currentCount : 1}
+                {sin.frequencyNote
+                  ? "Note"
+                  : currentCount > 0
+                    ? currentCount
+                    : 1}
               </Text>
 
               <Pressable
@@ -372,14 +415,29 @@ function SinRowItem({
 
 interface PenanceRowProps {
   penance: AssignedPenance;
+  kidModeEnabled: boolean;
   onToggle: (penance: AssignedPenance) => void;
   onDelete: (id: string) => void;
+  onPrayNow: (target: PenancePrayTarget) => void;
 }
 
-function PenanceRow({ penance, onToggle, onDelete }: PenanceRowProps) {
+function PenanceRow({
+  penance,
+  kidModeEnabled,
+  onToggle,
+  onDelete,
+  onPrayNow,
+}: PenanceRowProps) {
   const { colors, type } = useTheme();
   const parsedDate = parseLocalDateOrIso(penance.confessionDate);
   const dateLabel = parsedDate ? format(parsedDate, "MMM d, yyyy") : null;
+  const prayTarget = useMemo(
+    () =>
+      penance.completed
+        ? null
+        : resolvePenancePrayTarget(penance.description, kidModeEnabled),
+    [kidModeEnabled, penance.completed, penance.description],
+  );
 
   return (
     <View
@@ -392,83 +450,130 @@ function PenanceRow({ penance, onToggle, onDelete }: PenanceRowProps) {
         },
       ]}
     >
-      <Pressable
-        accessibilityRole="checkbox"
-        accessibilityState={{ checked: penance.completed }}
-        accessibilityLabel={`${penance.description}${
-          penance.completed ? ", completed" : ", pending"
-        }`}
-        accessibilityHint="Toggles completion status"
-        onPress={() => onToggle(penance)}
-        style={({ pressed }) => [
-          styles.penanceToggleArea,
-          { opacity: pressed ? 0.72 : 1 },
-        ]}
-      >
-        <View
-          style={styles.penanceIconWrap}
-          accessibilityElementsHidden
-          importantForAccessibility="no-hide-descendants"
+      <View style={styles.penanceTopRow}>
+        <Pressable
+          accessibilityRole="checkbox"
+          accessibilityState={{ checked: penance.completed }}
+          accessibilityLabel={`${penance.description}${
+            penance.completed ? ", completed" : ", pending"
+          }`}
+          accessibilityHint="Toggles completion status"
+          onPress={() => onToggle(penance)}
+          style={({ pressed }) => [
+            styles.penanceToggleArea,
+            { opacity: pressed ? 0.72 : 1 },
+          ]}
         >
-          {penance.completed ? (
-            <CheckCircle2
-              size={22}
-              color={colors.statusSuccess}
-              strokeWidth={2.2}
-            />
-          ) : (
-            <Circle
-              size={22}
-              color={colors.borderInteractive}
-              strokeWidth={2}
-            />
-          )}
-        </View>
+          <View
+            style={styles.penanceIconWrap}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            {penance.completed ? (
+              <CheckCircle2
+                size={22}
+                color={colors.statusSuccess}
+                strokeWidth={2.2}
+              />
+            ) : (
+              <Circle
+                size={22}
+                color={colors.borderInteractive}
+                strokeWidth={2}
+              />
+            )}
+          </View>
 
-        <View style={styles.penanceTextCol}>
-          <Text
-            style={[
-              type.bodyStrong,
-              penance.completed ? styles.penanceCompletedText : null,
+          <View style={styles.penanceTextCol}>
+            <Text
+              style={[
+                type.bodyStrong,
+                penance.completed ? styles.penanceCompletedText : null,
+                {
+                  color: penance.completed
+                    ? colors.textSecondary
+                    : colors.textPrimary,
+                },
+              ]}
+            >
+              {penance.description}
+            </Text>
+
+            {penance.counselNotes ? (
+              <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                {penance.counselNotes}
+              </Text>
+            ) : null}
+
+            {dateLabel ? (
+              <Text style={[type.caption, { color: colors.textTertiary }]}>
+                {penance.completed
+                  ? `Completed · ${dateLabel}`
+                  : `Assigned · ${dateLabel}`}
+              </Text>
+            ) : null}
+          </View>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Remove penance: ${penance.description}`}
+          accessibilityState={{ disabled: false }}
+          onPress={() => onDelete(penance.id)}
+          style={({ pressed }) => [
+            styles.rowIconButton,
+            {
+              backgroundColor: pressed ? colors.bgTintDanger : "transparent",
+              opacity: pressed ? 0.72 : 1,
+            },
+          ]}
+        >
+          <Trash2 size={17} color={colors.statusDanger} strokeWidth={2} />
+        </Pressable>
+      </View>
+
+      {prayTarget ? (
+        <View
+          style={[
+            styles.penanceActionRow,
+            { borderTopColor: colors.borderSubtle },
+          ]}
+        >
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`Pray Now for ${penance.description}`}
+            accessibilityState={{ disabled: false }}
+            onPress={() => onPrayNow(prayTarget)}
+            style={({ pressed }) => [
+              styles.prayNowChip,
               {
-                color: penance.completed
-                  ? colors.textSecondary
-                  : colors.textPrimary,
+                backgroundColor: colors.bgTintPrimary,
+                borderColor: colors.accentPrimary,
+                opacity: pressed ? 0.76 : 1,
               },
             ]}
           >
-            {penance.description}
-          </Text>
-
-          {penance.counselNotes ? (
-            <Text style={[type.subhead, { color: colors.textSecondary }]}>
-              {penance.counselNotes}
+            <BookOpen
+              size={14}
+              color={colors.accentPrimary}
+              strokeWidth={2.2}
+            />
+            <Text
+              style={[
+                type.caption,
+                { color: colors.accentPrimary, fontWeight: "700" },
+              ]}
+            >
+              {prayTarget.label}
             </Text>
-          ) : null}
-
-          {dateLabel ? (
-            <Text style={[type.caption, { color: colors.textTertiary }]}>
-              {penance.completed ? `Completed · ${dateLabel}` : `Assigned · ${dateLabel}`}
-            </Text>
-          ) : null}
+            <ChevronRight
+              size={14}
+              color={colors.accentPrimary}
+              strokeWidth={2.2}
+            />
+          </Pressable>
         </View>
-      </Pressable>
-
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Remove penance: ${penance.description}`}
-        accessibilityState={{ disabled: false }}
-        onPress={() => onDelete(penance.id)}
-        style={({ pressed }) => [
-          styles.rowIconButton,
-          {
-            backgroundColor: pressed ? colors.bgTintDanger : "transparent",
-            opacity: pressed ? 0.72 : 1,
-          },
-        ]}
-      >
-        <Trash2 size={17} color={colors.statusDanger} strokeWidth={2} />
-      </Pressable>
+      ) : null}
     </View>
   );
 }
@@ -476,10 +581,12 @@ function PenanceRow({ penance, onToggle, onDelete }: PenanceRowProps) {
 export function ConfessScreen() {
   const navigation = useNavigation<ConfessNavigationProp>();
   const { colors, type } = useTheme();
+  const effectiveProfile = useEffectiveProfile();
   const {
     lastConfessionDate,
     sinList,
     penances,
+    parishSchedules,
     settings,
     hasUnresolvedGraveSin,
     updateSin,
@@ -498,11 +605,6 @@ export function ConfessScreen() {
   const [counselInput, setCounselInput] = useState("");
   const [isSavingPenance, setIsSavingPenance] = useState(false);
 
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
-
   const elapsed = useMemo(
     () =>
       computeConfessionElapsed(
@@ -512,18 +614,22 @@ export function ConfessScreen() {
     [lastConfessionDate, settings.confessionCadenceDays],
   );
 
-  const showSinCounts =
-    profile.features.showSinCountPicker && !settings.kidModeEnabled;
+  const nextParishSlot = useMemo(
+    () => computeNextParishConfessionSlot(parishSchedules),
+    [parishSchedules],
+  );
 
-  // Group sins by the active tradition's classifications, omitting empty groups.
-  // Items logged under a different tradition's severity key are mapped safely so none disappear.
+  const showSinCounts =
+    effectiveProfile.features.showSinCountPicker && !settings.kidModeEnabled;
+
+  // Group sins by the active Catholic rite's classifications, omitting empty groups.
   const groupedSections = useMemo<GroupedSinSection[]>(() => {
     if (sinList.length === 0) {
       return [];
     }
 
     const buckets = new Map<string, SinEntry[]>();
-    for (const option of profile.sinClassifications) {
+    for (const option of effectiveProfile.sinClassifications) {
       buckets.set(option.key, []);
     }
 
@@ -534,26 +640,26 @@ export function ConfessScreen() {
       }
 
       const fallbackKey = isGraveSeverity(sin.severity)
-        ? profile.defaultGraveSeverity
-        : profile.defaultLightSeverity;
+        ? effectiveProfile.defaultGraveSeverity
+        : effectiveProfile.defaultLightSeverity;
 
       if (buckets.has(fallbackKey)) {
         buckets.get(fallbackKey)?.push(sin);
       } else {
-        const firstKey = profile.sinClassifications[0]?.key;
+        const firstKey = effectiveProfile.sinClassifications[0]?.key;
         if (firstKey) {
           buckets.get(firstKey)?.push(sin);
         }
       }
     }
 
-    return profile.sinClassifications
+    return effectiveProfile.sinClassifications
       .map((option) => ({
         option,
         items: buckets.get(option.key) ?? [],
       }))
       .filter((section) => section.items.length > 0);
-  }, [profile, sinList]);
+  }, [effectiveProfile, sinList]);
 
   const sortedPenances = useMemo(() => {
     return [...penances].sort((a, b) => {
@@ -594,6 +700,13 @@ export function ConfessScreen() {
     navigation.navigate("BoothMode");
   }, [navigation, triggerHaptic]);
 
+  const handleOpenParishSchedule = useCallback(() => {
+    triggerHaptic("selection");
+    navigation.navigate("TodayTab", {
+      screen: "ParishSchedule",
+    });
+  }, [navigation, triggerHaptic]);
+
   const handleDeleteSin = useCallback(
     (id: string) => {
       triggerHaptic("warning");
@@ -626,10 +739,31 @@ export function ConfessScreen() {
   const handleOpenPrayer = useCallback(
     (prayerId: string) => {
       triggerHaptic("selection");
-      navigation.navigate("TodayTab", {
+      navigation.navigate("PrayTab", {
         screen: "Prayers",
         params: { initialPrayerId: prayerId },
       });
+    },
+    [navigation, triggerHaptic],
+  );
+
+  const handlePrayPenanceNow = useCallback(
+    (target: PenancePrayTarget) => {
+      triggerHaptic("selection");
+      if (target.kind === "stations") {
+        navigation.navigate("PrayTab", {
+          screen: "StationsOfTheCross",
+        });
+      } else if (target.kind === "companion") {
+        navigation.navigate("PrayTab", {
+          screen: "PrayerCompanion",
+          params: { initialMode: target.mode },
+        });
+      } else {
+        navigation.navigate("PrayTab", {
+          screen: "Prayers",
+        });
+      }
     },
     [navigation, triggerHaptic],
   );
@@ -674,16 +808,12 @@ export function ConfessScreen() {
 
   const showEucharisticBanner =
     hasUnresolvedGraveSin &&
-    profile.features.showEucharisticAbstentionNotice &&
+    effectiveProfile.features.showEucharisticAbstentionNotice &&
     !settings.kidModeEnabled &&
-    Boolean(profile.terminology.eucharisticNoticeTitle);
-
-  const showEnumerationBanner =
-    profile.features.showEnumerationFreedomBanner &&
-    Boolean(profile.terminology.enumerationBannerText);
+    Boolean(effectiveProfile.terminology.eucharisticNoticeTitle);
 
   const showPenanceSection =
-    profile.features.showAssignedPenanceTracker || penances.length > 0;
+    effectiveProfile.features.showAssignedPenanceTracker || penances.length > 0;
 
   const screenTitle = settings.kidModeEnabled
     ? "My Preparation"
@@ -750,7 +880,7 @@ export function ConfessScreen() {
 
           <View style={styles.heroTitleCol}>
             <Text style={[type.caption, { color: colors.accentPrimary }]}>
-              {profile.terminology.boothLabel.toUpperCase()}
+              {effectiveProfile.terminology.boothLabel.toUpperCase()}
             </Text>
             <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
               {settings.kidModeEnabled
@@ -782,6 +912,61 @@ export function ConfessScreen() {
           </Text>
         </View>
 
+        {/* Next Upcoming Parish Confession Slot (when configured, hidden in Kid Mode) */}
+        {!settings.kidModeEnabled && nextParishSlot ? (
+          <View
+            style={[
+              styles.parishSlotBox,
+              {
+                backgroundColor: colors.bgSurface,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+          >
+            <View style={styles.parishSlotInfoRow}>
+              <CalendarClock
+                size={16}
+                color={colors.accentPrimary}
+                strokeWidth={2}
+                accessibilityElementsHidden
+              />
+              <View style={styles.parishSlotTextCol}>
+                <Text style={[type.caption, { color: colors.textTertiary }]}>
+                  NEXT PARISH CONFESSION
+                </Text>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  {nextParishSlot.summaryLabel}
+                </Text>
+              </View>
+            </View>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Manage Parish Confession Times"
+              accessibilityState={{ disabled: false }}
+              onPress={handleOpenParishSchedule}
+              style={({ pressed }) => [
+                styles.manageParishLink,
+                { opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <Text
+                style={[
+                  type.caption,
+                  { color: colors.accentPrimary, fontWeight: "700" },
+                ]}
+              >
+                Manage Parish Times
+              </Text>
+              <ChevronRight
+                size={15}
+                color={colors.accentPrimary}
+                strokeWidth={2.2}
+              />
+            </Pressable>
+          </View>
+        ) : null}
+
         <Button
           title="Enter Booth Mode"
           variant="primary"
@@ -795,12 +980,12 @@ export function ConfessScreen() {
             />
           }
           onPress={handleEnterBoothMode}
-          accessibilityLabel={`Enter Booth Mode for ${profile.terminology.boothLabel}`}
+          accessibilityLabel={`Enter Booth Mode for ${effectiveProfile.terminology.boothLabel}`}
           accessibilityHint="Opens full-screen low-glare guide for confession"
         />
       </Card>
 
-      {/* Contextual Pastoral Banner: Eucharistic Abstention / Preparation */}
+      {/* Contextual Pastoral Banner: Eucharistic Abstention / Preparation (CCC 1385) */}
       {showEucharisticBanner ? (
         <Card variant="tintedDanger" padding="md" style={styles.bannerCard}>
           <View style={styles.bannerHeader}>
@@ -818,160 +1003,128 @@ export function ConfessScreen() {
                 { color: colors.statusDanger },
               ]}
             >
-              {profile.terminology.eucharisticNoticeTitle}
+              {effectiveProfile.terminology.eucharisticNoticeTitle}
             </Text>
           </View>
 
-          {profile.terminology.eucharisticNoticeBody ? (
+          {effectiveProfile.terminology.eucharisticNoticeBody ? (
             <Text style={[type.body, { color: colors.textPrimary }]}>
-              {profile.terminology.eucharisticNoticeBody}
+              {effectiveProfile.terminology.eucharisticNoticeBody}
             </Text>
           ) : null}
 
-          {profile.terminology.eucharisticNoticeRef ? (
+          {effectiveProfile.terminology.eucharisticNoticeRef ? (
             <Text style={[type.caption, { color: colors.textSecondary }]}>
-              {profile.terminology.eucharisticNoticeRef}
+              {effectiveProfile.terminology.eucharisticNoticeRef}
             </Text>
           ) : null}
 
-          {profile.id === "catholic" ? (
-            <View style={styles.bannerLinks}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open Act of Spiritual Communion prayer"
-                accessibilityState={{ disabled: false }}
-                onPress={() => handleOpenPrayer("catholic_spiritual_communion")}
-                style={({ pressed }) => [
-                  styles.bannerLinkRow,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Heart
-                  size={16}
-                  color={colors.accentPrimary}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    type.bodyStrong,
-                    styles.bannerLinkText,
-                    { color: colors.textPrimary },
-                  ]}
-                >
-                  Act of Spiritual Communion
-                </Text>
-                <ChevronRight
-                  size={18}
-                  color={colors.textTertiary}
-                  strokeWidth={2}
-                />
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open Guide and Prayer for Perfect Contrition"
-                accessibilityState={{ disabled: false }}
-                onPress={() => handleOpenPrayer("catholic_perfect_contrition")}
-                style={({ pressed }) => [
-                  styles.bannerLinkRow,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <BookOpen
-                  size={16}
-                  color={colors.accentPrimary}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    type.bodyStrong,
-                    styles.bannerLinkText,
-                    { color: colors.textPrimary },
-                  ]}
-                >
-                  Guide & Prayer for Perfect Contrition
-                </Text>
-                <ChevronRight
-                  size={18}
-                  color={colors.textTertiary}
-                  strokeWidth={2}
-                />
-              </Pressable>
-            </View>
-          ) : profile.id === "orthodox" ? (
-            <View style={styles.bannerLinks}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Open Prayer Before Confession"
-                accessibilityState={{ disabled: false }}
-                onPress={() => handleOpenPrayer("orthodox_before_confession")}
-                style={({ pressed }) => [
-                  styles.bannerLinkRow,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <BookOpen
-                  size={16}
-                  color={colors.accentPrimary}
-                  strokeWidth={2}
-                />
-                <Text
-                  style={[
-                    type.bodyStrong,
-                    styles.bannerLinkText,
-                    { color: colors.textPrimary },
-                  ]}
-                >
-                  Prayer Before Confession
-                </Text>
-                <ChevronRight
-                  size={18}
-                  color={colors.textTertiary}
-                  strokeWidth={2}
-                />
-              </Pressable>
-            </View>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {/* Contextual Pastoral Banner: Enumeration Freedom (Anglican & Lutheran) */}
-      {showEnumerationBanner ? (
-        <Card variant="subtle" padding="md" style={styles.bannerCard}>
-          <View style={styles.bannerHeader}>
-            <Info
-              size={18}
-              color={colors.accentPrimary}
-              strokeWidth={2.1}
-              accessibilityElementsHidden
-            />
-            <Text
-              style={[
-                type.prayerQuote,
-                styles.bannerTitle,
-                { color: colors.textPrimary },
+          <View style={styles.bannerLinks}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Act of Spiritual Communion prayer"
+              accessibilityState={{ disabled: false }}
+              onPress={() => handleOpenPrayer("catholic_spiritual_communion")}
+              style={({ pressed }) => [
+                styles.bannerLinkRow,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                  opacity: pressed ? 0.75 : 1,
+                },
               ]}
             >
-              {profile.terminology.enumerationBannerText}
-            </Text>
+              <Heart size={16} color={colors.accentPrimary} strokeWidth={2} />
+              <Text
+                style={[
+                  type.bodyStrong,
+                  styles.bannerLinkText,
+                  { color: colors.textPrimary },
+                ]}
+              >
+                Act of Spiritual Communion
+              </Text>
+              <ChevronRight
+                size={18}
+                color={colors.textTertiary}
+                strokeWidth={2}
+              />
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open Guide and Prayer for Perfect Contrition"
+              accessibilityState={{ disabled: false }}
+              onPress={() => handleOpenPrayer("catholic_perfect_contrition")}
+              style={({ pressed }) => [
+                styles.bannerLinkRow,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <BookOpen
+                size={16}
+                color={colors.accentPrimary}
+                strokeWidth={2}
+              />
+              <Text
+                style={[
+                  type.bodyStrong,
+                  styles.bannerLinkText,
+                  { color: colors.textPrimary },
+                ]}
+              >
+                Guide &amp; Prayer for Perfect Contrition
+              </Text>
+              <ChevronRight
+                size={18}
+                color={colors.textTertiary}
+                strokeWidth={2}
+              />
+            </Pressable>
+
+            {effectiveProfile.riteId === "byzantine_catholic" ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Open Prayer Before the Mystery of Repentance"
+                accessibilityState={{ disabled: false }}
+                onPress={() =>
+                  handleOpenPrayer("byzantine_catholic_before_confession")
+                }
+                style={({ pressed }) => [
+                  styles.bannerLinkRow,
+                  {
+                    backgroundColor: colors.bgSurface,
+                    borderColor: colors.borderSubtle,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <BookOpen
+                  size={16}
+                  color={colors.accentPrimary}
+                  strokeWidth={2}
+                />
+                <Text
+                  style={[
+                    type.bodyStrong,
+                    styles.bannerLinkText,
+                    { color: colors.textPrimary },
+                  ]}
+                >
+                  Prayer Before the Mystery of Repentance
+                </Text>
+                <ChevronRight
+                  size={18}
+                  color={colors.textTertiary}
+                  strokeWidth={2}
+                />
+              </Pressable>
+            ) : null}
           </View>
-          {profile.terminology.enumerationBannerRef ? (
-            <Text style={[type.caption, { color: colors.textSecondary }]}>
-              {profile.terminology.enumerationBannerRef}
-            </Text>
-          ) : null}
         </Card>
       ) : null}
 
@@ -1044,7 +1197,7 @@ export function ConfessScreen() {
       {showPenanceSection ? (
         <View style={styles.penanceSection}>
           <SectionHeader
-            title={profile.terminology.penanceLabel}
+            title={effectiveProfile.terminology.penanceLabel}
             subtitle={
               pendingPenanceCount > 0
                 ? `${pendingPenanceCount} pending`
@@ -1057,18 +1210,16 @@ export function ConfessScreen() {
             }}
           />
 
-          {profile.id === "catholic" ? (
-            <Text style={[type.caption, { color: colors.textSecondary }]}>
-              Forgiveness takes effect immediately upon absolution (CCC 1449).
-              Fulfill your penance with gratitude.
-            </Text>
-          ) : null}
+          <Text style={[type.caption, { color: colors.textSecondary }]}>
+            Forgiveness takes effect immediately upon absolution (CCC 1449).
+            Fulfill your penance with gratitude.
+          </Text>
 
           {showPenanceForm ? (
             <Card variant="default" padding="md" style={styles.penanceFormCard}>
               <View style={styles.inputField}>
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  {profile.terminology.penanceLabel}
+                  {effectiveProfile.terminology.penanceLabel}
                 </Text>
                 <TextInput
                   value={penanceInput}
@@ -1076,8 +1227,9 @@ export function ConfessScreen() {
                   placeholder="e.g., One decade of the Rosary or Psalm 51"
                   placeholderTextColor={colors.textTertiary}
                   autoCorrect={false}
+                  importantForAutofill="no"
                   multiline
-                  accessibilityLabel={profile.terminology.penanceLabel}
+                  accessibilityLabel={effectiveProfile.terminology.penanceLabel}
                   style={[
                     type.body,
                     styles.textInput,
@@ -1100,6 +1252,7 @@ export function ConfessScreen() {
                   placeholder="Brief encouragement or spiritual advice"
                   placeholderTextColor={colors.textTertiary}
                   autoCorrect={false}
+                  importantForAutofill="no"
                   multiline
                   accessibilityLabel="Confessor's counsel notes, optional"
                   style={[
@@ -1115,7 +1268,7 @@ export function ConfessScreen() {
               </View>
 
               <Button
-                title={`Save ${profile.terminology.penanceLabel}`}
+                title={`Save ${effectiveProfile.terminology.penanceLabel}`}
                 variant="primary"
                 size="md"
                 fullWidth
@@ -1134,18 +1287,20 @@ export function ConfessScreen() {
                 <PenanceRow
                   key={penance.id}
                   penance={penance}
+                  kidModeEnabled={settings.kidModeEnabled}
                   onToggle={handleTogglePenance}
                   onDelete={handleDeletePenance}
+                  onPrayNow={handlePrayPenanceNow}
                 />
               ))}
             </View>
           ) : !showPenanceForm ? (
             <Card variant="subtle" padding="md" style={styles.penanceEmptyCard}>
               <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                {profile.terminology.penanceEmptyHint}
+                {effectiveProfile.terminology.penanceEmptyHint}
               </Text>
               <Button
-                title={`Record ${profile.terminology.penanceLabel}`}
+                title={`Record ${effectiveProfile.terminology.penanceLabel}`}
                 variant="secondary"
                 size="sm"
                 icon={
@@ -1218,6 +1373,30 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
+  },
+  parishSlotBox: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  parishSlotInfoRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  parishSlotTextCol: {
+    flex: 1,
+    gap: 2,
+  },
+  manageParishLink: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    paddingTop: spacing.xs,
   },
   bannerCard: {
     gap: spacing.sm,
@@ -1368,11 +1547,14 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   penanceRow: {
-    flexDirection: "row",
-    alignItems: "center",
     borderRadius: radii.lg,
     borderCurve: "continuous",
     borderWidth: 1,
+    overflow: "hidden",
+  },
+  penanceTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
     paddingRight: spacing.xs,
   },
   penanceToggleArea: {
@@ -1396,6 +1578,24 @@ const styles = StyleSheet.create({
   },
   penanceCompletedText: {
     textDecorationLine: "line-through",
+  },
+  penanceActionRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    flexDirection: "row",
+    justifyContent: "flex-start",
+  },
+  prayNowChip: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
   },
   penanceEmptyCard: {
     gap: spacing.md,

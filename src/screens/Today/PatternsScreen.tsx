@@ -8,28 +8,47 @@ import {
   TextInput,
   View,
 } from "react-native";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { format } from "date-fns";
 import {
+  BookOpen,
   Check,
   Clock,
+  Compass,
   Heart,
   Plus,
+  RefreshCw,
+  Shield,
   ShieldCheck,
+  Sparkles,
   Trash2,
 } from "lucide-react-native";
 
-import { Badge } from "@/components/Badge";
+import { Badge, type BadgeTone } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
-import { useAppStore } from "@/context/AppStoreContext";
-import type { TodayStackParamList } from "@/navigation/types";
-import { parseLocalDateOrIso } from "@/services/domain";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
+import { VIRTUE_PAIRINGS, type VirtuePairing } from "@/liturgy/devotions";
+import type {
+  MainTabParamList,
+  RootStackParamList,
+  TodayStackParamList,
+} from "@/navigation/types";
+import { getLocalDateKey, parseLocalDateOrIso } from "@/services/domain";
 import { layout, radii, spacing, useTheme } from "@/theme";
+import type { VirtueReflectionOutcome } from "@/types";
 
-type Props = NativeStackScreenProps<TodayStackParamList, "Patterns">;
+type Props = CompositeScreenProps<
+  NativeStackScreenProps<TodayStackParamList, "Patterns">,
+  CompositeScreenProps<
+    BottomTabScreenProps<MainTabParamList, "TodayTab">,
+    NativeStackScreenProps<RootStackParamList>
+  >
+>;
 
 interface TimeBucket {
   id: "morning" | "afternoon" | "evening" | "late_night";
@@ -38,6 +57,15 @@ interface TimeBucket {
   count: number;
 }
 
+const OUTCOME_META: Record<
+  VirtueReflectionOutcome,
+  { label: string; tone: BadgeTone }
+> = {
+  practiced_with_grace: { label: "Practiced with grace", tone: "success" },
+  kept_trying: { label: "Kept trying", tone: "gold" },
+  entrusted_to_mercy: { label: "Entrusted to mercy", tone: "primary" },
+};
+
 function formatHourLabel(hour: number): string {
   const safeHour = ((Math.floor(hour) % 24) + 24) % 24;
   const suffix = safeHour >= 12 ? "PM" : "AM";
@@ -45,18 +73,34 @@ function formatHourLabel(hour: number): string {
   return `${twelveHour}:00 ${suffix}`;
 }
 
-export function PatternsScreen(_props: Props) {
+export function PatternsScreen({ navigation }: Props) {
   const { colors, type } = useTheme();
+  const effectiveProfile = useEffectiveProfile();
   const {
+    settings,
     habitualSinsNote,
     temptationLogs,
+    virtueFocus,
     setHabitualSinsNote,
     logTemptationWithUndo,
     deleteTemptationWithUndo,
+    setActiveVirtue,
+    renewVirtueIntention,
+    logVirtueCheckIn,
     clearGranularData,
     triggerHaptic,
     showToast,
   } = useAppStore();
+
+  const prefersEasternPassions =
+    effectiveProfile.canonicalCode === "cceo_1990" ||
+    settings.spiritualityId === "hesychast";
+
+  const [showAllVirtues, setShowAllVirtues] = useState(false);
+  const [virtuePickerOpen, setVirtuePickerOpen] = useState(!virtueFocus);
+  const [intentionDraft, setIntentionDraft] = useState(
+    virtueFocus?.intentionNote ?? "",
+  );
 
   const [noteDraft, setNoteDraft] = useState(habitualSinsNote);
   const [saveStatus, setSaveStatus] = useState<"saved" | "dirty" | "saving">("saved");
@@ -78,6 +122,10 @@ export function PatternsScreen(_props: Props) {
     }
   }, [habitualSinsNote]);
 
+  useEffect(() => {
+    setIntentionDraft(virtueFocus?.intentionNote ?? "");
+  }, [virtueFocus?.activeVirtueId, virtueFocus?.intentionNote]);
+
   // Persist any unsaved draft cleanly if the user navigates away before blur.
   useEffect(() => {
     return () => {
@@ -86,6 +134,55 @@ export function PatternsScreen(_props: Props) {
       }
     };
   }, [setHabitualSinsNote]);
+
+  const activeVirtue = useMemo<VirtuePairing | null>(() => {
+    if (!virtueFocus?.activeVirtueId) {
+      return null;
+    }
+    return (
+      VIRTUE_PAIRINGS.find((v) => v.id === virtueFocus.activeVirtueId) ?? null
+    );
+  }, [virtueFocus?.activeVirtueId]);
+
+  const displayedVirtues = useMemo<VirtuePairing[]>(() => {
+    if (showAllVirtues) {
+      return VIRTUE_PAIRINGS;
+    }
+    return VIRTUE_PAIRINGS.filter((item) =>
+      prefersEasternPassions ? Boolean(item.easternPassions) : !item.easternPassions,
+    );
+  }, [prefersEasternPassions, showAllVirtues]);
+
+  const todayKey = getLocalDateKey();
+  const isRenewedToday = virtueFocus?.renewedDate === todayKey;
+
+  const recentCheckIns = useMemo(() => {
+    if (!virtueFocus) {
+      return [];
+    }
+    return virtueFocus.checkIns
+      .filter((item) => item.virtueId === virtueFocus.activeVirtueId)
+      .slice(0, 6);
+  }, [virtueFocus]);
+
+  const handleSelectVirtue = async (pairing: VirtuePairing) => {
+    triggerHaptic("success");
+    await setActiveVirtue(pairing.id, intentionDraft.trim() || undefined);
+    setVirtuePickerOpen(false);
+    showToast(`Virtue focus set to ${pairing.virtue}`);
+  };
+
+  const handleRenewIntention = async () => {
+    triggerHaptic("light");
+    await renewVirtueIntention(intentionDraft.trim());
+    showToast("Morning intention renewed in grace");
+  };
+
+  const handleVirtueCheckIn = async (outcome: VirtueReflectionOutcome) => {
+    triggerHaptic("success");
+    await logVirtueCheckIn(outcome);
+    showToast(`Reflection noted: ${OUTCOME_META[outcome].label}`);
+  };
 
   const handleSaveNote = async () => {
     if (noteDraft === savedNoteRef.current) {
@@ -206,32 +303,402 @@ export function PatternsScreen(_props: Props) {
     return { buckets, peakHour, peakCount, maxBucketCount };
   }, [temptationLogs]);
 
+  const handleBringToSpiritualDirection = () => {
+    triggerHaptic("selection");
+
+    const questionLines: string[] = [];
+    if (activeVirtue) {
+      questionLines.push(
+        `Particular Examen focus: ${activeVirtue.virtue} (growing beyond ${activeVirtue.vice}).`,
+      );
+      if (virtueFocus?.intentionNote) {
+        questionLines.push(`Morning intention: ${virtueFocus.intentionNote}`);
+      }
+    }
+    if (distribution.peakHour !== null) {
+      questionLines.push(
+        `Noticeable hours of restlessness/temptation: around ${formatHourLabel(
+          distribution.peakHour,
+        )}.`,
+      );
+    }
+    questionLines.push(
+      "How can I guard my peace and practice this virtue with greater gentleness and trust?",
+    );
+
+    const takeawayLines: string[] = [];
+    if (noteDraft.trim()) {
+      takeawayLines.push(`Personal pattern notes:\n${noteDraft.trim()}`);
+    }
+    if (recentCheckIns.length > 0) {
+      const recentSummary = recentCheckIns
+        .slice(0, 3)
+        .map((c) => `${c.date}: ${OUTCOME_META[c.outcome].label}`)
+        .join("; ");
+      takeawayLines.push(`Recent Particular Examen reflections: ${recentSummary}`);
+    }
+
+    navigation.navigate("JournalTab", {
+      screen: "JournalEditor",
+      params: {
+        initialMode: "spiritual_direction",
+        prefillTitle: "Particular Examen & Patterns",
+        prefillSections: {
+          questions: questionLines.join("\n\n"),
+          takeaways: takeawayLines.join("\n\n"),
+        },
+      },
+    });
+  };
+
   const displayedLogs = showAllLogs
     ? temptationLogs
     : temptationLogs.slice(0, 10);
 
   return (
     <Screen contentPaddingBottom={spacing.xxl}>
-      {/* Compassionate CCC 2847 & 1735 Pastoral Note */}
+      {/* Compassionate CCC 2847 & 1735 Pastoral Note + Calm Anchor CTA */}
       <Card variant="tintedPrimary" padding="md">
-        <View style={styles.rowStart}>
-          <Heart
-            size={20}
-            color={colors.accentPrimary}
-            strokeWidth={2}
-            style={styles.topIcon}
+        <View style={styles.pastoralCardBody}>
+          <View style={styles.rowStart}>
+            <Heart
+              size={20}
+              color={colors.accentPrimary}
+              strokeWidth={2}
+              style={styles.topIcon}
+            />
+            <View style={styles.flexCol}>
+              <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                Temptation Is Not Sin
+              </Text>
+              <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                Temptation itself is not sin. Recognizing patterns helps you pray, guard
+                your peace, and bring honest awareness to spiritual direction.
+              </Text>
+              <Text style={[type.caption, { color: colors.accentPrimary }]}>
+                Catechism of the Catholic Church §§2847, 1735
+              </Text>
+            </View>
+          </View>
+
+          <Button
+            title="Need Peace?"
+            variant="secondary"
+            size="sm"
+            onPress={() => {
+              triggerHaptic("light");
+              navigation.navigate("CalmAnchor");
+            }}
+            icon={<Shield size={16} color={colors.accentPrimary} strokeWidth={2.1} />}
           />
-          <View style={styles.flexCol}>
-            <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
-              Temptation Is Not Sin
-            </Text>
-            <Text style={[type.subhead, { color: colors.textSecondary }]}>
-              Temptation itself is not sin. Recognizing patterns helps you pray, guard
-              your peace, and bring honest awareness to spiritual direction.
-            </Text>
-            <Text style={[type.caption, { color: colors.accentPrimary }]}>
-              Catechism of the Catholic Church §§2847, 1735
-            </Text>
+        </View>
+      </Card>
+
+      {/* Current Virtue Focus (Particular Examen) Card */}
+      <Card variant="default" padding="md">
+        <View style={styles.cardBody}>
+          <SectionHeader
+            title="Current Virtue Focus"
+            subtitle="Particular Examen — grow gently in one virtue at a time (no streaks or guilt)"
+            actionLabel={
+              activeVirtue
+                ? virtuePickerOpen
+                  ? "Done"
+                  : "Change"
+                : undefined
+            }
+            onActionPress={
+              activeVirtue
+                ? () => {
+                    triggerHaptic("selection");
+                    setVirtuePickerOpen((prev) => !prev);
+                  }
+                : undefined
+            }
+          />
+
+          {activeVirtue && !virtuePickerOpen ? (
+            <View style={styles.virtueActiveBody}>
+              <View
+                style={[
+                  styles.virtueHeroBox,
+                  {
+                    backgroundColor: colors.bgTintGold,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
+              >
+                <View style={styles.virtueTitleRow}>
+                  <Badge
+                    label={`${activeVirtue.virtue} vs. ${activeVirtue.vice}`}
+                    tone="gold"
+                    icon={
+                      <Sparkles
+                        size={13}
+                        color={colors.statusGold}
+                        strokeWidth={2.2}
+                      />
+                    }
+                  />
+                  <Text style={[type.caption, { color: colors.textTertiary }]}>
+                    {activeVirtue.cccRef}
+                  </Text>
+                </View>
+
+                <Text style={[type.body, { color: colors.textPrimary }]}>
+                  {activeVirtue.description}
+                </Text>
+
+                <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  Daily practice: {activeVirtue.dailyPractice}
+                </Text>
+
+                <Text style={[type.prayerQuote, { color: colors.accentPrimary }]}>
+                  “{activeVirtue.aspiration}”
+                </Text>
+              </View>
+
+              {/* Morning Intention */}
+              <View style={styles.subSection}>
+                <View style={styles.morningHeaderRow}>
+                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                    Morning Intention
+                  </Text>
+                  {isRenewedToday ? (
+                    <Badge
+                      label="Renewed today"
+                      tone="success"
+                      icon={
+                        <Check
+                          size={12}
+                          color={colors.statusSuccess}
+                          strokeWidth={2.5}
+                        />
+                      }
+                    />
+                  ) : null}
+                </View>
+
+                <TextInput
+                  value={intentionDraft}
+                  onChangeText={setIntentionDraft}
+                  placeholder="Optional short morning intention (e.g., Pause before answering when tired)"
+                  placeholderTextColor={colors.textTertiary}
+                  autoCorrect={false}
+                  importantForAutofill="no"
+                  accessibilityLabel="Optional morning virtue intention note"
+                  style={[
+                    type.body,
+                    styles.singleInput,
+                    {
+                      backgroundColor: colors.bgSurfaceSubtle,
+                      borderColor: colors.borderInteractive,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+
+                <Button
+                  title="Renew Intention"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => {
+                    void handleRenewIntention();
+                  }}
+                  icon={
+                    <RefreshCw
+                      size={15}
+                      color={colors.textPrimary}
+                      strokeWidth={2.1}
+                    />
+                  }
+                />
+              </View>
+
+              {/* Evening Qualitative Check-In (Non-Punitive) */}
+              <View style={styles.subSection}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  Evening Reflection
+                </Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  Offer your day honestly to God — every honest step counts as growth in grace.
+                </Text>
+
+                <View style={styles.checkInButtonsCol}>
+                  {(
+                    [
+                      "practiced_with_grace",
+                      "kept_trying",
+                      "entrusted_to_mercy",
+                    ] as const
+                  ).map((outcome) => (
+                    <Pressable
+                      key={outcome}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Log evening reflection: ${OUTCOME_META[outcome].label}`}
+                      onPress={() => {
+                        void handleVirtueCheckIn(outcome);
+                      }}
+                      style={({ pressed }) => [
+                        styles.checkInOption,
+                        {
+                          backgroundColor: colors.bgSurfaceSubtle,
+                          borderColor: colors.borderInteractive,
+                          opacity: pressed ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          type.subhead,
+                          { color: colors.textPrimary, fontWeight: "600" },
+                        ]}
+                      >
+                        {OUTCOME_META[outcome].label}
+                      </Text>
+                    </Pressable>
+                  ))}
+                </View>
+
+                {recentCheckIns.length > 0 ? (
+                  <View style={styles.recentReflectionsBlock}>
+                    <Text style={[type.caption, { color: colors.textSecondary }]}>
+                      Recent reflections
+                    </Text>
+                    <View style={styles.reflectionChipsRow}>
+                      {recentCheckIns.map((item) => {
+                        const parsed = parseLocalDateOrIso(item.date);
+                        const shortDate = parsed
+                          ? format(parsed, "MMM d")
+                          : item.date;
+                        const meta = OUTCOME_META[item.outcome];
+                        return (
+                          <Badge
+                            key={item.id}
+                            label={`${shortDate} · ${meta.label}`}
+                            tone={meta.tone}
+                          />
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+            </View>
+          ) : (
+            <View style={styles.pickerBody}>
+              <View style={styles.pickerToggleRow}>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  {showAllVirtues
+                    ? "Showing all 15 Catholic virtue traditions"
+                    : prefersEasternPassions
+                      ? "Eastern Catholic Passions & Virtues"
+                      : "Seven Heavenly Virtues vs. Capital Sins"}
+                </Text>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    showAllVirtues
+                      ? "Show virtues for my rite"
+                      : "Show all Catholic virtues"
+                  }
+                  onPress={() => {
+                    triggerHaptic("selection");
+                    setShowAllVirtues((prev) => !prev);
+                  }}
+                  style={({ pressed }) => [
+                    styles.filterToggleBtn,
+                    {
+                      backgroundColor: colors.bgSurfaceSubtle,
+                      borderColor: colors.borderSubtle,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      type.caption,
+                      { color: colors.accentPrimary, fontWeight: "700" },
+                    ]}
+                  >
+                    {showAllVirtues ? "For my rite" : "Show all"}
+                  </Text>
+                </Pressable>
+              </View>
+
+              <View style={styles.virtueList}>
+                {displayedVirtues.map((pairing) => {
+                  const isCurrent = virtueFocus?.activeVirtueId === pairing.id;
+                  return (
+                    <Pressable
+                      key={pairing.id}
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${pairing.virtue} versus ${pairing.vice}`}
+                      accessibilityState={{ selected: isCurrent }}
+                      onPress={() => {
+                        void handleSelectVirtue(pairing);
+                      }}
+                      style={({ pressed }) => [
+                        styles.virtueOption,
+                        {
+                          backgroundColor: isCurrent
+                            ? colors.bgTintPrimary
+                            : colors.bgSurfaceSubtle,
+                          borderColor: isCurrent
+                            ? colors.accentPrimary
+                            : colors.borderSubtle,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <View style={styles.virtueOptionHeader}>
+                        <Text
+                          style={[
+                            type.bodyStrong,
+                            styles.flexCol,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          {pairing.virtue} vs. {pairing.vice}
+                        </Text>
+                        {pairing.easternPassions ? (
+                          <Badge label="Eastern" tone="neutral" />
+                        ) : null}
+                      </View>
+                      <Text
+                        style={[type.caption, { color: colors.textSecondary }]}
+                      >
+                        {pairing.description}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+            </View>
+          )}
+
+          {/* Spiritual Direction Handoff */}
+          <View
+            style={[
+              styles.directionHandoffWrap,
+              { borderTopColor: colors.borderSubtle },
+            ]}
+          >
+            <Button
+              title="Bring to Spiritual Direction"
+              variant="ghost"
+              size="sm"
+              fullWidth
+              onPress={handleBringToSpiritualDirection}
+              icon={
+                <BookOpen
+                  size={16}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+            />
           </View>
         </View>
       </Card>
@@ -543,10 +1010,13 @@ export function PatternsScreen(_props: Props) {
               />
             </>
           ) : (
-            <Text style={[type.subhead, { color: colors.textSecondary }]}>
-              No temptation timestamps recorded yet. Tap “Log Temptation Now” whenever
-              you want to note a recurring time of vulnerability.
-            </Text>
+            <View style={styles.emptyTemptationRow}>
+              <Compass size={16} color={colors.textTertiary} strokeWidth={2} />
+              <Text style={[type.subhead, styles.flexCol, { color: colors.textSecondary }]}>
+                No temptation timestamps recorded yet. Tap “Log Temptation Now” whenever
+                you want to note a recurring time of vulnerability.
+              </Text>
+            </View>
           )}
         </View>
       </Card>
@@ -555,6 +1025,9 @@ export function PatternsScreen(_props: Props) {
 }
 
 const styles = StyleSheet.create({
+  pastoralCardBody: {
+    gap: spacing.md,
+  },
   rowStart: {
     flexDirection: "row",
     alignItems: "flex-start",
@@ -570,6 +1043,96 @@ const styles = StyleSheet.create({
   },
   cardBody: {
     gap: spacing.md,
+  },
+  virtueActiveBody: {
+    gap: spacing.md,
+  },
+  virtueHeroBox: {
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    gap: spacing.sm,
+  },
+  virtueTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  subSection: {
+    gap: spacing.sm,
+  },
+  morningHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  checkInButtonsCol: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  checkInOption: {
+    minHeight: layout.minTouchTarget,
+    flexGrow: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  recentReflectionsBlock: {
+    gap: spacing.xs,
+    marginTop: spacing.xs,
+  },
+  reflectionChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  pickerBody: {
+    gap: spacing.sm,
+  },
+  pickerToggleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  filterToggleBtn: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  virtueList: {
+    gap: spacing.sm,
+  },
+  virtueOption: {
+    minHeight: layout.minTouchTarget,
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1.5,
+    gap: spacing.xs,
+  },
+  virtueOptionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  directionHandoffWrap: {
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
   },
   noteInput: {
     minHeight: 128,
@@ -673,5 +1236,10 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
+  },
+  emptyTemptationRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.sm,
   },
 });

@@ -1,4 +1,4 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { format } from "date-fns";
@@ -33,11 +33,12 @@ import type { IndulgenceRecord } from "@/types";
 
 type Props = NativeStackScreenProps<TodayStackParamList, "Indulgences">;
 
-export function IndulgencesScreen(_props: Props) {
+export function IndulgencesScreen({ route }: Props) {
   const { colors, type } = useTheme();
   const {
     lastConfessionDate,
     indulgenceRecords,
+    prayerIntentions,
     addIndulgenceRecord,
     deleteIndulgenceRecordWithUndo,
     triggerHaptic,
@@ -55,6 +56,32 @@ export function IndulgencesScreen(_props: Props) {
   const [fullDetachment, setFullDetachment] = useState(true);
   const [showPopePrayers, setShowPopePrayers] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+
+  const prefillWorkId = route.params?.prefillWorkId;
+  const prefillAppliedTo = route.params?.prefillAppliedTo;
+  const prefillBeneficiaryName = route.params?.prefillBeneficiaryName;
+
+  useEffect(() => {
+    if (
+      prefillWorkId &&
+      DAILY_INDULGENCE_WORKS.some((item) => item.id === prefillWorkId)
+    ) {
+      setSelectedWorkId(prefillWorkId);
+    }
+    if (prefillAppliedTo === "self" || prefillAppliedTo === "deceased_soul") {
+      setAppliedTo(prefillAppliedTo);
+    } else if (prefillBeneficiaryName) {
+      setAppliedTo("deceased_soul");
+    }
+    if (typeof prefillBeneficiaryName === "string" && prefillBeneficiaryName.trim()) {
+      setBeneficiaryName(prefillBeneficiaryName.trim());
+    }
+  }, [prefillWorkId, prefillAppliedTo, prefillBeneficiaryName]);
+
+  const deceasedIntentions = useMemo(
+    () => prayerIntentions.filter((item) => item.category === "deceased"),
+    [prayerIntentions],
+  );
 
   const windowState = useMemo(
     () => computeIndulgenceWindow(lastConfessionDate, indulgenceRecords),
@@ -459,24 +486,79 @@ export function IndulgencesScreen(_props: Props) {
             </View>
 
             {appliedTo === "deceased_soul" ? (
-              <TextInput
-                value={beneficiaryName}
-                onChangeText={setBeneficiaryName}
-                placeholder="Optional name (e.g., Grandma Mary, or All Souls)"
-                placeholderTextColor={colors.textTertiary}
-                autoCorrect={false}
-                importantForAutofill="no"
-                accessibilityLabel="Optional name of deceased soul"
-                style={[
-                  type.body,
-                  styles.textInput,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderInteractive,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
+              <View style={styles.beneficiaryGroup}>
+                {deceasedIntentions.length > 0 ? (
+                  <View style={styles.soulChipsBlock}>
+                    <Text style={[type.caption, { color: colors.textSecondary }]}>
+                      Quick-select from Faithful Departed intentions:
+                    </Text>
+                    <View style={styles.soulChipsRow}>
+                      {deceasedIntentions.map((soul) => {
+                        const isPicked =
+                          beneficiaryName.trim().toLowerCase() ===
+                          soul.name.trim().toLowerCase();
+                        return (
+                          <Pressable
+                            key={soul.id}
+                            accessibilityRole="button"
+                            accessibilityLabel={`Offer indulgence for ${soul.name}`}
+                            accessibilityState={{ selected: isPicked }}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setBeneficiaryName(soul.name);
+                            }}
+                            style={({ pressed }) => [
+                              styles.soulChip,
+                              {
+                                backgroundColor: isPicked
+                                  ? colors.bgTintGold
+                                  : colors.bgSurfaceSubtle,
+                                borderColor: isPicked
+                                  ? colors.statusGold
+                                  : colors.borderInteractive,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.caption,
+                                {
+                                  color: isPicked
+                                    ? colors.statusGold
+                                    : colors.textPrimary,
+                                  fontWeight: "700",
+                                },
+                              ]}
+                            >
+                              {soul.name}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
+                <TextInput
+                  value={beneficiaryName}
+                  onChangeText={setBeneficiaryName}
+                  placeholder="Optional name (e.g., Grandma Mary, or All Souls)"
+                  placeholderTextColor={colors.textTertiary}
+                  autoCorrect={false}
+                  importantForAutofill="no"
+                  accessibilityLabel="Optional name of deceased soul"
+                  style={[
+                    type.body,
+                    styles.textInput,
+                    {
+                      backgroundColor: colors.bgSurface,
+                      borderColor: colors.borderInteractive,
+                      color: colors.textPrimary,
+                    },
+                  ]}
+                />
+              </View>
             ) : null}
           </View>
 
@@ -880,6 +962,26 @@ const styles = StyleSheet.create({
   },
   centeredText: {
     textAlign: "center",
+  },
+  beneficiaryGroup: {
+    gap: spacing.sm,
+  },
+  soulChipsBlock: {
+    gap: spacing.xs,
+  },
+  soulChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  soulChip: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
   },
   checkboxRow: {
     minHeight: layout.minTouchTarget,

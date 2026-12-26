@@ -24,14 +24,13 @@ import {
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { MortalDiscernmentModal } from "@/components/MortalDiscernmentModal";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import {
   buildExamenCategories,
   findExamenQuestionById,
   getAllQuestionsForTradition,
 } from "@/data/examenCatalog";
 import { layout, radii, spacing, useTheme } from "@/theme";
-import { getTraditionProfile } from "@/traditions";
 import type {
   ExamenCategory,
   ExamenQuestion,
@@ -71,25 +70,31 @@ export function QuickLogSinModal({
 }: QuickLogSinModalProps) {
   const { colors, type } = useTheme();
   const { settings, addSin, updateSin, triggerHaptic, showToast } = useAppStore();
+  const effectiveProfile = useEffectiveProfile();
   const insets = useSafeAreaInsets();
 
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
-
   const allQuestions = useMemo(
-    () => getAllQuestionsForTradition(profile, settings.kidModeEnabled),
-    [profile, settings.kidModeEnabled],
+    () => getAllQuestionsForTradition(effectiveProfile, settings.kidModeEnabled),
+    [effectiveProfile, settings.kidModeEnabled],
   );
 
   const categories = useMemo<ExamenCategory[]>(() => {
     if (settings.kidModeEnabled) {
-      return buildExamenCategories(profile, "children", ["children"], true);
+      return buildExamenCategories(
+        effectiveProfile,
+        "children",
+        ["children"],
+        true,
+      );
     }
-    const full = buildExamenCategories(profile, "full", ALL_ADULT_VOCATIONS, false);
+    const full = buildExamenCategories(
+      effectiveProfile,
+      "full",
+      ALL_ADULT_VOCATIONS,
+      false,
+    );
     const beatitudes = buildExamenCategories(
-      profile,
+      effectiveProfile,
       "beatitudes",
       ALL_ADULT_VOCATIONS,
       false,
@@ -103,7 +108,7 @@ export function QuickLogSinModal({
       }
     }
     return combined;
-  }, [profile, settings.kidModeEnabled]);
+  }, [effectiveProfile, settings.kidModeEnabled]);
 
   const categoryMap = useMemo(() => {
     const map = new Map<string, ExamenCategory>();
@@ -121,7 +126,9 @@ export function QuickLogSinModal({
   const [description, setDescription] = useState("");
   const [categoryTitle, setCategoryTitle] = useState("Personal");
   const [phraseStyle, setPhraseStyle] = useState<PhraseStyle>("countable");
-  const [severity, setSeverity] = useState<SinSeverityKey>(profile.defaultLightSeverity);
+  const [severity, setSeverity] = useState<SinSeverityKey>(
+    effectiveProfile.defaultLightSeverity,
+  );
   const [count, setCount] = useState<number>(1);
   const [frequencyNote, setFrequencyNote] = useState<string>("");
   const [circumstances, setCircumstances] = useState<string>("");
@@ -171,12 +178,12 @@ export function QuickLogSinModal({
       setDescription("");
       setCategoryTitle("Personal");
       setPhraseStyle("countable");
-      setSeverity(profile.defaultLightSeverity);
+      setSeverity(effectiveProfile.defaultLightSeverity);
       setCount(1);
       setFrequencyNote("");
       setCircumstances("");
     }
-  }, [visible, editingSin, profile.defaultLightSeverity]);
+  }, [visible, editingSin, effectiveProfile.defaultLightSeverity]);
 
   const openDiscernment = () => {
     triggerHaptic("selection");
@@ -237,11 +244,11 @@ export function QuickLogSinModal({
 
     if (!editingSin) {
       if (settings.kidModeEnabled) {
-        setSeverity(profile.defaultLightSeverity);
+        setSeverity(effectiveProfile.defaultLightSeverity);
       } else if (question.matterGravity === "grave") {
-        setSeverity(profile.defaultGraveSeverity);
+        setSeverity(effectiveProfile.defaultGraveSeverity);
       } else {
-        setSeverity(profile.defaultLightSeverity);
+        setSeverity(effectiveProfile.defaultLightSeverity);
       }
     }
   };
@@ -288,7 +295,7 @@ export function QuickLogSinModal({
     setIsSaving(true);
     try {
       const resolvedSeverity: SinSeverityKey = settings.kidModeEnabled
-        ? profile.defaultLightSeverity
+        ? effectiveProfile.defaultLightSeverity
         : severity;
 
       const resolvedPhraseStyle: PhraseStyle = isCustomMode
@@ -296,7 +303,7 @@ export function QuickLogSinModal({
         : phraseStyle;
 
       const resolvedCount: number | null =
-        profile.features.showSinCountPicker &&
+        effectiveProfile.features.showSinCountPicker &&
         resolvedPhraseStyle !== "state" &&
         !frequencyNote.trim()
           ? count
@@ -308,11 +315,11 @@ export function QuickLogSinModal({
         severity: resolvedSeverity,
         count: resolvedCount,
         frequencyNote:
-          profile.features.showSinCountPicker && frequencyNote.trim()
+          effectiveProfile.features.showSinCountPicker && frequencyNote.trim()
             ? frequencyNote.trim()
             : undefined,
         circumstances:
-          profile.features.showSinCountPicker && circumstances.trim()
+          effectiveProfile.features.showSinCountPicker && circumstances.trim()
             ? circumstances.trim()
             : undefined,
         phraseStyle: resolvedPhraseStyle,
@@ -335,7 +342,7 @@ export function QuickLogSinModal({
     }
   };
 
-  const selectedClassification = profile.sinClassifications.find(
+  const selectedClassification = effectiveProfile.sinClassifications.find(
     (option) => option.key === severity,
   );
 
@@ -365,7 +372,7 @@ export function QuickLogSinModal({
             <Text style={[type.caption, { color: colors.textSecondary }]}>
               {settings.kidModeEnabled
                 ? "Kid-Friendly First Confession List"
-                : `${profile.shortName} · Saved privately on this device`}
+                : `${effectiveProfile.rite.shortName} · Saved privately on this device`}
             </Text>
           </View>
 
@@ -773,7 +780,7 @@ export function QuickLogSinModal({
                     Classification
                   </Text>
 
-                  {profile.features.showMortalVenialDiscernment ? (
+                  {effectiveProfile.features.showMortalVenialDiscernment ? (
                     <Pressable
                       accessibilityRole="button"
                       accessibilityLabel="Not sure if mortal? Open discernment guide"
@@ -801,7 +808,7 @@ export function QuickLogSinModal({
                 </View>
 
                 <View style={styles.pillRow}>
-                  {profile.sinClassifications.map((option) => {
+                  {effectiveProfile.sinClassifications.map((option) => {
                     const isSelected = severity === option.key;
                     const activeBg =
                       option.tone === "danger"
@@ -860,7 +867,7 @@ export function QuickLogSinModal({
             ) : null}
 
             {/* Count, Approximate Frequency & Circumstances (when profile supports sin count picker) */}
-            {profile.features.showSinCountPicker ? (
+            {effectiveProfile.features.showSinCountPicker ? (
               <View style={styles.sectionBlock}>
                 <Text
                   accessibilityRole="header"

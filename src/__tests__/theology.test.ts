@@ -3,12 +3,50 @@ import {
   findExamenQuestionById,
   getAllQuestionsForTradition,
 } from "@/data/examenCatalog";
-import { getActOfContritionVariants, getPrayerById } from "@/traditions/prayers";
-import { TRADITION_LIST, TRADITION_PROFILES, getTraditionProfile } from "@/traditions/profiles";
-import { getDefaultRiteForTradition, getRiteById, getRitesForTradition } from "@/traditions/rites";
-import type { ExamenPresetId, TraditionId, VocationPackId } from "@/traditions/types";
+import { defaultSettings } from "@/services/domain";
+import {
+  RITE_LIST,
+  RITE_PROFILES,
+  SPIRITUALITY_LIST,
+  TRADITION_LIST,
+  TRADITION_PROFILES,
+  getActOfContritionVariants,
+  getActOfContritionVariantsForRite,
+  getDefaultRiteForRite,
+  getDefaultRiteForTradition,
+  getPrayerById,
+  getRiteById,
+  getRitesForRite,
+  getRitesForTradition,
+  getTraditionProfile,
+  resolveEffectiveProfile,
+} from "@/traditions";
+import type {
+  ExamenPresetId,
+  LiturgicalRiteId,
+  SpiritualityId,
+  VocationPackId,
+} from "@/traditions/types";
 
-const ALL_TRADITIONS: TraditionId[] = ["catholic", "orthodox", "anglican", "lutheran"];
+const ALL_RITES: LiturgicalRiteId[] = [
+  "roman_ordinary",
+  "roman_1962",
+  "ordinariate_dw",
+  "byzantine_catholic",
+  "maronite",
+  "syro_malabar",
+];
+
+const ALL_CHARISMS: Exclude<SpiritualityId, "none">[] = [
+  "ignatian",
+  "benedictine",
+  "carmelite",
+  "dominican",
+  "franciscan",
+  "salesian",
+  "hesychast",
+];
+
 const ALL_PRESETS: ExamenPresetId[] = [
   "quick",
   "full",
@@ -16,7 +54,9 @@ const ALL_PRESETS: ExamenPresetId[] = [
   "vocation",
   "beatitudes",
   "tradition_special",
+  "charism_special",
 ];
+
 const ALL_ADULT_VOCATIONS: VocationPackId[] = [
   "general",
   "single",
@@ -26,14 +66,22 @@ const ALL_ADULT_VOCATIONS: VocationPackId[] = [
   "clergy_religious",
 ];
 
-describe("Tradition Profiles & Feature Flags", () => {
-  it("exposes all four traditions with accurate theological feature flags", () => {
-    expect(TRADITION_LIST.map((t) => t.id)).toEqual([
-      "catholic",
-      "orthodox",
-      "anglican",
-      "lutheran",
-    ]);
+function makeProfile(
+  riteId: LiturgicalRiteId,
+  spiritualityId: SpiritualityId = "none",
+) {
+  return resolveEffectiveProfile({
+    ...defaultSettings,
+    riteId,
+    spiritualityId,
+  });
+}
+
+describe("100% Catholic Communion, Profiles & Feature Flags", () => {
+  it("exposes strictly Catholic tradition only (ZERO non-Catholic traditions)", () => {
+    expect(TRADITION_LIST.map((t) => t.id)).toEqual(["catholic"]);
+    expect(Object.keys(TRADITION_PROFILES)).toEqual(["catholic"]);
+    expect(getTraditionProfile("catholic").id).toBe("catholic");
 
     expect(TRADITION_PROFILES.catholic.features).toEqual({
       showIndulgences: true,
@@ -46,134 +94,107 @@ describe("Tradition Profiles & Feature Flags", () => {
       showIgnatianDiscernment: true,
       showEnumerationFreedomBanner: false,
     });
-
-    expect(TRADITION_PROFILES.orthodox.features).toEqual({
-      showIndulgences: false,
-      showPreceptsOfChurch: false,
-      showMortalVenialDiscernment: false,
-      showEucharisticAbstentionNotice: true,
-      showSinCountPicker: false,
-      showAssignedPenanceTracker: true,
-      showPerfectContritionGuide: false,
-      showIgnatianDiscernment: false,
-      showEnumerationFreedomBanner: false,
-    });
-
-    expect(TRADITION_PROFILES.anglican.features).toEqual({
-      showIndulgences: false,
-      showPreceptsOfChurch: false,
-      showMortalVenialDiscernment: false,
-      showEucharisticAbstentionNotice: false,
-      showSinCountPicker: false,
-      showAssignedPenanceTracker: true,
-      showPerfectContritionGuide: false,
-      showIgnatianDiscernment: true,
-      showEnumerationFreedomBanner: true,
-    });
-
-    expect(TRADITION_PROFILES.lutheran.features).toEqual({
-      showIndulgences: false,
-      showPreceptsOfChurch: false,
-      showMortalVenialDiscernment: false,
-      showEucharisticAbstentionNotice: false,
-      showSinCountPicker: false,
-      showAssignedPenanceTracker: false,
-      showPerfectContritionGuide: false,
-      showIgnatianDiscernment: false,
-      showEnumerationFreedomBanner: true,
-    });
   });
 
-  it("assigns correct Decalogue numbering and enumeration freedom banners per tradition", () => {
-    expect(TRADITION_PROFILES.catholic.commandmentNumbering).toBe("augustinian");
-    expect(TRADITION_PROFILES.lutheran.commandmentNumbering).toBe("augustinian");
-    expect(TRADITION_PROFILES.orthodox.commandmentNumbering).toBe("septuagint_philonic");
-    expect(TRADITION_PROFILES.anglican.commandmentNumbering).toBe("septuagint_philonic");
+  it("exposes all 6 Catholic rites with showEnumerationFreedomBanner === false and CCC moral theology", () => {
+    expect(RITE_LIST.map((r) => r.id)).toEqual(ALL_RITES);
+    expect(SPIRITUALITY_LIST).toHaveLength(8);
 
-    expect(TRADITION_PROFILES.anglican.terminology.enumerationBannerText).toContain(
-      "All may, some should, none must",
-    );
-    expect(TRADITION_PROFILES.lutheran.terminology.enumerationBannerText).toContain(
-      "Augsburg Confession Art. XI",
-    );
+    for (const rite of RITE_LIST) {
+      expect(rite.communion).toBe("catholic");
+      expect(rite.features.showEnumerationFreedomBanner).toBe(false);
+      expect(rite.features.showMortalVenialDiscernment).toBe(true);
+      expect(rite.features.showPreceptsOfChurch).toBe(true);
+      expect(rite.features.showEucharisticAbstentionNotice).toBe(true);
+      expect(rite.features.showSinCountPicker).toBe(true);
+      expect(rite.features.showAssignedPenanceTracker).toBe(true);
+      expect(rite.features.showPerfectContritionGuide).toBe(true);
+      expect(rite.features.supportsIndulgences).toBe(true);
+      expect(rite.terminology.enumerationBannerText).toBeUndefined();
+
+      const effective = makeProfile(rite.id, "ignatian");
+      expect(effective.features.showEnumerationFreedomBanner).toBe(false);
+    }
   });
 
-  it("ensures every tradition has valid default rites and Acts of Contrition", () => {
-    for (const tradition of ALL_TRADITIONS) {
-      const profile = getTraditionProfile(tradition);
-      const defaultRite = getDefaultRiteForTradition(tradition);
-      expect(defaultRite.id).toBe(profile.defaultRiteVariantId);
-      expect(getRitesForTradition(tradition).length).toBeGreaterThanOrEqual(2);
+  it("ensures Catholic tradition and every rite have valid default confession rites and Acts of Contrition", () => {
+    const catholicDefaultRite = getDefaultRiteForTradition("catholic");
+    expect(catholicDefaultRite.id).toBe("order_of_penance_2023");
+    expect(getRitesForTradition("catholic").length).toBeGreaterThanOrEqual(6);
+    expect(getActOfContritionVariants("catholic").length).toBeGreaterThanOrEqual(4);
 
-      const defaultContrition = getPrayerById(profile.defaultActOfContritionId);
+    for (const riteId of ALL_RITES) {
+      const riteProfile = RITE_PROFILES[riteId];
+      const defaultRite = getDefaultRiteForRite(riteId);
+      expect(defaultRite.id).toBe(riteProfile.defaultRiteVariantId);
+      expect(getRitesForRite(riteId).length).toBeGreaterThanOrEqual(2);
+
+      const defaultContrition = getPrayerById(riteProfile.defaultActOfContritionId);
       expect(defaultContrition).toBeDefined();
-      expect(defaultContrition?.traditions).toContain(tradition);
-      expect(getActOfContritionVariants(tradition).length).toBeGreaterThanOrEqual(1);
+      expect(defaultContrition?.traditions).toContain("catholic");
+      expect(getActOfContritionVariantsForRite(riteId).length).toBeGreaterThanOrEqual(1);
     }
   });
 });
 
-describe("Augustinian vs. Septuagint/Philonic Decalogue Mapping & Zero Duplicate IDs", () => {
-  it("maps Augustinian 10 Commandments correctly for Catholic & Lutheran", () => {
-    for (const tradition of ["catholic", "lutheran"] as const) {
-      const profile = getTraditionProfile(tradition);
-      const categories = buildExamenCategories(profile, "full", ["general"], false);
-      const decalogue = categories.filter((c) => c.id.startsWith("cmd-aug-"));
+describe("Augustinian vs. Septuagint/Philonic Decalogue Mapping (CCC §2066) & Zero Duplicate IDs", () => {
+  it("maps Augustinian 10 Commandments correctly for Roman Ordinary Form", () => {
+    const profile = makeProfile("roman_ordinary");
+    expect(profile.commandmentNumbering).toBe("augustinian");
 
-      expect(decalogue).toHaveLength(10);
+    const categories = buildExamenCategories(profile, "full", ["general"], false);
+    const decalogue = categories.filter((c) => c.id.startsWith("cmd-aug-"));
 
-      // 1st combines worship of God + idolatry/occult
-      const firstIds = decalogue[0].questions.map((q) => q.id);
-      expect(firstIds).toContain("1-1");
-      expect(firstIds).toContain("1-6");
+    expect(decalogue).toHaveLength(10);
 
-      // 2nd = God's Name, 3rd = Lord's Day, 5th = Human Life, 6th = Chastity
-      expect(decalogue[1].questions.map((q) => q.id)).toContain("2-1");
-      expect(decalogue[2].questions.map((q) => q.id)).toContain(
-        tradition === "catholic" ? "3-1" : "3-1b",
-      );
-      expect(decalogue[4].questions.map((q) => q.id)).toContain("5-1");
-      expect(decalogue[5].questions.map((q) => q.id)).toContain("6-1");
+    // 1st combines worship of God + idolatry/occult
+    const firstIds = decalogue[0].questions.map((q) => q.id);
+    expect(firstIds).toContain("1-1");
+    expect(firstIds).toContain("1-6");
 
-      // 9th = Coveting Neighbor's Spouse, 10th = Coveting Neighbor's Goods
-      expect(decalogue[8].questions.map((q) => q.id)).toContain("9-1");
-      expect(decalogue[8].questions.map((q) => q.id)).not.toContain("10-1");
-      expect(decalogue[9].questions.map((q) => q.id)).toContain("10-1");
-      expect(decalogue[9].questions.map((q) => q.id)).not.toContain("9-1");
-    }
+    // 2nd = God's Name, 3rd = Lord's Day, 5th = Human Life, 6th = Chastity
+    expect(decalogue[1].questions.map((q) => q.id)).toContain("2-1");
+    expect(decalogue[2].questions.map((q) => q.id)).toContain("3-1");
+    expect(decalogue[4].questions.map((q) => q.id)).toContain("5-1");
+    expect(decalogue[5].questions.map((q) => q.id)).toContain("6-1");
+
+    // 9th = Coveting Neighbor's Spouse, 10th = Coveting Neighbor's Goods
+    expect(decalogue[8].questions.map((q) => q.id)).toContain("9-1");
+    expect(decalogue[8].questions.map((q) => q.id)).not.toContain("10-1");
+    expect(decalogue[9].questions.map((q) => q.id)).toContain("10-1");
+    expect(decalogue[9].questions.map((q) => q.id)).not.toContain("9-1");
   });
 
-  it("maps Septuagint/Philonic 10 Commandments correctly for Orthodox & Anglican", () => {
-    for (const tradition of ["orthodox", "anglican"] as const) {
-      const profile = getTraditionProfile(tradition);
-      const categories = buildExamenCategories(profile, "full", ["general"], false);
-      const decalogue = categories.filter((c) => c.id.startsWith("cmd-sep-"));
+  it("maps Septuagint/Philonic 10 Commandments correctly for Byzantine Catholic (CCC §2066)", () => {
+    const profile = makeProfile("byzantine_catholic");
+    expect(profile.commandmentNumbering).toBe("septuagint_philonic");
 
-      expect(decalogue).toHaveLength(10);
+    const categories = buildExamenCategories(profile, "full", ["general"], false);
+    const decalogue = categories.filter((c) => c.id.startsWith("cmd-sep-"));
 
-      // 1st = No other gods; 2nd = Idolatry/Occult
-      expect(decalogue[0].questions.map((q) => q.id)).toContain("1-1");
-      expect(decalogue[0].questions.map((q) => q.id)).not.toContain("1-6");
-      expect(decalogue[1].questions.map((q) => q.id)).toContain("1-6");
+    expect(decalogue).toHaveLength(10);
 
-      // 3rd = God's Name, 4th = Sabbath/Lord's Day, 6th = Murder, 7th = Adultery
-      expect(decalogue[2].questions.map((q) => q.id)).toContain("2-1");
-      expect(decalogue[3].questions.map((q) => q.id)).toContain("3-1b");
-      expect(decalogue[5].questions.map((q) => q.id)).toContain("5-1");
-      expect(decalogue[6].questions.map((q) => q.id)).toContain("6-1");
+    // 1st = No other gods; 2nd = Idolatry/Occult
+    expect(decalogue[0].questions.map((q) => q.id)).toContain("1-1");
+    expect(decalogue[0].questions.map((q) => q.id)).not.toContain("1-6");
+    expect(decalogue[1].questions.map((q) => q.id)).toContain("1-6");
 
-      // 10th combines coveting neighbor's spouse + neighbor's goods
-      const tenthIds = decalogue[9].questions.map((q) => q.id);
-      expect(tenthIds).toContain("9-1");
-      expect(tenthIds).toContain("10-1");
-    }
+    // 3rd = God's Name, 4th = Sabbath/Lord's Day, 6th = Murder, 7th = Adultery
+    expect(decalogue[2].questions.map((q) => q.id)).toContain("2-1");
+    expect(decalogue[3].questions.map((q) => q.id)).toContain("3-1");
+    expect(decalogue[5].questions.map((q) => q.id)).toContain("5-1");
+    expect(decalogue[6].questions.map((q) => q.id)).toContain("6-1");
+
+    // 10th combines coveting neighbor's spouse + neighbor's goods
+    const tenthIds = decalogue[9].questions.map((q) => q.id);
+    expect(tenthIds).toContain("9-1");
+    expect(tenthIds).toContain("10-1");
   });
 
-  it("contains zero duplicate question IDs across every tradition, preset, and numbering schema", () => {
-    for (const tradition of ALL_TRADITIONS) {
-      const profile = getTraditionProfile(tradition);
+  it("contains zero duplicate question IDs across every Catholic rite, preset, and adult/kid mode", () => {
+    for (const riteId of ALL_RITES) {
+      const profile = makeProfile(riteId, "ignatian");
 
-      // Check full catalog for the tradition (adult and kidMode)
       for (const kidMode of [false, true]) {
         const allQuestions = getAllQuestionsForTradition(profile, kidMode);
         const ids = allQuestions.map((q) => q.id);
@@ -181,9 +202,13 @@ describe("Augustinian vs. Septuagint/Philonic Decalogue Mapping & Zero Duplicate
         expect(new Set(ids).size).toBe(ids.length);
       }
 
-      // Check every preset individually
       for (const preset of ALL_PRESETS) {
-        const categories = buildExamenCategories(profile, preset, ALL_ADULT_VOCATIONS, false);
+        const categories = buildExamenCategories(
+          profile,
+          preset,
+          ALL_ADULT_VOCATIONS,
+          false,
+        );
         const ids = categories.flatMap((c) => c.questions.map((q) => q.id));
         expect(new Set(ids).size).toBe(ids.length);
       }
@@ -195,9 +220,9 @@ describe("Kid Mode Safety Boundary", () => {
   const ADULT_FORBIDDEN_REGEX =
     /\b(adultery|fornication|masturbation|pornography|contraception|sterilization|lust|lustful|prostitution|same-sex|cohabitated|sexual|abortion|euthanasia|suicide|suicidal|self-harm|ivf|embryos|satanism|ouija)\b/i;
 
-  it("strictly excludes all adult 6th/9th Commandment and adult content across all traditions and presets", () => {
-    for (const tradition of ALL_TRADITIONS) {
-      const profile = getTraditionProfile(tradition);
+  it("strictly excludes all adult 6th/9th Commandment and adult content across all 6 rites and presets", () => {
+    for (const riteId of ALL_RITES) {
+      const profile = makeProfile(riteId, "ignatian");
 
       for (const preset of ALL_PRESETS) {
         const categories = buildExamenCategories(
@@ -232,19 +257,26 @@ describe("Kid Mode Safety Boundary", () => {
     }
   });
 
-  it("uses tradition-appropriate church terminology in Kid Mode", () => {
-    const catholicKids = getAllQuestionsForTradition(TRADITION_PROFILES.catholic, true);
-    const lutheranKids = getAllQuestionsForTradition(TRADITION_PROFILES.lutheran, true);
+  it("uses rite-appropriate liturgical terminology in Kid Mode (Mass vs Divine Liturgy vs Holy Qurbana)", () => {
+    const romanKids = getAllQuestionsForTradition(makeProfile("roman_ordinary"), true);
+    const byzantineKids = getAllQuestionsForTradition(makeProfile("byzantine_catholic"), true);
+    const maroniteKids = getAllQuestionsForTradition(makeProfile("maronite"), true);
+    const syroKids = getAllQuestionsForTradition(makeProfile("syro_malabar"), true);
 
-    expect(catholicKids.some((q) => q.id === "kid-4")).toBe(true);
-    expect(catholicKids.some((q) => q.id === "kid-4b")).toBe(false);
-
-    expect(lutheranKids.some((q) => q.id === "kid-4b")).toBe(true);
-    expect(lutheranKids.some((q) => q.id === "kid-4")).toBe(false);
+    expect(romanKids.find((q) => q.id === "kid-4")?.questionText).toMatch(/Mass/i);
+    expect(byzantineKids.find((q) => q.id === "kid-4")?.questionText).toMatch(
+      /Divine Liturgy/i,
+    );
+    expect(maroniteKids.find((q) => q.id === "kid-4")?.questionText).toMatch(
+      /Qurbono/i,
+    );
+    expect(syroKids.find((q) => q.id === "kid-4")?.questionText).toMatch(
+      /Holy Qurbana/i,
+    );
   });
 });
 
-describe("Key Catechism (CCC) & Pastoral Fixes", () => {
+describe("Key Catechism (CCC), Rite Packs & 7 Charism Examination Packs", () => {
   it("marks 5-14 (deliberately wishing grave harm or death) as grave matter citing CCC 2303", () => {
     const q = findExamenQuestionById("5-14");
     expect(q).toBeDefined();
@@ -275,9 +307,9 @@ describe("Key Catechism (CCC) & Pastoral Fixes", () => {
     expect(q?.pastoralNote).toMatch(/culpability/i);
   });
 
-  it("includes all Five Precepts of the Church in canonical order (1–5) plus legacy 3-11 alias", () => {
+  it("includes all Latin Five Precepts of the Church in canonical order (cp-1..cp-5) plus legacy 3-11 alias", () => {
     const special = buildExamenCategories(
-      TRADITION_PROFILES.catholic,
+      makeProfile("roman_ordinary"),
       "tradition_special",
       ["general"],
       false,
@@ -302,9 +334,9 @@ describe("Key Catechism (CCC) & Pastoral Fixes", () => {
     expect(findExamenQuestionById("3-11")?.id).toBe("cp-4");
   });
 
-  it("includes all Seven Capital Sins (exact 7) all set to context_dependent citing CCC 1866", () => {
+  it("includes all Seven Capital Sins (cap-1..cap-7) all set to context_dependent citing CCC 1866", () => {
     const special = buildExamenCategories(
-      TRADITION_PROFILES.catholic,
+      makeProfile("roman_ordinary"),
       "tradition_special",
       ["general"],
       false,
@@ -330,33 +362,100 @@ describe("Key Catechism (CCC) & Pastoral Fixes", () => {
     });
   });
 
-  it("provides tradition-specific examination packs for Orthodox, Anglican, and Lutheran", () => {
-    const orthSpecial = buildExamenCategories(
-      TRADITION_PROFILES.orthodox,
-      "tradition_special",
-      ["general"],
-      false,
-    );
-    expect(orthSpecial[0].id).toBe("orthodox-eight-passions");
-    expect(orthSpecial[0].questions).toHaveLength(8);
+  it("includes Eastern Catholic Precepts (ecp-1..ecp-5) and Eight Principal Passions (ep-1..ep-8) for Eastern Catholic rites", () => {
+    for (const easternRite of ["byzantine_catholic", "maronite", "syro_malabar"] as const) {
+      const special = buildExamenCategories(
+        makeProfile(easternRite),
+        "tradition_special",
+        ["general"],
+        false,
+      );
 
-    const angSpecial = buildExamenCategories(
-      TRADITION_PROFILES.anglican,
-      "tradition_special",
-      ["general"],
-      false,
-    );
-    expect(angSpecial[0].id).toBe("anglican-baptismal-covenant");
-    expect(angSpecial[0].questions).toHaveLength(8);
+      const ePrecepts = special.find((c) => c.id === "eastern-precepts-of-church");
+      expect(ePrecepts).toBeDefined();
+      expect(ePrecepts?.questions.map((q) => q.id)).toEqual([
+        "ecp-1",
+        "ecp-2",
+        "ecp-3",
+        "ecp-4",
+        "ecp-5",
+      ]);
+      for (const q of ePrecepts?.questions ?? []) {
+        expect(q.cccRef).toContain("CCEO");
+        expect(q.cccRef).toContain("CCC");
+      }
 
-    const luthSpecial = buildExamenCategories(
-      TRADITION_PROFILES.lutheran,
+      const passions = special.find((c) => c.id === "eastern-eight-passions");
+      expect(passions).toBeDefined();
+      expect(passions?.questions).toHaveLength(8);
+      expect(passions?.questions.map((q) => q.id)).toEqual([
+        "ep-1",
+        "ep-2",
+        "ep-3",
+        "ep-4",
+        "ep-5",
+        "ep-6",
+        "ep-7",
+        "ep-8",
+      ]);
+    }
+
+    // Legacy orth-passion-1..8 aliases resolve cleanly to ep-1..ep-8
+    for (let i = 1; i <= 8; i++) {
+      expect(findExamenQuestionById(`orth-passion-${i}`)?.id).toBe(`ep-${i}`);
+    }
+  });
+
+  it("includes the 1962 Traditional moral categories pack (roman-1962-traditional) for Roman 1962 rite", () => {
+    const special1962 = buildExamenCategories(
+      makeProfile("roman_1962"),
       "tradition_special",
       ["general"],
       false,
     );
-    expect(luthSpecial[0].id).toBe("lutheran-haustafel");
-    expect(luthSpecial[0].questions).toHaveLength(8);
+
+    expect(special1962.map((c) => c.id)).toEqual([
+      "precepts-of-church",
+      "capital-sins",
+      "roman-1962-traditional",
+    ]);
+
+    const tradPack = special1962.find((c) => c.id === "roman-1962-traditional");
+    expect(tradPack).toBeDefined();
+    expect(tradPack?.questions.map((q) => q.id)).toEqual([
+      "trad-acc-1",
+      "trad-acc-2",
+      "trad-acc-3",
+      "trad-hs-1",
+      "trad-hs-2",
+      "trad-cry-1",
+      "trad-cry-2",
+      "trad-cry-3",
+      "trad-cry-4",
+    ]);
+    for (const q of tradPack?.questions ?? []) {
+      expect(q.cccRef).toContain("CCC");
+    }
+  });
+
+  it("provides all 7 Catholic Charism examination packs with authentic CCC references", () => {
+    for (const charism of ALL_CHARISMS) {
+      const profile = makeProfile("roman_ordinary", charism);
+      const packs = buildExamenCategories(profile, "charism_special", ["general"], false);
+      const charismPack = packs.find((c) => c.id === `charism-${charism}`);
+
+      expect(charismPack).toBeDefined();
+      expect(charismPack?.questions.length).toBeGreaterThanOrEqual(5);
+      for (const q of charismPack?.questions ?? []) {
+        expect(q.cccRef).toContain("CCC");
+        expect(q.spiritualities).toContain(charism);
+      }
+    }
+
+    // Standard ("none") returns empty charism_special
+    expect(
+      buildExamenCategories(makeProfile("roman_ordinary", "none"), "charism_special", ["general"], false),
+    ).toEqual([]);
   });
 });
 

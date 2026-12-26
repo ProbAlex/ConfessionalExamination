@@ -18,10 +18,15 @@ import {
   ChevronRight,
   CloudRain,
   Compass,
+  Eye,
+  Flame,
+  Heart,
   Minus,
   Plus,
+  ScrollText,
   Search,
   Sun,
+  Target,
   Users,
   X,
 } from "lucide-react-native";
@@ -30,24 +35,43 @@ import { Badge, type BadgeTone } from "@/components/Badge";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { Screen } from "@/components/Screen";
-import { useAppStore } from "@/context/AppStoreContext";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import type { JournalStackParamList } from "@/navigation/types";
-import { journalEntryPreview, parseLocalDateOrIso } from "@/services/domain";
+import {
+  JOURNAL_MODE_LABELS,
+  journalEntryPreview,
+  parseLocalDateOrIso,
+} from "@/services/domain";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
-import { getTraditionProfile } from "@/traditions";
 import type { ConsolationState, JournalEntry, JournalMode } from "@/types";
 
-type JournalFilterKey =
-  | "all"
-  | "examen"
-  | "ignatian_discernment"
-  | "spiritual_direction"
-  | "consolation"
-  | "desolation";
+type JournalFilterKey = "all" | JournalMode | "consolation" | "desolation";
 
 interface FilterChipOption {
   key: JournalFilterKey;
   label: string;
+}
+
+const CORE_JOURNAL_MODES: readonly JournalMode[] = [
+  "examen",
+  "lectio_divina",
+  "ignatian_discernment",
+  "spiritual_direction",
+];
+
+const MODE_SHORT_LABELS: Record<JournalMode, string> = {
+  examen: "Daily Examen",
+  ignatian_discernment: "Discernment",
+  spiritual_direction: "Direction",
+  lectio_divina: "Lectio Divina",
+  mental_prayer: "Mental Prayer",
+  particular_examen: "Particular Examen",
+  salesian_bouquet: "Spiritual Bouquet",
+  nepsis_watchfulness: "Watchfulness",
+};
+
+function isJournalModeFilter(key: JournalFilterKey): key is JournalMode {
+  return key !== "all" && key !== "consolation" && key !== "desolation";
 }
 
 function useSafeBottomTabBarHeight(): number {
@@ -65,21 +89,51 @@ function getModeMeta(
   switch (mode) {
     case "examen":
       return {
-        label: "Daily Examen",
+        label: JOURNAL_MODE_LABELS.examen,
         tone: "primary",
         icon: <BookOpen size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
       };
     case "ignatian_discernment":
       return {
-        label: "Discernment",
+        label: JOURNAL_MODE_LABELS.ignatian_discernment,
         tone: "gold",
         icon: <Compass size={13} color={colors.statusGold} strokeWidth={2.1} />,
       };
     case "spiritual_direction":
       return {
-        label: "Spiritual Direction",
+        label: JOURNAL_MODE_LABELS.spiritual_direction,
         tone: "neutral",
         icon: <Users size={13} color={colors.textSecondary} strokeWidth={2.1} />,
+      };
+    case "lectio_divina":
+      return {
+        label: JOURNAL_MODE_LABELS.lectio_divina,
+        tone: "primary",
+        icon: <ScrollText size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
+      };
+    case "mental_prayer":
+      return {
+        label: JOURNAL_MODE_LABELS.mental_prayer,
+        tone: "gold",
+        icon: <Flame size={13} color={colors.statusGold} strokeWidth={2.1} />,
+      };
+    case "particular_examen":
+      return {
+        label: JOURNAL_MODE_LABELS.particular_examen,
+        tone: "primary",
+        icon: <Target size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
+      };
+    case "salesian_bouquet":
+      return {
+        label: JOURNAL_MODE_LABELS.salesian_bouquet,
+        tone: "success",
+        icon: <Heart size={13} color={colors.statusSuccess} strokeWidth={2.1} />,
+      };
+    case "nepsis_watchfulness":
+      return {
+        label: JOURNAL_MODE_LABELS.nepsis_watchfulness,
+        tone: "gold",
+        icon: <Eye size={13} color={colors.statusGold} strokeWidth={2.1} />,
       };
   }
 }
@@ -126,11 +180,8 @@ function entryMatchesQuery(entry: JournalEntry, normalizedQuery: string): boolea
     entry.title ?? "",
     entry.directorGuidance ?? "",
     formatEntryDate(entry.date),
-    entry.mode === "examen"
-      ? "daily examen"
-      : entry.mode === "ignatian_discernment"
-        ? "ignatian discernment"
-        : "spiritual direction",
+    JOURNAL_MODE_LABELS[entry.mode] ?? entry.mode,
+    MODE_SHORT_LABELS[entry.mode] ?? "",
     entry.mood ?? "",
     ...Object.values(entry.sections ?? {}),
   ];
@@ -142,85 +193,99 @@ export function JournalScreen() {
     useNavigation<NativeStackNavigationProp<JournalStackParamList, "JournalHome">>();
   const { colors, type } = useTheme();
   const { journalEntries, settings, triggerHaptic } = useAppStore();
+  const effectiveProfile = useEffectiveProfile();
   const tabBarHeight = useSafeBottomTabBarHeight();
-
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
+  const isKidMode = settings.kidModeEnabled;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<JournalFilterKey>("all");
 
-  useEffect(() => {
-    if (
-      activeFilter === "ignatian_discernment" &&
-      !profile.features.showIgnatianDiscernment
-    ) {
-      setActiveFilter("all");
-    }
-  }, [activeFilter, profile.features.showIgnatianDiscernment]);
-
   const filterChips = useMemo<FilterChipOption[]>(() => {
-    const chips: FilterChipOption[] = [
-      { key: "all", label: "All" },
-      { key: "examen", label: "Daily Examen" },
-    ];
-    if (profile.features.showIgnatianDiscernment) {
-      chips.push({ key: "ignatian_discernment", label: "Discernment" });
+    if (isKidMode) {
+      return [
+        { key: "all", label: "All" },
+        { key: "examen", label: "Daily Reflection" },
+      ];
     }
-    chips.push(
-      { key: "spiritual_direction", label: "Direction" },
+
+    const modeSet = new Set<JournalMode>();
+    const orderedModes: JournalMode[] = [];
+
+    const addMode = (mode: JournalMode) => {
+      if (!modeSet.has(mode)) {
+        modeSet.add(mode);
+        orderedModes.push(mode);
+      }
+    };
+
+    // Prioritize active charism's modes first, then core Catholic modes, then any historical entry modes
+    for (const mode of effectiveProfile.spirituality?.journalModesAdded ?? []) {
+      addMode(mode);
+    }
+    for (const mode of CORE_JOURNAL_MODES) {
+      addMode(mode);
+    }
+    for (const entry of journalEntries) {
+      addMode(entry.mode);
+    }
+
+    return [
+      { key: "all", label: "All" },
+      ...orderedModes.map((mode) => ({
+        key: mode,
+        label: MODE_SHORT_LABELS[mode],
+      })),
       { key: "consolation", label: "Consolation" },
       { key: "desolation", label: "Desolation" },
-    );
-    return chips;
-  }, [profile.features.showIgnatianDiscernment]);
+    ];
+  }, [effectiveProfile.spirituality?.journalModesAdded, isKidMode, journalEntries]);
 
-  const effectiveFilter: JournalFilterKey =
-    activeFilter === "ignatian_discernment" && !profile.features.showIgnatianDiscernment
-      ? "all"
-      : activeFilter;
+  const validFilterKeys = useMemo(
+    () => new Set<JournalFilterKey>(filterChips.map((chip) => chip.key)),
+    [filterChips],
+  );
+
+  useEffect(() => {
+    if (!validFilterKeys.has(activeFilter)) {
+      setActiveFilter("all");
+    }
+  }, [activeFilter, validFilterKeys]);
+
+  const effectiveFilter: JournalFilterKey = validFilterKeys.has(activeFilter)
+    ? activeFilter
+    : "all";
 
   const filteredEntries = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
     return journalEntries.filter((entry) => {
-      if (effectiveFilter === "examen" && entry.mode !== "examen") {
+      if (isKidMode && entry.mode !== "examen") {
         return false;
       }
-      if (
-        effectiveFilter === "ignatian_discernment" &&
-        entry.mode !== "ignatian_discernment"
-      ) {
-        return false;
-      }
-      if (
-        effectiveFilter === "spiritual_direction" &&
-        entry.mode !== "spiritual_direction"
-      ) {
-        return false;
-      }
-      if (effectiveFilter === "consolation" && entry.mood !== "consolation") {
-        return false;
-      }
-      if (effectiveFilter === "desolation" && entry.mood !== "desolation") {
-        return false;
+      if (effectiveFilter === "consolation") {
+        if (entry.mood !== "consolation") {
+          return false;
+        }
+      } else if (effectiveFilter === "desolation") {
+        if (entry.mood !== "desolation") {
+          return false;
+        }
+      } else if (isJournalModeFilter(effectiveFilter)) {
+        if (entry.mode !== effectiveFilter) {
+          return false;
+        }
       }
       return entryMatchesQuery(entry, normalizedQuery);
     });
-  }, [effectiveFilter, journalEntries, searchQuery]);
+  }, [effectiveFilter, isKidMode, journalEntries, searchQuery]);
 
   const handleComposeNew = useCallback(() => {
     triggerHaptic("light");
     const initialMode: JournalMode =
-      effectiveFilter === "ignatian_discernment" &&
-      profile.features.showIgnatianDiscernment
-        ? "ignatian_discernment"
-        : effectiveFilter === "spiritual_direction"
-          ? "spiritual_direction"
-          : "examen";
+      !isKidMode && isJournalModeFilter(effectiveFilter)
+        ? effectiveFilter
+        : "examen";
     navigation.navigate("JournalEditor", { initialMode });
-  }, [effectiveFilter, navigation, profile.features.showIgnatianDiscernment, triggerHaptic]);
+  }, [effectiveFilter, isKidMode, navigation, triggerHaptic]);
 
   const handleWriteExamen = useCallback(() => {
     triggerHaptic("light");
@@ -352,7 +417,7 @@ export function JournalScreen() {
           </Text>
           <Text style={[type.subhead, { color: colors.textSecondary }]}>
             {journalEntries.length === 0
-              ? profile.terminology.journalExamenTitle
+              ? effectiveProfile.terminology.journalExamenTitle
               : `${journalEntries.length} ${
                   journalEntries.length === 1 ? "reflection" : "reflections"
                 } · private on this device`}

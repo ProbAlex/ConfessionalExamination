@@ -3,7 +3,7 @@
     "name": "Confessitron",
     "slug": "confessitron",
     "scheme": "confessitron",
-    "version": "2.0.0",
+    "version": "3.0.0",
     "orientation": "default",
     "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",

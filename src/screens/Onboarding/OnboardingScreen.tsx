@@ -1,7 +1,8 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import {
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -15,6 +16,8 @@ import {
   Bell,
   Check,
   CheckCircle2,
+  ChevronDown,
+  ChevronUp,
   Heart,
   Lock,
   ShieldCheck,
@@ -31,10 +34,16 @@ import type { RootStackParamList } from "@/navigation/types";
 import { requestNotificationPermissionsOnOptIn } from "@/services/notifications";
 import { authenticateUser, getBiometricCapability } from "@/services/security";
 import { layout, radii, spacing, useTheme } from "@/theme";
-import { getTraditionProfile, TRADITION_LIST } from "@/traditions";
+import {
+  RITE_LIST,
+  SPIRITUALITY_LIST,
+  SPIRITUALITY_OVERLAYS,
+  getRiteProfile,
+} from "@/traditions";
 import type {
   ConfessionCadenceDays,
-  TraditionId,
+  LiturgicalRiteId,
+  SpiritualityId,
   VocationPackId,
 } from "@/types";
 
@@ -104,7 +113,15 @@ export function OnboardingScreen({ navigation }: Props) {
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [appLockNotice, setAppLockNotice] = useState<string | null>(null);
 
-  const [tradition, setTradition] = useState<TraditionId>(settings.tradition);
+  const [riteId, setRiteId] = useState<LiturgicalRiteId>(
+    settings.riteId ?? "roman_ordinary",
+  );
+  const [spiritualityId, setSpiritualityId] = useState<SpiritualityId>(
+    settings.spiritualityId ?? "ignatian",
+  );
+  const [hasPickedSpirituality, setHasPickedSpirituality] = useState(false);
+  const [charismExpanded, setCharismExpanded] = useState(true);
+
   const [selectedVocations, setSelectedVocations] = useState<
     Array<Exclude<VocationPackId, "general" | "children">>
   >([]);
@@ -114,6 +131,12 @@ export function OnboardingScreen({ navigation }: Props) {
   const [remindersEnabled, setRemindersEnabled] = useState(false);
   const [reminderNotice, setReminderNotice] = useState<string | null>(null);
   const [isFinishing, setIsFinishing] = useState(false);
+
+  const selectedRite = useMemo(() => getRiteProfile(riteId), [riteId]);
+  const selectedSpirituality = useMemo(
+    () => SPIRITUALITY_OVERLAYS[spiritualityId] ?? SPIRITUALITY_OVERLAYS.ignatian,
+    [spiritualityId],
+  );
 
   useEffect(() => {
     let active = true;
@@ -158,6 +181,21 @@ export function OnboardingScreen({ navigation }: Props) {
     }
   };
 
+  const handleSelectRite = (nextRiteId: LiturgicalRiteId) => {
+    triggerHaptic("selection");
+    setRiteId(nextRiteId);
+    if (!hasPickedSpirituality) {
+      const nextRite = getRiteProfile(nextRiteId);
+      setSpiritualityId(nextRite.defaultSpiritualityId);
+    }
+  };
+
+  const handleSelectSpirituality = (nextId: SpiritualityId) => {
+    triggerHaptic("selection");
+    setHasPickedSpirituality(true);
+    setSpiritualityId(nextId);
+  };
+
   const handleToggleVocation = (
     vocationId: Exclude<VocationPackId, "general" | "children">,
   ) => {
@@ -198,7 +236,7 @@ export function OnboardingScreen({ navigation }: Props) {
     setIsFinishing(true);
 
     try {
-      const profile = getTraditionProfile(tradition);
+      const rite = getRiteProfile(riteId);
       const chosenBaseline = BASELINE_OPTIONS.find((item) => item.key === baseline);
       const computedDateIso =
         chosenBaseline && chosenBaseline.daysAgo !== null
@@ -213,21 +251,27 @@ export function OnboardingScreen({ navigation }: Props) {
         ? ["children"]
         : ["general", ...selectedVocations];
 
-      const actOfContritionId =
-        kidModeEnabled && tradition === "catholic"
-          ? "catholic_contrition_children"
-          : profile.defaultActOfContritionId;
+      const actOfContritionId = kidModeEnabled
+        ? "catholic_contrition_children"
+        : rite.defaultActOfContritionId;
 
       await updateSettings({
         hasCompletedOnboarding: true,
-        tradition,
-        riteVariantId: profile.defaultRiteVariantId,
+        communion: "catholic",
+        tradition: "catholic",
+        riteId,
+        spiritualityId,
+        calendarConfig: { ...rite.defaultCalendarConfig },
+        riteVariantId: rite.defaultRiteVariantId,
         actOfContritionId,
         enabledVocations,
         kidModeEnabled,
-        showIndulgences: profile.features.showIndulgences,
+        showIndulgences: rite.features.defaultShowIndulgences,
+        eucharisticFastDurationMinutes: rite.defaultEucharisticFastMinutes,
+        useTraditional15MysteryRosary: riteId === "roman_1962",
+        showLeoninePrayers1962: riteId === "roman_1962",
         appLockEnabled,
-        confessionCadenceDays: toConfessionCadence(profile.recommendedCadenceDays),
+        confessionCadenceDays: toConfessionCadence(rite.recommendedCadenceDays),
         confessionReminderEnabled: remindersEnabled,
         dailyExamenReminder: remindersEnabled,
         discreetNotifications: true,
@@ -276,7 +320,7 @@ export function OnboardingScreen({ navigation }: Props) {
         </Text>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Skip setup and use defaults"
+          accessibilityLabel="Skip setup and use Catholic Roman Rite defaults"
           accessibilityState={{ disabled: isFinishing }}
           disabled={isFinishing}
           onPress={() => {
@@ -287,7 +331,12 @@ export function OnboardingScreen({ navigation }: Props) {
             { opacity: isFinishing ? 0.45 : pressed ? 0.72 : 1 },
           ]}
         >
-          <Text style={[type.subhead, { color: colors.accentPrimary, fontWeight: "600" }]}>
+          <Text
+            style={[
+              type.subhead,
+              { color: colors.accentPrimary, fontWeight: "600" },
+            ]}
+          >
             Skip
           </Text>
         </Pressable>
@@ -328,7 +377,9 @@ export function OnboardingScreen({ navigation }: Props) {
           variant="secondary"
           onPress={handleBack}
           disabled={isFinishing}
-          icon={<ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2.2} />}
+          icon={
+            <ArrowLeft size={18} color={colors.textPrimary} strokeWidth={2.2} />
+          }
           style={styles.backBtn}
         />
       ) : null}
@@ -342,7 +393,11 @@ export function OnboardingScreen({ navigation }: Props) {
           step === 3 ? (
             <Check size={18} color={colors.onAccentFill} strokeWidth={2.4} />
           ) : (
-            <ArrowRight size={18} color={colors.onAccentFill} strokeWidth={2.2} />
+            <ArrowRight
+              size={18}
+              color={colors.onAccentFill}
+              strokeWidth={2.2}
+            />
           )
         }
         style={styles.nextBtn}
@@ -363,15 +418,24 @@ export function OnboardingScreen({ navigation }: Props) {
             <BrandEmblem size={92} />
             <Text
               accessibilityRole="header"
-              style={[type.displayTitle, styles.centeredText, { color: colors.textPrimary }]}
+              style={[
+                type.displayTitle,
+                styles.centeredText,
+                { color: colors.textPrimary },
+              ]}
             >
               Confessitron
             </Text>
             <Text
-              style={[type.body, styles.centeredText, { color: colors.textSecondary }]}
+              style={[
+                type.body,
+                styles.centeredText,
+                { color: colors.textSecondary },
+              ]}
             >
-              A quiet companion for examining your conscience, preparing for Confession,
-              and walking in grace.
+              A quiet Catholic companion for examining your conscience,
+              preparing for the Sacrament of Reconciliation, praying with the
+              Church, and walking in grace.
             </Text>
           </View>
 
@@ -388,7 +452,8 @@ export function OnboardingScreen({ navigation }: Props) {
                   Private by Design
                 </Text>
                 <Text style={[type.body, { color: colors.textSecondary }]}>
-                  Everything stays on this device. No account. No cloud. No tracking.
+                  Everything stays strictly on this device. No account. No
+                  cloud. No tracking.
                 </Text>
               </View>
             </View>
@@ -398,7 +463,11 @@ export function OnboardingScreen({ navigation }: Props) {
             <View style={styles.toggleRow}>
               <View style={styles.toggleTextCol}>
                 <View style={styles.inlineTitleRow}>
-                  <Lock size={18} color={colors.accentPrimary} strokeWidth={2.2} />
+                  <Lock
+                    size={18}
+                    color={colors.accentPrimary}
+                    strokeWidth={2.2}
+                  />
                   <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
                     App Lock ({biometricLabel})
                   </Text>
@@ -427,7 +496,11 @@ export function OnboardingScreen({ navigation }: Props) {
             {appLockNotice ? (
               <Text
                 accessibilityLiveRegion="polite"
-                style={[type.caption, styles.noticeText, { color: colors.statusWarning }]}
+                style={[
+                  type.caption,
+                  styles.noticeText,
+                  { color: colors.statusWarning },
+                ]}
               >
                 {appLockNotice}
               </Text>
@@ -435,11 +508,16 @@ export function OnboardingScreen({ navigation }: Props) {
           </Card>
 
           <Text
-            style={[type.caption, styles.disclaimerText, { color: colors.textTertiary }]}
+            style={[
+              type.caption,
+              styles.disclaimerText,
+              { color: colors.textTertiary },
+            ]}
           >
-            Pastoral Notice: Confessitron is a private reflection and preparation tool. It
-            does not replace sacramental absolution, pastoral direction, or professional
-            care.
+            Catholic Pastoral Notice: Confessitron is a private reflection and
+            preparation companion grounded in the Catechism of the Catholic
+            Church. It does not replace sacramental absolution from a Catholic
+            priest, spiritual direction, or professional care.
           </Text>
         </View>
       ) : null}
@@ -451,29 +529,34 @@ export function OnboardingScreen({ navigation }: Props) {
               accessibilityRole="header"
               style={[type.screenTitle, { color: colors.textPrimary }]}
             >
-              Tradition &amp; Profile
+              Catholic Rite &amp; Spirituality
             </Text>
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              Choose your Christian tradition so prayers, rites, and commandment numbering
-              match your practice. You can change this anytime in Settings.
+              Choose your Catholic liturgical rite (Latin or Eastern Catholic
+              sui iuris) and optional spiritual charism. You can change these
+              anytime in Settings.
             </Text>
           </View>
 
-          <View style={styles.traditionList}>
-            {TRADITION_LIST.map((item) => {
-              const isSelected = tradition === item.id;
+          {/* Catholic Rite Picker (6 authentic Catholic rites) */}
+          <View
+            accessibilityRole="radiogroup"
+            accessibilityLabel="Catholic liturgical rite"
+            style={styles.riteList}
+          >
+            {RITE_LIST.map((item) => {
+              const isSelected = riteId === item.id;
+              const codeLabel =
+                item.canonicalCode === "cic_1983" ? "CIC 1983" : "CCEO 1990";
               return (
                 <Pressable
                   key={item.id}
                   accessibilityRole="radio"
-                  accessibilityLabel={`${item.name}. ${item.subtitle}`}
+                  accessibilityLabel={`${item.name}. ${codeLabel}. ${item.subtitle}`}
                   accessibilityState={{ selected: isSelected }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setTradition(item.id);
-                  }}
+                  onPress={() => handleSelectRite(item.id)}
                   style={({ pressed }) => [
-                    styles.traditionCard,
+                    styles.riteCard,
                     {
                       backgroundColor: isSelected
                         ? colors.bgTintPrimary
@@ -485,12 +568,30 @@ export function OnboardingScreen({ navigation }: Props) {
                     },
                   ]}
                 >
-                  <View style={styles.traditionCardTop}>
+                  <View style={styles.riteCardTop}>
                     <View style={styles.flexCol}>
-                      <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
-                        {item.name}
-                      </Text>
-                      <Text style={[type.caption, { color: colors.accentPrimary }]}>
+                      <View style={styles.riteTitleRow}>
+                        <Text
+                          style={[
+                            type.cardTitle,
+                            styles.riteNameText,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          {item.name}
+                        </Text>
+                        <Badge
+                          label={codeLabel}
+                          tone={
+                            item.canonicalCode === "cic_1983"
+                              ? "primary"
+                              : "gold"
+                          }
+                        />
+                      </View>
+                      <Text
+                        style={[type.caption, { color: colors.accentPrimary }]}
+                      >
                         {item.subtitle}
                       </Text>
                     </View>
@@ -503,7 +604,10 @@ export function OnboardingScreen({ navigation }: Props) {
                     ) : null}
                   </View>
 
-                  <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  <Text
+                    numberOfLines={3}
+                    style={[type.subhead, { color: colors.textSecondary }]}
+                  >
                     {item.description}
                   </Text>
                 </Pressable>
@@ -511,18 +615,126 @@ export function OnboardingScreen({ navigation }: Props) {
             })}
           </View>
 
+          {/* Optional Spiritual Tradition / Charism (Collapsible horizontal chips) */}
+          <Card variant="default" padding="md">
+            <View style={styles.charismCardStack}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Spiritual Tradition or Charism. Currently ${selectedSpirituality.name}`}
+                accessibilityState={{ expanded: charismExpanded }}
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setCharismExpanded((prev) => !prev);
+                }}
+                style={({ pressed }) => [
+                  styles.charismHeaderRow,
+                  { opacity: pressed ? 0.75 : 1 },
+                ]}
+              >
+                <View style={styles.flexCol}>
+                  <Text
+                    style={[type.sectionHeader, { color: colors.textSecondary }]}
+                  >
+                    Spiritual Tradition / Charism (Optional)
+                  </Text>
+                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                    {selectedSpirituality.name}
+                  </Text>
+                </View>
+                {charismExpanded ? (
+                  <ChevronUp
+                    size={20}
+                    color={colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                ) : (
+                  <ChevronDown
+                    size={20}
+                    color={colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                )}
+              </Pressable>
+
+              {charismExpanded ? (
+                <View style={styles.charismBody}>
+                  <ScrollView
+                    horizontal
+                    showsHorizontalScrollIndicator={false}
+                    contentContainerStyle={styles.horizontalChipRow}
+                  >
+                    {SPIRITUALITY_LIST.map((charism) => {
+                      const isSelected = spiritualityId === charism.id;
+                      return (
+                        <Pressable
+                          key={charism.id}
+                          accessibilityRole="radio"
+                          accessibilityLabel={`${charism.name}. ${charism.subtitle}`}
+                          accessibilityState={{ selected: isSelected }}
+                          onPress={() => handleSelectSpirituality(charism.id)}
+                          style={({ pressed }) => [
+                            styles.vocationChip,
+                            {
+                              backgroundColor: isSelected
+                                ? colors.accentFill
+                                : colors.bgSurfaceSubtle,
+                              borderColor: isSelected
+                                ? colors.accentFill
+                                : colors.borderSubtle,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          {isSelected ? (
+                            <Check
+                              size={15}
+                              color={colors.onAccentFill}
+                              strokeWidth={2.5}
+                            />
+                          ) : null}
+                          <Text
+                            style={[
+                              type.subhead,
+                              {
+                                color: isSelected
+                                  ? colors.onAccentFill
+                                  : colors.textPrimary,
+                                fontWeight: isSelected ? "600" : "500",
+                              },
+                            ]}
+                          >
+                            {charism.shortName}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </ScrollView>
+
+                  <Text style={[type.caption, { color: colors.textSecondary }]}>
+                    {selectedSpirituality.founderOrSource} ·{" "}
+                    {selectedSpirituality.subtitle}
+                  </Text>
+                </View>
+              ) : null}
+            </View>
+          </Card>
+
           <Card variant="tintedGold" padding="md">
             <View style={styles.toggleRow}>
               <View style={styles.toggleTextCol}>
                 <View style={styles.inlineTitleRow}>
-                  <Sparkles size={18} color={colors.statusGold} strokeWidth={2.2} />
+                  <Sparkles
+                    size={18}
+                    color={colors.statusGold}
+                    strokeWidth={2.2}
+                  />
                   <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
                     Children / First Confession Mode
                   </Text>
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Gentle language for ages 7–12 on tablets and phones, hiding adult
-                  examination topics.
+                  Gentle language for ages 7–12 on tablets and phones, hiding
+                  adult examination topics.
                 </Text>
               </View>
 
@@ -552,7 +764,7 @@ export function OnboardingScreen({ navigation }: Props) {
                   State of Life (Optional)
                 </Text>
                 <Text style={[type.caption, { color: colors.textTertiary }]}>
-                  Adds tailored examination questions
+                  Adds tailored Catholic examination questions
                 </Text>
               </View>
 
@@ -618,8 +830,8 @@ export function OnboardingScreen({ navigation }: Props) {
               Baseline &amp; Gentle Reminders
             </Text>
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              Set an approximate starting point so Booth Mode can help you open your
-              confession effortlessly.
+              Set an approximate starting point so Booth Mode can help you open
+              your confession effortlessly.
             </Text>
           </View>
 
@@ -683,14 +895,18 @@ export function OnboardingScreen({ navigation }: Props) {
             <View style={styles.toggleRow}>
               <View style={styles.toggleTextCol}>
                 <View style={styles.inlineTitleRow}>
-                  <Bell size={18} color={colors.accentPrimary} strokeWidth={2.2} />
+                  <Bell
+                    size={18}
+                    color={colors.accentPrimary}
+                    strokeWidth={2.2}
+                  />
                   <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
                     Enable Discreet Reminders
                   </Text>
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Never shows sin details on your lock screen — only calm, neutral prompts
-                  for evening reflection and regular confession.
+                  Never shows sin details on your lock screen — only calm,
+                  neutral prompts for evening reflection and regular confession.
                 </Text>
               </View>
 
@@ -711,7 +927,11 @@ export function OnboardingScreen({ navigation }: Props) {
             {reminderNotice ? (
               <Text
                 accessibilityLiveRegion="polite"
-                style={[type.caption, styles.noticeText, { color: colors.statusWarning }]}
+                style={[
+                  type.caption,
+                  styles.noticeText,
+                  { color: colors.statusWarning },
+                ]}
               >
                 {reminderNotice}
               </Text>
@@ -728,16 +948,20 @@ export function OnboardingScreen({ navigation }: Props) {
               />
               <View style={styles.flexCol}>
                 <View style={styles.summaryBadges}>
+                  <Badge label={selectedRite.shortName} tone="primary" />
                   <Badge
-                    label={getTraditionProfile(tradition).shortName}
-                    tone="primary"
+                    label={selectedSpirituality.shortName}
+                    tone="neutral"
                   />
                   {kidModeEnabled ? <Badge label="Kid Mode" tone="gold" /> : null}
-                  {appLockEnabled ? <Badge label="App Lock On" tone="success" /> : null}
+                  {appLockEnabled ? (
+                    <Badge label="App Lock On" tone="success" />
+                  ) : null}
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Everything is ready. You can adjust traditions, prayers, themes, and
-                  privacy controls anytime in Settings.
+                  Everything is ready. You can adjust your Catholic rite,
+                  charism, liturgical calendar, prayers, themes, and privacy
+                  controls anytime in Settings.
                 </Text>
               </View>
             </View>
@@ -826,10 +1050,10 @@ const styles = StyleSheet.create({
     textAlign: "center",
     paddingHorizontal: spacing.sm,
   },
-  traditionList: {
+  riteList: {
     gap: spacing.sm,
   },
-  traditionCard: {
+  riteCard: {
     minHeight: layout.minTouchTarget,
     padding: spacing.md,
     borderRadius: radii.lg,
@@ -837,11 +1061,37 @@ const styles = StyleSheet.create({
     borderWidth: 1.5,
     gap: spacing.xs,
   },
-  traditionCardTop: {
+  riteCardTop: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: spacing.sm,
+  },
+  riteTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  riteNameText: {
+    flexShrink: 1,
+  },
+  charismCardStack: {
+    gap: spacing.sm,
+  },
+  charismHeaderRow: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  charismBody: {
+    gap: spacing.sm,
+  },
+  horizontalChipRow: {
+    gap: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   vocationBlock: {
     gap: spacing.sm,

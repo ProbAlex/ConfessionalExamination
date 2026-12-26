@@ -17,6 +17,7 @@ import {
   verifyKidModePin,
 } from "@/services/security";
 import {
+  clearAllStorage,
   legacyStorageKeys,
   migrateLegacyConfessioData,
   secureStorageKeys,
@@ -24,9 +25,12 @@ import {
   storageKeys,
 } from "@/services/storage";
 import type {
+  AppNotificationGroup,
+  EucharisticFastState,
   ExamenDraft,
   GraveSinAlertEvent,
   JournalEntry,
+  ParishConfessionSlot,
   SettingsState,
   SinEntry,
   TemptationLog,
@@ -320,6 +324,114 @@ describe("Notifications — Privacy, Triggers, Channels & Deduplication", () => 
     expect(mockRequestPermissions).not.toHaveBeenCalled();
     expect(mockSchedule).not.toHaveBeenCalled();
   });
+
+  it("handles ALL 8 notification groups with strict privacy, discreet mode, valid DAILY/future DATE triggers, and no auto-permission request", async () => {
+    const now = new Date();
+    const futureFastTarget = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
+    const eucharisticFast: EucharisticFastState = {
+      startedAt: now.toISOString(),
+      durationMinutes: 60,
+      targetCommunionAt: futureFastTarget,
+      notifyOnComplete: true,
+    };
+
+    // Place a parish slot 2 days in the future so its -30min reminder is strictly in the future
+    const futureDow = ((now.getDay() + 2) % 7) as 0 | 1 | 2 | 3 | 4 | 5 | 6;
+    const parishSchedules: ParishConfessionSlot[] = [
+      {
+        id: "slot_secret_parish",
+        parishName: "St. Jude Secret Parish Name",
+        dayOfWeek: futureDow,
+        startHour: 15,
+        startMinute: 0,
+        endHour: 16,
+        endMinute: 0,
+        note: "Private note about confessor",
+        reminderEnabled: true,
+      },
+    ];
+
+    const expectedGroups: AppNotificationGroup[] = [
+      "confession",
+      "grave_sin",
+      "daily_examen",
+      "penance",
+      "daily_office",
+      "eucharistic_fast",
+      "parish_confession",
+      "novena",
+    ];
+
+    for (const discreet of [true, false]) {
+      mockSchedule.mockClear();
+
+      await syncAllNotifications(
+        makeSnapshot(
+          {
+            discreetNotifications: discreet,
+            dailyExamenReminder: true,
+            confessionReminderEnabled: true,
+            graveSinReminderEnabled: true,
+            penanceReminderEnabled: true,
+            dailyOfficeReminderEnabled: true,
+            dailyOfficeMorningTime: { hour: 7, minute: 15 },
+            dailyOfficeComplineTime: { hour: 21, minute: 45 },
+          },
+          {
+            lastConfessionDate: now.toISOString(),
+            hasUnresolvedGraveSin: true,
+            hasPendingPenance: true,
+            eucharisticFast,
+            parishSchedules,
+            hasActiveNovenaReminder: true,
+          },
+        ),
+      );
+
+      // 1 daily_examen + 2 confession + 3 grave_sin + 2 penance + 2 daily_office + 1 eucharistic_fast + 1 parish_confession + 1 novena = 13
+      expect(mockSchedule).toHaveBeenCalledTimes(13);
+
+      const scheduledGroups = new Set<string>();
+      for (const [req] of mockSchedule.mock.calls) {
+        const group = req.content?.data?.group as string;
+        scheduledGroups.add(group);
+
+        const title: string = req.content?.title ?? "";
+        const body: string = req.content?.body ?? "";
+        const combined = `${title} ${body}`;
+
+        // Must NEVER leak parish names, private notes, or sin terminology
+        expect(combined).not.toContain("St. Jude Secret Parish Name");
+        expect(combined).not.toContain("Private note about confessor");
+        expect(combined).not.toMatch(/mortal\s*sin|\bmortal\b|grave\s*sin|venial/i);
+
+        // Must ONLY use DAILY or future-guarded DATE triggers (never CALENDAR)
+        const triggerType = req.trigger?.type;
+        expect([
+          Notifications.SchedulableTriggerInputTypes.DAILY,
+          Notifications.SchedulableTriggerInputTypes.DATE,
+        ]).toContain(triggerType);
+        expect(triggerType).not.toBe(Notifications.SchedulableTriggerInputTypes.CALENDAR);
+
+        if (triggerType === Notifications.SchedulableTriggerInputTypes.DATE) {
+          expect(req.trigger.date).toBeInstanceOf(Date);
+          expect(req.trigger.date.getTime()).toBeGreaterThan(Date.now());
+        }
+
+        if (discreet) {
+          expect(combined).not.toMatch(
+            /confession|penance|reconciliation|examen|compline|eucharistic|novena|\bsin\b/i,
+          );
+        }
+      }
+
+      for (const group of expectedGroups) {
+        expect(scheduledGroups.has(group)).toBe(true);
+      }
+    }
+
+    expect(mockRequestPermissions).not.toHaveBeenCalled();
+  });
 });
 
 describe("Legacy @confessio/* -> @confessitron/* Storage Migration", () => {
@@ -544,5 +656,40 @@ describe("SecureStore Key Hygiene & Parent Kid-Mode PIN Lifecycle", () => {
     await clearKidModePin();
     expect(await hasKidModePin()).toBe(false);
     expect(await verifyKidModePin("4829")).toBe(false);
+  });
+
+  it("wipes EVERY single key in storageKeys, legacyStorageKeys, and secureStorageKeys on clearAllStorage()", async () => {
+    await AsyncStorage.clear();
+    const allV3Keys = Object.values(storageKeys);
+    const allLegacyKeys = Object.values(legacyStorageKeys);
+    expect(allV3Keys.length).toBeGreaterThanOrEqual(20);
+
+    // Seed every single storage key and legacy key + SecureStore PIN
+    for (const key of [...allV3Keys, ...allLegacyKeys]) {
+      await AsyncStorage.setItem(key, JSON.stringify({ seeded: key }));
+    }
+    await setKidModePin("9412");
+    expect(await hasKidModePin()).toBe(true);
+
+    // Confirm all keys are present before wipe
+    for (const key of allV3Keys) {
+      expect(await AsyncStorage.getItem(key)).not.toBeNull();
+    }
+
+    await clearAllStorage();
+
+    // Every single key in storageKeys and legacyStorageKeys must be gone
+    for (const key of allV3Keys) {
+      expect(await AsyncStorage.getItem(key)).toBeNull();
+    }
+    for (const key of allLegacyKeys) {
+      expect(await AsyncStorage.getItem(key)).toBeNull();
+    }
+
+    // SecureStore PIN must also be wiped
+    expect(await hasKidModePin()).toBe(false);
+    for (const secKey of Object.values(secureStorageKeys)) {
+      expect(await storage.getSecureString(secKey)).toBeNull();
+    }
   });
 });

@@ -6,6 +6,7 @@ import {
   CheckCircle2,
   ChevronDown,
   ChevronUp,
+  Globe,
   Info,
   Sparkles,
 } from "lucide-react-native";
@@ -15,85 +16,96 @@ import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
-import { useAppStore } from "@/context/AppStoreContext";
-import type { TodayStackParamList } from "@/navigation/types";
+import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
+import type { PrayStackParamList } from "@/navigation/types";
 import { layout, radii, spacing, useTheme } from "@/theme";
-import { getPrayersForTradition, getTraditionProfile } from "@/traditions";
-import type { PrayerCategory, PrayerEntry } from "@/traditions/types";
+import { getPrayersForRite } from "@/traditions";
+import type { PrayerEntry } from "@/traditions/types";
 
-type Props = NativeStackScreenProps<TodayStackParamList, "Prayers">;
+type Props = NativeStackScreenProps<PrayStackParamList, "Prayers">;
 
 interface PrayerGroupDefinition {
   id: string;
   title: string;
-  categories: readonly PrayerCategory[];
+  match: (prayer: PrayerEntry) => boolean;
 }
 
 export function PrayersScreen({ route }: Props) {
   const { colors, type } = useTheme();
   const { settings, updateSettings, triggerHaptic, showToast } = useAppStore();
+  const effectiveProfile = useEffectiveProfile();
 
   const initialPrayerId = route.params?.initialPrayerId;
-  const profile = useMemo(
-    () => getTraditionProfile(settings.tradition),
-    [settings.tradition],
-  );
 
-  const traditionPrayers = useMemo(() => {
-    const list = getPrayersForTradition(settings.tradition);
+  const ritePrayers = useMemo(() => {
+    const raw = getPrayersForRite(settings.riteId, settings.spiritualityId);
+    const filtered = settings.kidModeEnabled
+      ? raw.filter(
+          (prayer) =>
+            prayer.category !== "perfect_contrition" &&
+            prayer.category !== "indulgence",
+        )
+      : raw;
+
     if (!settings.kidModeEnabled) {
-      return list;
+      return filtered;
     }
-    return [...list].sort((a, b) => {
+
+    return [...filtered].sort((a, b) => {
       const aKid = a.isKidFriendly ? 1 : 0;
       const bKid = b.isKidFriendly ? 1 : 0;
       return bKid - aKid;
     });
-  }, [settings.tradition, settings.kidModeEnabled]);
+  }, [settings.riteId, settings.spiritualityId, settings.kidModeEnabled]);
 
   const groups = useMemo(() => {
-    const devotionalGroupTitle =
-      settings.tradition === "catholic"
-        ? "Spiritual Communion & Perfect Contrition"
-        : "Devotional & Assurance Prayers";
-
     const definitions: PrayerGroupDefinition[] = [
       {
         id: "contrition",
         title: "Acts of Contrition",
-        categories: ["contrition"],
+        match: (p) => p.category === "contrition",
       },
       {
         id: "before_examen",
         title: "Before Examination",
-        categories: ["before_examen"],
+        match: (p) => p.category === "before_examen",
       },
       {
         id: "before_after",
         title: "Before & After Confession",
-        categories: ["before_confession", "after_confession"],
+        match: (p) =>
+          p.category === "before_confession" || p.category === "after_confession",
       },
       {
-        id: "devotional_perfect",
-        title: devotionalGroupTitle,
-        categories: ["devotional", "perfect_contrition"],
+        id: "spiritual_communion_perfect",
+        title: "Spiritual Communion & Perfect Contrition",
+        match: (p) =>
+          p.category === "perfect_contrition" ||
+          p.id === "catholic_spiritual_communion",
+      },
+      {
+        id: "charism_devotions",
+        title: "Charism & Traditional Devotions",
+        match: (p) =>
+          p.category === "charism" ||
+          (p.category === "devotional" &&
+            p.id !== "catholic_spiritual_communion"),
       },
       {
         id: "indulgence",
         title: "Indulgence Prayers",
-        categories: ["indulgence"],
+        match: (p) => p.category === "indulgence",
       },
     ];
 
     return definitions
-      .map((def) => {
-        const items = traditionPrayers.filter((prayer) =>
-          def.categories.includes(prayer.category),
-        );
-        return { ...def, items };
-      })
+      .map((def) => ({
+        id: def.id,
+        title: def.title,
+        items: ritePrayers.filter(def.match),
+      }))
       .filter((group) => group.items.length > 0);
-  }, [settings.tradition, traditionPrayers]);
+  }, [ritePrayers]);
 
   const [expandedMap, setExpandedMap] = useState<Record<string, boolean>>(() => {
     if (initialPrayerId) {
@@ -101,6 +113,10 @@ export function PrayersScreen({ route }: Props) {
     }
     return { [settings.actOfContritionId]: true };
   });
+
+  const [parallelVisibleMap, setParallelVisibleMap] = useState<
+    Record<string, boolean>
+  >({});
 
   useEffect(() => {
     if (initialPrayerId) {
@@ -113,6 +129,23 @@ export function PrayersScreen({ route }: Props) {
     setExpandedMap((prev) => ({ ...prev, [id]: !prev[id] }));
   };
 
+  const isParallelShown = (prayerId: string): boolean => {
+    if (parallelVisibleMap[prayerId] !== undefined) {
+      return parallelVisibleMap[prayerId];
+    }
+    return settings.calendarConfig.showParallelLiturgicalText;
+  };
+
+  const toggleParallel = (prayerId: string) => {
+    triggerHaptic("selection");
+    setParallelVisibleMap((prev) => ({
+      ...prev,
+      [prayerId]: !(
+        prev[prayerId] ?? settings.calendarConfig.showParallelLiturgicalText
+      ),
+    }));
+  };
+
   const handleSetDefaultContrition = async (prayer: PrayerEntry) => {
     await updateSettings({ actOfContritionId: prayer.id });
     triggerHaptic("success");
@@ -121,7 +154,7 @@ export function PrayersScreen({ route }: Props) {
 
   return (
     <Screen contentPaddingBottom={spacing.xxl}>
-      {/* Tradition Header Note */}
+      {/* Rite & Charism Header Note */}
       <Card variant="subtle" padding="md">
         <View style={styles.introRow}>
           <BookOpen
@@ -132,12 +165,24 @@ export function PrayersScreen({ route }: Props) {
           />
           <View style={styles.flexCol}>
             <View style={styles.introBadges}>
-              <Badge label={profile.name} tone="primary" />
+              <Badge label={effectiveProfile.rite.shortName} tone="primary" />
+              {effectiveProfile.spirituality ? (
+                <Badge
+                  label={`${effectiveProfile.spirituality.shortName} Charism`}
+                  tone="gold"
+                />
+              ) : null}
               {settings.kidModeEnabled ? (
                 <Badge
                   label="Kid-Friendly First"
-                  tone="gold"
-                  icon={<Sparkles size={13} color={colors.statusGold} strokeWidth={2.2} />}
+                  tone="success"
+                  icon={
+                    <Sparkles
+                      size={13}
+                      color={colors.statusSuccess}
+                      strokeWidth={2.2}
+                    />
+                  }
                 />
               ) : null}
             </View>
@@ -159,6 +204,13 @@ export function PrayersScreen({ route }: Props) {
               const isDefaultContrition =
                 prayer.category === "contrition" &&
                 settings.actOfContritionId === prayer.id;
+              const parallelLabel =
+                prayer.parallelLabel ??
+                effectiveProfile.rite.parallelLanguageLabel ??
+                "Original Text";
+              const showingParallel = Boolean(
+                prayer.parallelText && isParallelShown(prayer.id),
+              );
 
               return (
                 <Card
@@ -182,18 +234,24 @@ export function PrayersScreen({ route }: Props) {
                   >
                     <View style={styles.headerTextCol}>
                       <View style={styles.titleBadgeRow}>
-                        <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                        <Text
+                          style={[type.cardTitle, { color: colors.textPrimary }]}
+                        >
                           {prayer.title}
                         </Text>
                       </View>
 
                       {prayer.subtitle ? (
-                        <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                        <Text
+                          style={[type.subhead, { color: colors.textSecondary }]}
+                        >
                           {prayer.subtitle}
                         </Text>
                       ) : null}
 
-                      {isDefaultContrition || prayer.isKidFriendly ? (
+                      {isDefaultContrition ||
+                      prayer.isKidFriendly ||
+                      Boolean(prayer.parallelText) ? (
                         <View style={styles.badgeLine}>
                           {isDefaultContrition ? (
                             <Badge
@@ -210,6 +268,9 @@ export function PrayersScreen({ route }: Props) {
                           ) : null}
                           {prayer.isKidFriendly ? (
                             <Badge label="Kid-Friendly" tone="success" />
+                          ) : null}
+                          {prayer.parallelText ? (
+                            <Badge label={parallelLabel} tone="neutral" />
                           ) : null}
                         </View>
                       ) : null}
@@ -267,14 +328,111 @@ export function PrayersScreen({ route }: Props) {
                         </View>
                       ) : null}
 
-                      <Text style={[type.prayerBody, { color: colors.textPrimary }]}>
+                      {prayer.parallelText ? (
+                        <Pressable
+                          accessibilityRole="switch"
+                          accessibilityLabel={`Toggle ${parallelLabel} parallel text for ${prayer.title}`}
+                          accessibilityState={{ checked: showingParallel }}
+                          onPress={() => toggleParallel(prayer.id)}
+                          style={({ pressed }) => [
+                            styles.parallelToggle,
+                            {
+                              backgroundColor: showingParallel
+                                ? colors.bgTintPrimary
+                                : colors.bgSurfaceSubtle,
+                              borderColor: showingParallel
+                                ? colors.accentPrimary
+                                : colors.borderSubtle,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Globe
+                            size={15}
+                            color={
+                              showingParallel
+                                ? colors.accentPrimary
+                                : colors.textSecondary
+                            }
+                            strokeWidth={2.2}
+                          />
+                          <Text
+                            style={[
+                              type.caption,
+                              {
+                                color: showingParallel
+                                  ? colors.accentPrimary
+                                  : colors.textSecondary,
+                                fontWeight: "700",
+                              },
+                            ]}
+                          >
+                            {showingParallel
+                              ? `Hide ${parallelLabel}`
+                              : `Show Parallel ${parallelLabel}`}
+                          </Text>
+                        </Pressable>
+                      ) : null}
+
+                      <Text
+                        style={[type.prayerBody, { color: colors.textPrimary }]}
+                      >
                         {prayer.text}
                       </Text>
 
+                      {showingParallel && prayer.parallelText ? (
+                        <View
+                          style={[
+                            styles.parallelBox,
+                            {
+                              backgroundColor: colors.bgSurfaceSubtle,
+                              borderColor: colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              type.caption,
+                              { color: colors.textTertiary, fontWeight: "700" },
+                            ]}
+                          >
+                            {parallelLabel.toUpperCase()}
+                          </Text>
+                          <Text
+                            style={[
+                              type.prayerQuote,
+                              { color: colors.textSecondary },
+                            ]}
+                          >
+                            {prayer.parallelText}
+                          </Text>
+                        </View>
+                      ) : null}
+
                       {prayer.source ? (
-                        <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        <Text
+                          style={[type.caption, { color: colors.textTertiary }]}
+                        >
                           Source: {prayer.source}
                         </Text>
+                      ) : null}
+
+                      {prayer.copyrightNotice ? (
+                        <View
+                          style={[
+                            styles.copyrightBox,
+                            {
+                              backgroundColor: colors.bgSurfaceSubtle,
+                              borderColor: colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[type.caption, { color: colors.textTertiary }]}
+                          >
+                            {prayer.copyrightNotice}
+                          </Text>
+                        </View>
                       ) : null}
 
                       {prayer.category === "contrition" ? (
@@ -289,7 +447,10 @@ export function PrayersScreen({ route }: Props) {
                               <Text
                                 style={[
                                   type.subhead,
-                                  { color: colors.statusSuccess, fontWeight: "600" },
+                                  {
+                                    color: colors.statusSuccess,
+                                    fontWeight: "600",
+                                  },
                                 ]}
                               >
                                 Selected as your default in Booth Mode
@@ -389,6 +550,30 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     padding: spacing.md,
     borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  parallelToggle: {
+    minHeight: layout.minTouchTarget,
+    alignSelf: "flex-start",
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  parallelBox: {
+    padding: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    gap: spacing.xs,
+  },
+  copyrightBox: {
+    padding: spacing.sm,
+    borderRadius: radii.sm,
     borderCurve: "continuous",
     borderWidth: 1,
   },

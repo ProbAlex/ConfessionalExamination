@@ -1,12 +1,42 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
 
-import type { ExamenPresetId, ExamenResponse, JournalMode } from "@/types";
+import type {
+  ExamenPresetId,
+  ExamenResponse,
+  JournalMode,
+  PrayerCompanionMode,
+  RosaryMysterySetId,
+} from "@/types";
 
 export type TodayStackParamList = {
   TodayHome: undefined;
-  Indulgences: undefined;
+  Indulgences:
+    | {
+        prefillWorkId?: string;
+        prefillAppliedTo?: "self" | "deceased_soul";
+        prefillBeneficiaryName?: string;
+      }
+    | undefined;
   Patterns: undefined;
+  ParishSchedule: undefined;
+  PrayerIntentions: { initialTab?: "intentions" | "novenas" } | undefined;
+};
+
+export type PrayStackParamList = {
+  PrayHub: { initialSegment?: "liturgy" | "devotions" } | undefined;
+  LiturgyFollowAlong: { dateKey?: string } | undefined;
+  LiturgicalCalendar: { initialDateKey?: string } | undefined;
+  PrayerCompanion:
+    | {
+        initialMode?: PrayerCompanionMode;
+        initialMysterySet?: RosaryMysterySetId;
+      }
+    | undefined;
+  DailyOffice: { initialHour?: "morning" | "midday" | "compline" } | undefined;
+  LectioDivina: { dateKey?: string } | undefined;
+  StationsOfTheCross: undefined;
   Prayers: { initialPrayerId?: string } | undefined;
+  KidGoodnightExamen: undefined;
 };
 
 export type ExamineStackParamList = {
@@ -29,11 +59,19 @@ export type ConfessStackParamList = {
 export type JournalStackParamList = {
   JournalHome: undefined;
   JournalDetail: { entryId: string };
-  JournalEditor: { entryId?: string; initialMode?: JournalMode } | undefined;
+  JournalEditor:
+    | {
+        entryId?: string;
+        initialMode?: JournalMode;
+        prefillTitle?: string;
+        prefillSections?: Record<string, string>;
+      }
+    | undefined;
 };
 
 export type MainTabParamList = {
   TodayTab: NavigatorScreenParams<TodayStackParamList> | undefined;
+  PrayTab: NavigatorScreenParams<PrayStackParamList> | undefined;
   ExamineTab: NavigatorScreenParams<ExamineStackParamList> | undefined;
   ConfessTab: NavigatorScreenParams<ConfessStackParamList> | undefined;
   JournalTab: NavigatorScreenParams<JournalStackParamList> | undefined;
@@ -44,4 +82,5 @@ export type RootStackParamList = {
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   BoothMode: undefined;
   Settings: undefined;
+  CalmAnchor: undefined;
 };

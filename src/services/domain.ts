@@ -10,6 +10,7 @@ import type {
   IndulgenceWindowState,
   JournalEntry,
   JournalMode,
+  ParishConfessionSlot,
   ReminderTime,
   SettingsState,
   SinEntry,
@@ -23,8 +24,6 @@ import type {
  */
 export const INDULGENCE_WINDOW_DAYS = 20;
 
-const MS_PER_DAY = 24 * 60 * 60 * 1000;
-
 let idSequence = 0;
 
 const warnDev = (context: string, error: unknown): void => {
@@ -35,7 +34,18 @@ const warnDev = (context: string, error: unknown): void => {
 
 export const defaultSettings: SettingsState = {
   hasCompletedOnboarding: false,
+  communion: "catholic",
   tradition: "catholic",
+  riteId: "roman_ordinary",
+  calendarConfig: {
+    holyDaysRegion: "US",
+    calendarStyle: "gregorian",
+    paschalion: "gregorian",
+    showVoluntaryTraditionalFasts: false,
+    showParallelLiturgicalText: false,
+  },
+  spiritualityId: "ignatian",
+  commandmentNumberingOverride: null,
   riteVariantId: "order_of_penance_2023",
   actOfContritionId: "catholic_contrition_traditional",
   enabledVocations: ["general"],
@@ -46,6 +56,9 @@ export const defaultSettings: SettingsState = {
   defaultExamenView: "checklist",
   autoSaveExamenDraft: true,
   autoClearSinListOnConfession: true,
+  useTraditional15MysteryRosary: false,
+  showLeoninePrayers1962: true,
+  eucharisticFastDurationMinutes: 60,
   appLockEnabled: false,
   appLockGraceSeconds: 60,
   hideInAppSwitcher: true,
@@ -57,6 +70,9 @@ export const defaultSettings: SettingsState = {
   dailyExamenReminder: false,
   dailyExamenTime: { hour: 20, minute: 0 },
   penanceReminderEnabled: false,
+  dailyOfficeReminderEnabled: false,
+  dailyOfficeMorningTime: { hour: 7, minute: 30 },
+  dailyOfficeComplineTime: { hour: 21, minute: 30 },
   themeMode: "system",
   boothAlwaysOled: true,
   boothAutoDim: false,
@@ -75,8 +91,8 @@ export function createId(prefix: string): string {
 }
 
 /**
- * Returns true when a severity represents grave or weighty matter across traditions
- * (Catholic "mortal" or Orthodox/Anglican/Lutheran "weighty_burden").
+ * Returns true when a severity represents grave / mortal matter
+ * (including migrated legacy "weighty_burden" entries).
  */
 export function isGraveSeverity(severity: SinSeverityKey): boolean {
   return severity === "mortal" || severity === "weighty_burden";
@@ -209,6 +225,83 @@ function formatBoothElapsedPhrase(days: number): string {
   return `It has been ${years} ${years === 1 ? "year" : "years"} and ${remMonths} ${remMonths === 1 ? "month" : "months"} since my last confession.`;
 }
 
+const WEEKDAY_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"] as const;
+
+export function formatSlotTime12h(hour: number, minute: number): string {
+  const safeHour = ((Math.floor(hour) % 24) + 24) % 24;
+  const safeMin = Math.max(0, Math.min(59, Math.floor(minute)));
+  const suffix = safeHour >= 12 ? "PM" : "AM";
+  const twelve = safeHour % 12 === 0 ? 12 : safeHour % 12;
+  return `${twelve}:${String(safeMin).padStart(2, "0")} ${suffix}`;
+}
+
+export interface NextParishConfessionSlot {
+  slot: ParishConfessionSlot;
+  nextDate: Date;
+  summaryLabel: string;
+}
+
+/**
+ * Computes the next upcoming local parish confession window from the user's saved weekly slots.
+ */
+export function computeNextParishConfessionSlot(
+  slots: ParishConfessionSlot[],
+  now: Date = new Date(),
+): NextParishConfessionSlot | null {
+  if (!Array.isArray(slots) || slots.length === 0) {
+    return null;
+  }
+
+  let best: { slot: ParishConfessionSlot; nextDate: Date } | null = null;
+
+  for (const slot of slots) {
+    if (
+      !Number.isFinite(slot.dayOfWeek) ||
+      slot.dayOfWeek < 0 ||
+      slot.dayOfWeek > 6 ||
+      !Number.isFinite(slot.startHour) ||
+      !Number.isFinite(slot.startMinute)
+    ) {
+      continue;
+    }
+    const dayOfWeek = Math.floor(slot.dayOfWeek);
+    const dayDiff = (dayOfWeek - now.getDay() + 7) % 7;
+    const candidate = new Date(
+      now.getFullYear(),
+      now.getMonth(),
+      now.getDate() + dayDiff,
+      Math.max(0, Math.min(23, Math.floor(slot.startHour))),
+      Math.max(0, Math.min(59, Math.floor(slot.startMinute))),
+      0,
+      0,
+    );
+
+    if (candidate.getTime() <= now.getTime()) {
+      candidate.setDate(candidate.getDate() + 7);
+    }
+
+    if (!best || candidate.getTime() < best.nextDate.getTime()) {
+      best = { slot, nextDate: candidate };
+    }
+  }
+
+  if (!best) {
+    return null;
+  }
+
+  const dayLabel = WEEKDAY_SHORT[best.slot.dayOfWeek] ?? "Sat";
+  const timeLabel = formatSlotTime12h(best.slot.startHour, best.slot.startMinute);
+  const parishPrefix = best.slot.parishName.trim()
+    ? `${best.slot.parishName.trim()} · `
+    : "";
+
+  return {
+    slot: best.slot,
+    nextDate: best.nextDate,
+    summaryLabel: `${parishPrefix}${dayLabel} ${timeLabel}`,
+  };
+}
+
 /**
  * Returns true if the indulgenced work's calendar date falls within ~20 days
  * before or after the given sacramental confession date (Norm 20 §3).
@@ -261,12 +354,7 @@ export function resolveIndulgenceStatus({
     fullDetachment && eucharistReceived && prayerForPopeSaid && !plenaryAlreadyEarnedOnDay;
 
   if (!hasLinkedConfession) {
-    // Work performed prior to Confession (Norm 20 §3): stays pending if capable of
-    // completing plenary conditions on Confession within 20 days; otherwise gracefully partial (Norm 20 §4).
-    if (!fullDetachment || plenaryAlreadyEarnedOnDay) {
-      return "partial";
-    }
-    return "pending_confession";
+    return meetsNonConfessionPlenaryConditions ? "pending_confession" : "partial";
   }
 
   return meetsNonConfessionPlenaryConditions ? "plenary" : "partial";
@@ -285,8 +373,6 @@ export function upgradePendingIndulgencesOnConfession(
     records.filter((r) => r.status === "plenary").map((r) => r.date),
   );
 
-  // Evaluate pending records oldest-first so the earliest eligible work on a day
-  // claims that day's single plenary slot (Norm 18 §1), while preserving array order.
   const indexed = records.map((record, index) => ({ record, index }));
   const chronological = [...indexed].sort((a, b) =>
     a.record.createdAt.localeCompare(b.record.createdAt),
@@ -370,10 +456,11 @@ export function computeIndulgenceWindow(
   }
 
   const windowEnd = addDays(lastDate, INDULGENCE_WINDOW_DAYS);
-  const msRemaining = windowEnd.getTime() - now.getTime();
-  const hasRecentConfession = msRemaining > 0 && lastDate.getTime() <= now.getTime() + 60_000;
+  const daysElapsed = differenceInCalendarDays(now, lastDate);
+  const hasRecentConfession =
+    daysElapsed >= 0 && daysElapsed <= INDULGENCE_WINDOW_DAYS;
   const daysRemaining = hasRecentConfession
-    ? Math.max(0, Math.ceil(msRemaining / MS_PER_DAY))
+    ? Math.max(0, INDULGENCE_WINDOW_DAYS - daysElapsed)
     : 0;
 
   let totalPlenaryInWindow = 0;
@@ -434,7 +521,7 @@ export function formatSinSentence(sin: SinEntry, showCounts = true): string {
   }
 
   const body = stripTrailingPeriod(trimmed);
-  const base = /^I\s+have\b/i.test(body) ? body : `I have ${body}`;
+  const base = /^I\b/i.test(body) ? body : `I have ${body}`;
 
   if (style === "state") {
     return ensureSentencePunctuation(base);
@@ -525,10 +612,15 @@ export function formatReminderTime(time: ReminderTime): string {
   return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
 }
 
-const JOURNAL_MODE_LABELS: Record<JournalMode, string> = {
+export const JOURNAL_MODE_LABELS: Record<JournalMode, string> = {
   examen: "Daily Ignatian Examen",
   ignatian_discernment: "Ignatian Discernment",
   spiritual_direction: "Spiritual Direction",
+  lectio_divina: "Lectio Divina",
+  mental_prayer: "Carmelite Mental Prayer",
+  particular_examen: "Particular Examen",
+  salesian_bouquet: "Salesian Spiritual Bouquet",
+  nepsis_watchfulness: "Evening Watchfulness (Nepsis)",
 };
 
 const JOURNAL_MOOD_LABELS: Record<NonNullable<JournalEntry["mood"]>, string> = {
@@ -551,10 +643,40 @@ const JOURNAL_SECTION_LABELS: Record<string, string> = {
   questions: "Questions to Bring",
   takeaways: "Key Takeaways",
   commitments: "Commitments",
+  // Lectio Divina
+  passage: "Sacred Scripture Passage",
+  lectio: "Lectio (Word That Stood Out)",
+  meditatio: "Meditatio (Reflection)",
+  oratio: "Oratio (Prayer to the Lord)",
+  contemplatio: "Contemplatio (Resting in God)",
+  actio: "Actio (Concrete Resolution)",
+  // Carmelite Mental Prayer
+  presence: "Entering God's Presence",
+  listening: "Quiet Listening & Scripture",
+  colloquy: "Loving Colloquy with Christ",
+  // Particular Examen
+  virtue: "Virtue Focus",
+  morning_intention: "Morning Intention",
+  evening_review: "Evening Review",
+  grace_requested: "Grace Requested",
+  // Salesian Spiritual Bouquet
+  intention: "Morning Direction of Intention",
+  bouquet: "Spiritual Nosegay / Bouquet",
+  gentleness: "Patience & Little Virtues",
+  // Eastern Catholic Nepsis
+  watchfulness: "Custody of the Heart (Nepsis)",
+  passions: "Thoughts & Passions Observed",
+  prayer_rule: "Jesus Prayer & Healing",
   note: "Reflection",
 };
 
 const JOURNAL_SECTION_ORDER = [
+  "passage",
+  "lectio",
+  "meditatio",
+  "oratio",
+  "contemplatio",
+  "actio",
   "gratitude",
   "petition",
   "review",
@@ -565,6 +687,19 @@ const JOURNAL_SECTION_ORDER = [
   "freedom",
   "guidance",
   "response",
+  "presence",
+  "listening",
+  "colloquy",
+  "virtue",
+  "morning_intention",
+  "evening_review",
+  "grace_requested",
+  "intention",
+  "bouquet",
+  "gentleness",
+  "watchfulness",
+  "passions",
+  "prayer_rule",
   "questions",
   "takeaways",
   "commitments",
