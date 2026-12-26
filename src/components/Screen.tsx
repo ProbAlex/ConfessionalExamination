@@ -1,56 +1,140 @@
-import { ReactNode } from "react";
+import React from "react";
+import {
+  KeyboardAvoidingView,
+  Platform,
+  ScrollView,
+  StyleSheet,
+  View,
+  type StyleProp,
+  type ViewStyle,
+} from "react-native";
 import { SafeAreaView, type Edge } from "react-native-safe-area-context";
-import { ScrollView, StyleSheet, View } from "react-native";
 
-import { colors, spacing } from "@/theme/colors";
+import { layout, spacing, useTheme } from "@/theme";
 
-type ScreenProps = {
-  children: ReactNode;
+export interface ScreenProps {
+  children: React.ReactNode;
   scrollable?: boolean;
   edges?: readonly Edge[];
-};
+  contentPaddingBottom?: number;
+  keyboardAvoiding?: boolean;
+  maxWidth?: number;
+  style?: StyleProp<ViewStyle>;
+  contentContainerStyle?: StyleProp<ViewStyle>;
+  header?: React.ReactNode;
+  footer?: React.ReactNode;
+}
 
-// Screens inside a native-stack navigator that shows a header must NOT include
-// the "top" edge — the header already consumes the status-bar / notch inset.
-// Screens with headerShown:false must pass edges={["top","left","right"]} explicitly.
-const defaultEdges: readonly Edge[] = ["left", "right"];
+const DEFAULT_EDGES: readonly Edge[] = ["left", "right"];
 
-export const Screen = ({ children, scrollable = true, edges = defaultEdges }: ScreenProps) => {
-  if (scrollable) {
-    return (
-      <SafeAreaView style={styles.safeArea} edges={edges}>
-        <ScrollView contentContainerStyle={styles.scrollContent} showsVerticalScrollIndicator={false}>
-          {children}
-        </ScrollView>
-      </SafeAreaView>
-    );
-  }
+export function Screen({
+  children,
+  scrollable = true,
+  edges = DEFAULT_EDGES,
+  contentPaddingBottom,
+  keyboardAvoiding = true,
+  maxWidth = layout.maxContentWidth,
+  style,
+  contentContainerStyle,
+  header,
+  footer,
+}: ScreenProps) {
+  const { colors } = useTheme();
+
+  const body = scrollable ? (
+    <ScrollView
+      style={styles.flex}
+      contentContainerStyle={[
+        styles.scrollContent,
+        {
+          maxWidth,
+          paddingBottom: contentPaddingBottom ?? spacing.xxl,
+        },
+        contentContainerStyle,
+      ]}
+      contentInsetAdjustmentBehavior="automatic"
+      keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="interactive"
+    >
+      {children}
+    </ScrollView>
+  ) : (
+    <View
+      style={[
+        styles.fixedContent,
+        {
+          maxWidth,
+          paddingBottom: contentPaddingBottom ?? 0,
+        },
+        contentContainerStyle,
+      ]}
+    >
+      {children}
+    </View>
+  );
+
+  const innerContent = (
+    <>
+      {header ? (
+        <View style={styles.chromeOuter}>
+          <View style={[styles.chromeInner, { maxWidth }]}>{header}</View>
+        </View>
+      ) : null}
+      {body}
+      {footer ? (
+        <View style={styles.chromeOuter}>
+          <View style={[styles.chromeInner, { maxWidth }]}>{footer}</View>
+        </View>
+      ) : null}
+    </>
+  );
 
   return (
-    <SafeAreaView style={styles.safeArea} edges={edges}>
-      <View style={styles.fixedContent}>{children}</View>
+    <SafeAreaView
+      edges={edges}
+      style={[styles.safeArea, { backgroundColor: colors.bgCanvas }, style]}
+    >
+      {keyboardAvoiding ? (
+        <KeyboardAvoidingView
+          style={styles.flex}
+          behavior={Platform.OS === "ios" ? "padding" : undefined}
+        >
+          {innerContent}
+        </KeyboardAvoidingView>
+      ) : (
+        <View style={styles.flex}>{innerContent}</View>
+      )}
     </SafeAreaView>
   );
-};
+}
 
 const styles = StyleSheet.create({
   safeArea: {
     flex: 1,
-    backgroundColor: colors.ivory,
+  },
+  flex: {
+    flex: 1,
+  },
+  chromeOuter: {
+    width: "100%",
+    alignItems: "center",
+  },
+  chromeInner: {
+    width: "100%",
   },
   scrollContent: {
-    padding: spacing.lg,
-    paddingBottom: spacing.xxl,
-    gap: spacing.lg,
-    backgroundColor: colors.ivory,
-  },
-  // No paddingBottom: the bottom edge is owned by the consumer (list
-  // contentContainerStyle + tab-bar height) so we don't leave an ivory strip
-  // between the content and the tab bar.
-  fixedContent: {
-    flex: 1,
+    width: "100%",
+    alignSelf: "center",
+    flexGrow: 1,
     paddingHorizontal: spacing.lg,
     paddingTop: spacing.lg,
-    backgroundColor: colors.ivory,
+    gap: spacing.lg,
+  },
+  fixedContent: {
+    flex: 1,
+    width: "100%",
+    alignSelf: "center",
+    paddingHorizontal: spacing.lg,
+    paddingTop: spacing.lg,
   },
 });

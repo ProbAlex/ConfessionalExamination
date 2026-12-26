@@ -1,215 +1,761 @@
-import { storage, storageKeys } from "@/services/storage";
+import { Platform } from "react-native";
+import { addDays, differenceInCalendarDays, differenceInMinutes, format, isValid } from "date-fns";
+import { File, Paths } from "expo-file-system";
+import * as Sharing from "expo-sharing";
+
 import type {
-  ConfessionConditions,
-  ExamenResponse,
-  ExamenSessionRecord,
-  IndulgenceConditions,
+  ConfessionElapsedState,
+  ConfessionElapsedStatus,
+  IndulgenceRecord,
+  IndulgenceWindowState,
   JournalEntry,
-  MortalSinEvent,
+  JournalMode,
   ReminderTime,
   SettingsState,
   SinEntry,
+  SinSeverityKey,
 } from "@/types";
 
-export const defaultConfessionConditions: ConfessionConditions = {
-  contrite: false,
-  purpose_amendment: false,
-  penance_completed: false,
-  absolution_received: false,
-};
+/**
+ * Enchiridion Indulgentiarum (4th ed., 1999), Norm 20 §3:
+ * Sacramental confession may occur within roughly 20 days before or after
+ * the indulgenced work.
+ */
+export const INDULGENCE_WINDOW_DAYS = 20;
 
-export const defaultIndulgenceConditions: IndulgenceConditions = {
-  eucharist_received: false,
-  prayer_for_pope: false,
-  detachment_from_sin: false,
-  indulgenced_act_completed: false,
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+let idSequence = 0;
+
+const warnDev = (context: string, error: unknown): void => {
+  if (typeof __DEV__ !== "undefined" && __DEV__) {
+    console.warn(`[Confessitron:domain] ${context}`, error);
+  }
 };
 
 export const defaultSettings: SettingsState = {
-  confession30DayReminder: true,
-  confession60DayReminder: true,
-  mortalSinReminders: true,
+  hasCompletedOnboarding: false,
+  tradition: "catholic",
+  riteVariantId: "order_of_penance_2023",
+  actOfContritionId: "catholic_contrition_traditional",
+  enabledVocations: ["general"],
+  kidModeEnabled: false,
+  hasKidModePin: false,
+  showIndulgences: true,
+  showGravityHints: true,
+  defaultExamenView: "checklist",
+  autoSaveExamenDraft: true,
+  autoClearSinListOnConfession: true,
+  appLockEnabled: false,
+  appLockGraceSeconds: 60,
+  hideInAppSwitcher: true,
+  preventScreenshots: false,
+  discreetNotifications: true,
+  confessionCadenceDays: 30,
+  confessionReminderEnabled: false,
+  graveSinReminderEnabled: false,
   dailyExamenReminder: false,
   dailyExamenTime: { hour: 20, minute: 0 },
+  penanceReminderEnabled: false,
+  themeMode: "system",
+  boothAlwaysOled: true,
+  boothAutoDim: false,
+  boothKeepAwake: true,
+  readingScale: "standard",
+  hapticsEnabled: true,
 };
 
-export const loadConfessionConditions = async () =>
-  storage.get<ConfessionConditions>(storageKeys.confessionConditions, defaultConfessionConditions);
-
-export const saveConfessionConditions = async (conditions: ConfessionConditions) =>
-  storage.set(storageKeys.confessionConditions, conditions);
-
-export const loadIndulgenceConditions = async () =>
-  storage.get<IndulgenceConditions>(storageKeys.indulgenceConditions, defaultIndulgenceConditions);
-
-export const saveIndulgenceConditions = async (conditions: IndulgenceConditions) =>
-  storage.set(storageKeys.indulgenceConditions, conditions);
-
-export const loadSinList = async () => storage.get<SinEntry[]>(storageKeys.sinList, []);
-export const saveSinList = async (entries: SinEntry[]) => storage.set(storageKeys.sinList, entries);
-
-export const loadMortalSinEvents = async () => storage.get<MortalSinEvent[]>(storageKeys.mortalSinEvents, []);
-export const saveMortalSinEvents = async (events: MortalSinEvent[]) => storage.set(storageKeys.mortalSinEvents, events);
-
-export const loadExamenHistory = async () => storage.get<ExamenSessionRecord[]>(storageKeys.examenHistory, []);
-export const saveExamenHistory = async (history: ExamenSessionRecord[]) => storage.set(storageKeys.examenHistory, history);
-
-/** Persists the in-progress examen responses so the session can be resumed. */
-export const saveExamenDraft = async (responses: Record<string, ExamenResponse>) =>
-  storage.set(storageKeys.examenDraft, responses);
-
-/** Returns the saved draft responses, or null if no draft exists. */
-export const loadExamenDraft = async (): Promise<Record<string, ExamenResponse> | null> =>
-  storage.get<Record<string, ExamenResponse> | null>(storageKeys.examenDraft, null);
-
-/** Removes the persisted draft after it has been resumed or completed. */
-export const clearExamenDraft = async () => storage.remove(storageKeys.examenDraft);
-
-export const loadJournalEntries = async (): Promise<JournalEntry[]> => {
-  const entries = await storage.get<JournalEntry[]>(storageKeys.journalEntries, []);
-  if (entries.length) {
-    return entries;
-  }
-  const legacy = await storage.getSecure<JournalEntry[]>(storageKeys.journalEntries, []);
-  if (legacy.length) {
-    await storage.set(storageKeys.journalEntries, legacy);
-    await storage.removeSecure(storageKeys.journalEntries);
-  }
-  return legacy;
-};
-
-export const saveJournalEntries = async (entries: JournalEntry[]) =>
-  storage.set(storageKeys.journalEntries, entries);
-
-export const loadSettings = async () => storage.get<SettingsState>(storageKeys.settings, defaultSettings);
-export const saveSettings = async (settings: SettingsState) => storage.set(storageKeys.settings, settings);
-
-// ─── Habitual Sins note ───────────────────────────────────────────────────────
-
-/** Loads the freeform recurring-sins note. Returns an empty string if unset. */
-export const loadRecurringSins = async () =>
-  storage.get<string>(storageKeys.recurringSinsNote, "");
-
-/** Persists the freeform recurring-sins note. */
-export const saveRecurringSins = async (note: string) =>
-  storage.set(storageKeys.recurringSinsNote, note);
-
-// ─── Temptation log ───────────────────────────────────────────────────────────
-
-/** Loads the array of ISO-timestamp strings representing logged temptations. */
-export const loadTemptationLogs = async () =>
-  storage.get<string[]>(storageKeys.temptationLogs, []);
-
-/** Overwrites the persisted temptation log array. */
-export const saveTemptationLogs = async (logs: string[]) =>
-  storage.set(storageKeys.temptationLogs, logs);
+/** Generates a collision-resistant local identifier with a descriptive prefix. */
+export function createId(prefix: string): string {
+  idSequence = (idSequence + 1) % 1_000_000;
+  const timestamp = Date.now().toString(36);
+  const seq = idSequence.toString(36).padStart(2, "0");
+  const rand = Math.random().toString(36).slice(2, 7);
+  return `${prefix}_${timestamp}_${seq}_${rand}`;
+}
 
 /**
- * Prepends a new timestamp for the current moment, persists it, and returns
- * the updated array so callers can update state without a second `load` call.
+ * Returns true when a severity represents grave or weighty matter across traditions
+ * (Catholic "mortal" or Orthodox/Anglican/Lutheran "weighty_burden").
  */
-export const logTemptation = async (): Promise<string[]> => {
-  const current = await loadTemptationLogs();
-  const next = [new Date().toISOString(), ...current];
-  await saveTemptationLogs(next);
-  return next;
-};
+export function isGraveSeverity(severity: SinSeverityKey): boolean {
+  return severity === "mortal" || severity === "weighty_burden";
+}
 
-export const clearAllAppData = async () => {
-  await storage.clearAll();
-};
+/** Returns local calendar day formatted as YYYY-MM-DD (never UTC-shifted). */
+export function getLocalDateKey(date: Date = new Date()): string {
+  const year = date.getFullYear();
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${year}-${month}-${day}`;
+}
 
-export const createSinEntry = (
-  entry: Omit<SinEntry, "id" | "timestamp"> & { id?: string; timestamp?: string },
-): SinEntry => ({
-  id: entry.id ?? `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  timestamp: entry.timestamp ?? new Date().toISOString(),
-  category: entry.category,
-  description: entry.description,
-  type: entry.type,
-  count: entry.count,
-});
+/**
+ * Parses either a local YYYY-MM-DD key (at local noon to avoid DST midnight edges)
+ * or an ISO-8601 timestamp into a valid Date, returning null if invalid.
+ */
+export function parseLocalDateOrIso(input: string | null | undefined): Date | null {
+  if (!input) {
+    return null;
+  }
+  const ymdMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(input.trim());
+  if (ymdMatch) {
+    const year = Number(ymdMatch[1]);
+    const month = Number(ymdMatch[2]) - 1;
+    const day = Number(ymdMatch[3]);
+    const localDate = new Date(year, month, day, 12, 0, 0, 0);
+    return isValid(localDate) ? localDate : null;
+  }
 
-export const createMortalSinEvent = (description: string): MortalSinEvent => ({
-  id: `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`,
-  sin_description: description,
-  committed_at: new Date().toISOString(),
-  notified: false,
-});
+  const parsed = new Date(input);
+  return isValid(parsed) ? parsed : null;
+}
 
-export const mergeSinEntry = (entries: SinEntry[], nextEntry: SinEntry) => {
-  const existingIndex = entries.findIndex(
-    (entry) => entry.description.toLowerCase() === nextEntry.description.toLowerCase() && entry.type === nextEntry.type,
+/**
+ * Computes elapsed time, gentle pastoral status, and confessional opening phrase
+ * since the user's last confession. Uses total days/minutes via date-fns so day
+ * counts never wrap around monthly boundaries.
+ */
+export function computeConfessionElapsed(
+  lastConfessionDate: string | null,
+  cadenceDays: number,
+  now: Date = new Date(),
+): ConfessionElapsedState {
+  const lastDate = parseLocalDateOrIso(lastConfessionDate);
+  if (!lastDate) {
+    return {
+      days: 0,
+      hours: 0,
+      minutes: 0,
+      hasConfession: false,
+      status: "unset",
+      formattedSummary: "Not yet recorded",
+      boothPhrase: "This is my first confession in a long time.",
+    };
+  }
+
+  const totalMinutes = Math.max(0, differenceInMinutes(now, lastDate));
+  const days = Math.floor(totalMinutes / (24 * 60));
+  const remainderMinutes = totalMinutes % (24 * 60);
+  const hours = Math.floor(remainderMinutes / 60);
+  const minutes = remainderMinutes % 60;
+
+  const safeCadence = Math.max(1, Math.round(cadenceDays));
+  const recentCutoff = Math.round(safeCadence * 0.75);
+
+  let status: ConfessionElapsedStatus;
+  if (days < recentCutoff) {
+    status = "recent";
+  } else if (days <= safeCadence) {
+    status = "approaching";
+  } else {
+    status = "consider";
+  }
+
+  let formattedSummary: string;
+  if (days === 0 && hours === 0 && minutes < 1) {
+    formattedSummary = "Just now";
+  } else if (days === 0 && hours === 0) {
+    formattedSummary = `${minutes} ${minutes === 1 ? "minute" : "minutes"} ago`;
+  } else if (days === 0) {
+    formattedSummary = `${hours}h ${minutes}m ago`;
+  } else if (days === 1) {
+    formattedSummary = "1 day ago";
+  } else {
+    formattedSummary = `${days} days ago`;
+  }
+
+  const boothPhrase = formatBoothElapsedPhrase(days);
+
+  return {
+    days,
+    hours,
+    minutes,
+    hasConfession: true,
+    status,
+    formattedSummary,
+    boothPhrase,
+  };
+}
+
+function formatBoothElapsedPhrase(days: number): string {
+  if (days <= 0) {
+    return "It has been less than a day since my last confession.";
+  }
+  if (days === 1) {
+    return "It has been 1 day since my last confession.";
+  }
+  if (days < 14) {
+    return `It has been ${days} days since my last confession.`;
+  }
+  if (days < 30 && days % 7 === 0) {
+    const weeks = days / 7;
+    return `It has been ${weeks} ${weeks === 1 ? "week" : "weeks"} since my last confession.`;
+  }
+  if (days < 60) {
+    return `It has been ${days} days since my last confession.`;
+  }
+  if (days < 365) {
+    const months = Math.round(days / 30);
+    return `It has been ${months} ${months === 1 ? "month" : "months"} since my last confession.`;
+  }
+
+  const years = Math.floor(days / 365);
+  const remMonths = Math.round((days % 365) / 30);
+  if (remMonths === 0 || remMonths === 12) {
+    const totalYears = remMonths === 12 ? years + 1 : years;
+    return `It has been ${totalYears} ${totalYears === 1 ? "year" : "years"} since my last confession.`;
+  }
+  return `It has been ${years} ${years === 1 ? "year" : "years"} and ${remMonths} ${remMonths === 1 ? "month" : "months"} since my last confession.`;
+}
+
+/**
+ * Returns true if the indulgenced work's calendar date falls within ~20 days
+ * before or after the given sacramental confession date (Norm 20 §3).
+ */
+export function isWithinIndulgenceWindow(
+  workDateOrKey: string,
+  confessionDateIso: string,
+): boolean {
+  const workDate = parseLocalDateOrIso(workDateOrKey);
+  const confessionDate = parseLocalDateOrIso(confessionDateIso);
+  if (!workDate || !confessionDate) {
+    return false;
+  }
+  return Math.abs(differenceInCalendarDays(workDate, confessionDate)) <= INDULGENCE_WINDOW_DAYS;
+}
+
+export interface ResolveIndulgenceStatusParams {
+  date: string;
+  eucharistReceived: boolean;
+  prayerForPopeSaid: boolean;
+  fullDetachment: boolean;
+  hasLinkedConfession: boolean;
+  existingRecords: IndulgenceRecord[];
+  ignoreRecordId?: string;
+}
+
+/**
+ * Determines indulgence status according to Enchiridion Indulgentiarum (1999):
+ * - Norm 18 §1: At most one plenary indulgence may be acquired per day.
+ * - Norm 20 §3: Confession may occur within ~20 days before or after the work.
+ * - Norm 20 §4: Without full detachment (or other required condition), it is partial.
+ */
+export function resolveIndulgenceStatus({
+  date,
+  eucharistReceived,
+  prayerForPopeSaid,
+  fullDetachment,
+  hasLinkedConfession,
+  existingRecords,
+  ignoreRecordId,
+}: ResolveIndulgenceStatusParams): IndulgenceRecord["status"] {
+  const plenaryAlreadyEarnedOnDay = existingRecords.some(
+    (record) =>
+      record.id !== ignoreRecordId &&
+      record.date === date &&
+      record.status === "plenary",
   );
 
-  if (existingIndex === -1) {
-    return [nextEntry, ...entries];
+  const meetsNonConfessionPlenaryConditions =
+    fullDetachment && eucharistReceived && prayerForPopeSaid && !plenaryAlreadyEarnedOnDay;
+
+  if (!hasLinkedConfession) {
+    // Work performed prior to Confession (Norm 20 §3): stays pending if capable of
+    // completing plenary conditions on Confession within 20 days; otherwise gracefully partial (Norm 20 §4).
+    if (!fullDetachment || plenaryAlreadyEarnedOnDay) {
+      return "partial";
+    }
+    return "pending_confession";
   }
 
-  const merged = [...entries];
-  merged[existingIndex] = {
-    ...merged[existingIndex],
-    count: merged[existingIndex].count + nextEntry.count,
-    timestamp: nextEntry.timestamp,
+  return meetsNonConfessionPlenaryConditions ? "plenary" : "partial";
+}
+
+/**
+ * Upgrades any pending-confession indulgence records performed within ~20 days
+ * of a newly recorded Confession to "plenary" (max 1 per local calendar day when
+ * full detachment + Eucharist + prayer for the Pope are met) or "partial" (Norm 20 §4).
+ */
+export function upgradePendingIndulgencesOnConfession(
+  records: IndulgenceRecord[],
+  confessionDateIso: string,
+): IndulgenceRecord[] {
+  const plenaryDates = new Set<string>(
+    records.filter((r) => r.status === "plenary").map((r) => r.date),
+  );
+
+  // Evaluate pending records oldest-first so the earliest eligible work on a day
+  // claims that day's single plenary slot (Norm 18 §1), while preserving array order.
+  const indexed = records.map((record, index) => ({ record, index }));
+  const chronological = [...indexed].sort((a, b) =>
+    a.record.createdAt.localeCompare(b.record.createdAt),
+  );
+
+  const upgraded = new Map<number, IndulgenceRecord>();
+
+  for (const { record, index } of chronological) {
+    if (record.status !== "pending_confession") {
+      continue;
+    }
+    if (!isWithinIndulgenceWindow(record.date, confessionDateIso)) {
+      continue;
+    }
+
+    const canBePlenary =
+      record.fullDetachment &&
+      record.eucharistReceived &&
+      record.prayerForPopeSaid &&
+      !plenaryDates.has(record.date);
+
+    if (canBePlenary) {
+      plenaryDates.add(record.date);
+      upgraded.set(index, {
+        ...record,
+        confessionDateLinked: confessionDateIso,
+        status: "plenary",
+      });
+    } else {
+      upgraded.set(index, {
+        ...record,
+        confessionDateLinked: confessionDateIso,
+        status: "partial",
+      });
+    }
+  }
+
+  if (upgraded.size === 0) {
+    return records;
+  }
+
+  return records.map((record, index) => upgraded.get(index) ?? record);
+}
+
+/**
+ * Computes the Enchiridion Indulgentiarum (1999) Norms 18 & 20 indulgence window state.
+ */
+export function computeIndulgenceWindow(
+  lastConfessionDate: string | null,
+  records: IndulgenceRecord[],
+  now: Date = new Date(),
+): IndulgenceWindowState {
+  const todayKey = getLocalDateKey(now);
+  const plenaryEarnedToday = records.some(
+    (record) => record.date === todayKey && record.status === "plenary",
+  );
+
+  const pendingConfessionCount = records.filter((record) => {
+    if (record.status !== "pending_confession") {
+      return false;
+    }
+    const recordDate = parseLocalDateOrIso(record.date) ?? parseLocalDateOrIso(record.createdAt);
+    if (!recordDate) {
+      return false;
+    }
+    const daysSinceWork = differenceInCalendarDays(now, recordDate);
+    return daysSinceWork <= INDULGENCE_WINDOW_DAYS;
+  }).length;
+
+  const lastDate = parseLocalDateOrIso(lastConfessionDate);
+  if (!lastDate || !lastConfessionDate) {
+    return {
+      hasRecentConfession: false,
+      daysRemaining: 0,
+      windowEndDate: null,
+      plenaryEarnedToday,
+      totalPlenaryInWindow: 0,
+      totalPartialInWindow: 0,
+      pendingConfessionCount,
+    };
+  }
+
+  const windowEnd = addDays(lastDate, INDULGENCE_WINDOW_DAYS);
+  const msRemaining = windowEnd.getTime() - now.getTime();
+  const hasRecentConfession = msRemaining > 0 && lastDate.getTime() <= now.getTime() + 60_000;
+  const daysRemaining = hasRecentConfession
+    ? Math.max(0, Math.ceil(msRemaining / MS_PER_DAY))
+    : 0;
+
+  let totalPlenaryInWindow = 0;
+  let totalPartialInWindow = 0;
+
+  if (hasRecentConfession) {
+    for (const record of records) {
+      const inCurrentWindow =
+        record.confessionDateLinked === lastConfessionDate ||
+        isWithinIndulgenceWindow(record.date, lastConfessionDate);
+
+      if (!inCurrentWindow) {
+        continue;
+      }
+      if (record.status === "plenary") {
+        totalPlenaryInWindow += 1;
+      } else if (record.status === "partial") {
+        totalPartialInWindow += 1;
+      }
+    }
+  }
+
+  return {
+    hasRecentConfession,
+    daysRemaining,
+    windowEndDate: hasRecentConfession ? windowEnd.toISOString() : null,
+    plenaryEarnedToday,
+    totalPlenaryInWindow,
+    totalPartialInWindow,
+    pendingConfessionCount,
+  };
+}
+
+function stripTrailingPeriod(text: string): string {
+  return text.replace(/\.+$/, "").trim();
+}
+
+function ensureSentencePunctuation(text: string): string {
+  return /[.!?]$/.test(text) ? text : `${text}.`;
+}
+
+/**
+ * Formats a SinEntry into natural confessional phrasing:
+ * - "custom": rendered verbatim (never prepending "I have ")
+ * - "state": rendered as "I have ${description}." (never appending "1 time")
+ * - "countable": rendered as "I have ${description}" + frequencyNote or count when enabled
+ */
+export function formatSinSentence(sin: SinEntry, showCounts = true): string {
+  const trimmed = sin.description.trim();
+  if (!trimmed) {
+    return "";
+  }
+
+  const style = sin.phraseStyle ?? "countable";
+
+  if (style === "custom") {
+    return trimmed;
+  }
+
+  const body = stripTrailingPeriod(trimmed);
+  const base = /^I\s+have\b/i.test(body) ? body : `I have ${body}`;
+
+  if (style === "state") {
+    return ensureSentencePunctuation(base);
+  }
+
+  const note = sin.frequencyNote?.trim();
+  if (note) {
+    return ensureSentencePunctuation(`${base} ${stripTrailingPeriod(note)}`);
+  }
+
+  if (showCounts && sin.count !== null && sin.count > 0) {
+    const unit = sin.count === 1 ? "time" : "times";
+    return `${base} ${sin.count} ${unit}.`;
+  }
+
+  return ensureSentencePunctuation(base);
+}
+
+/**
+ * Merges an incoming SinEntry into the confession list.
+ * - "increment" mode (default): merges matching questionId (or description + severity) by adding countable counts.
+ * - "replace" mode: idempotently replaces matching questionId (or normalized description) for Examen batch saves.
+ */
+export function mergeSinEntry(
+  list: SinEntry[],
+  incoming: SinEntry,
+  mode: "increment" | "replace" = "increment",
+): SinEntry[] {
+  const normalizedDesc = incoming.description.trim().toLowerCase();
+
+  const existingIndex = list.findIndex((entry) => {
+    if (incoming.questionId && entry.questionId) {
+      if (mode === "replace") {
+        return entry.questionId === incoming.questionId;
+      }
+      return entry.questionId === incoming.questionId && entry.severity === incoming.severity;
+    }
+
+    const sameDesc = entry.description.trim().toLowerCase() === normalizedDesc;
+    if (mode === "replace") {
+      return sameDesc;
+    }
+    return sameDesc && entry.severity === incoming.severity;
+  });
+
+  if (existingIndex === -1) {
+    return [incoming, ...list];
+  }
+
+  const existing = list[existingIndex];
+  const updated = [...list];
+
+  if (mode === "replace") {
+    updated[existingIndex] = {
+      ...existing,
+      ...incoming,
+      id: existing.id,
+      spokenInBooth: false,
+    };
+    return updated;
+  }
+
+  const isNonCountable =
+    incoming.phraseStyle === "state" ||
+    incoming.count === null;
+
+  const mergedCount = isNonCountable
+    ? existing.count ?? incoming.count
+    : (existing.count ?? 0) + (incoming.count ?? 1);
+
+  updated[existingIndex] = {
+    ...existing,
+    count: mergedCount,
+    frequencyNote: incoming.frequencyNote ?? existing.frequencyNote,
+    circumstances: incoming.circumstances ?? existing.circumstances,
+    phraseStyle: incoming.phraseStyle ?? existing.phraseStyle,
+    questionId: incoming.questionId ?? existing.questionId,
+    timestamp: incoming.timestamp,
+    spokenInBooth: false,
   };
 
-  return merged;
+  return updated;
+}
+
+export function formatReminderTime(time: ReminderTime): string {
+  const hour = Math.max(0, Math.min(23, Math.floor(time.hour)));
+  const minute = Math.max(0, Math.min(59, Math.floor(time.minute)));
+  return `${String(hour).padStart(2, "0")}:${String(minute).padStart(2, "0")}`;
+}
+
+const JOURNAL_MODE_LABELS: Record<JournalMode, string> = {
+  examen: "Daily Ignatian Examen",
+  ignatian_discernment: "Ignatian Discernment",
+  spiritual_direction: "Spiritual Direction",
 };
 
-export const formatConfessionPhrase = (entry: SinEntry) => {
-  const countLabel = entry.count === 1 ? "time" : "times";
-  return `I have ${entry.description} ${entry.count} ${countLabel}.`;
+const JOURNAL_MOOD_LABELS: Record<NonNullable<JournalEntry["mood"]>, string> = {
+  consolation: "Consolation",
+  desolation: "Desolation",
+  neutral: "Peace / Neutral",
 };
 
-export const confessionTimerStatus = (days: number) => {
-  if (days < 30) {
-    return "green" as const;
-  }
-
-  if (days <= 60) {
-    return "amber" as const;
-  }
-
-  return "red" as const;
-};
-
-export const formatReminderTime = (time: ReminderTime) => `${String(time.hour).padStart(2, "0")}:${String(time.minute).padStart(2, "0")}`;
-
-// ─── Journal content helpers ──────────────────────────────────────────────────
-
-const FIELD_LABELS: Record<string, string> = {
+const JOURNAL_SECTION_LABELS: Record<string, string> = {
   gratitude: "Gratitude",
-  petition: "Petition",
-  review: "Review",
-  sorrow: "Sorrow",
-  renewal: "Renewal",
-  topic: "Topic",
+  petition: "Petition for Light",
+  review: "Review of the Day",
+  sorrow: "Sorrow & Healing",
+  renewal: "Renewal & Resolution",
+  topic: "Matter of Discernment",
   movements: "Movements of the Spirit",
   freedom: "Interior Freedom",
   guidance: "Director's Guidance",
-  response: "Response / Resolution",
+  response: "Response & Resolution",
+  questions: "Questions to Bring",
+  takeaways: "Key Takeaways",
+  commitments: "Commitments",
+  note: "Reflection",
 };
 
-const FIELD_ORDER = ["gratitude", "petition", "review", "sorrow", "renewal", "topic", "movements", "freedom", "guidance", "response"];
+const JOURNAL_SECTION_ORDER = [
+  "gratitude",
+  "petition",
+  "review",
+  "sorrow",
+  "renewal",
+  "topic",
+  "movements",
+  "freedom",
+  "guidance",
+  "response",
+  "questions",
+  "takeaways",
+  "commitments",
+  "note",
+];
 
-/** Parses structured JSON content into ordered label–value pairs for display. */
-export const parseJournalContent = (content: string): { label: string; value: string }[] => {
-  try {
-    const parsed = JSON.parse(content) as Record<string, unknown>;
-    return FIELD_ORDER
-      .filter((key) => typeof parsed[key] === "string" && (parsed[key] as string).trim() !== "")
-      .map((key) => ({ label: FIELD_LABELS[key] ?? key, value: (parsed[key] as string).trim() }));
-  } catch {
-    return content.trim() ? [{ label: "Note", value: content.trim() }] : [];
+function labelForJournalSection(key: string): string {
+  if (JOURNAL_SECTION_LABELS[key]) {
+    return JOURNAL_SECTION_LABELS[key];
   }
-};
+  return key
+    .replace(/[_-]+/g, " ")
+    .replace(/\b\w/g, (ch) => ch.toUpperCase());
+}
 
-/** Returns a plain-text preview suitable for cards and dashboard snippets. */
-export const journalContentPreview = (content: string, maxLength = 120): string => {
-  const sections = parseJournalContent(content);
-  if (!sections.length) {
+/** Returns ordered non-empty sections for display or export. */
+export function getOrderedJournalSections(
+  entry: JournalEntry,
+): Array<{ key: string; label: string; value: string }> {
+  const sections = entry.sections ?? {};
+  const keys = Object.keys(sections);
+  const orderedKeys = [
+    ...JOURNAL_SECTION_ORDER.filter((k) => keys.includes(k)),
+    ...keys.filter((k) => !JOURNAL_SECTION_ORDER.includes(k)),
+  ];
+
+  const result: Array<{ key: string; label: string; value: string }> = [];
+  for (const key of orderedKeys) {
+    const raw = sections[key];
+    if (typeof raw === "string" && raw.trim().length > 0) {
+      result.push({
+        key,
+        label: labelForJournalSection(key),
+        value: raw.trim(),
+      });
+    }
+  }
+  return result;
+}
+
+/** Returns a concise plain-text preview of a JournalEntry for list cards. */
+export function journalEntryPreview(entry: JournalEntry, maxLength = 120): string {
+  const sections = getOrderedJournalSections(entry);
+  const parts = sections.map((s) => s.value);
+  if (entry.directorGuidance?.trim() && !sections.some((s) => s.key === "guidance")) {
+    parts.push(entry.directorGuidance.trim());
+  }
+  const combined = parts.join(" · ");
+  if (!combined) {
     return "";
   }
-  const combined = sections.map((s) => s.value).join(" · ");
-  return combined.length > maxLength ? combined.slice(0, maxLength - 1) + "…" : combined;
-};
+  return combined.length > maxLength ? `${combined.slice(0, maxLength - 1)}…` : combined;
+}
+
+/**
+ * Formats spiritual journal entries into clean, human-readable Markdown
+ * (never raw JSON).
+ */
+export function formatJournalAsMarkdown(entries: JournalEntry[]): string {
+  const lines: string[] = [
+    "# Confessitron Spiritual Journal",
+    "",
+    `_Exported locally on ${format(new Date(), "MMMM d, yyyy 'at' h:mm a")}_`,
+    "",
+  ];
+
+  if (entries.length === 0) {
+    lines.push("_No journal entries recorded._");
+    return lines.join("\n");
+  }
+
+  const sorted = [...entries].sort((a, b) => b.date.localeCompare(a.date));
+
+  sorted.forEach((entry, index) => {
+    if (index > 0) {
+      lines.push("---", "");
+    }
+
+    const parsedDate = parseLocalDateOrIso(entry.date);
+    const dateHeading = parsedDate
+      ? format(parsedDate, "MMMM d, yyyy · h:mm a")
+      : entry.date;
+    const modeLabel = JOURNAL_MODE_LABELS[entry.mode] ?? "Spiritual Journal";
+    const heading = entry.title?.trim() ? entry.title.trim() : modeLabel;
+
+    lines.push(`## ${heading}`);
+    lines.push("");
+
+    const metaParts: string[] = [`**Date:** ${dateHeading}`, `**Mode:** ${modeLabel}`];
+    if (entry.mood) {
+      metaParts.push(`**Movement:** ${JOURNAL_MOOD_LABELS[entry.mood]}`);
+    }
+    if (entry.followsDirectionSession) {
+      metaParts.push("**Context:** Follows Spiritual Direction");
+    }
+    lines.push(metaParts.join(" · "));
+    lines.push("");
+
+    const orderedSections = getOrderedJournalSections(entry);
+    for (const section of orderedSections) {
+      lines.push(`### ${section.label}`);
+      lines.push("");
+      lines.push(section.value);
+      lines.push("");
+    }
+
+    const extraGuidance = entry.directorGuidance?.trim();
+    const guidanceAlreadyRendered = orderedSections.some(
+      (s) => s.key === "guidance" && s.value === extraGuidance,
+    );
+    if (extraGuidance && !guidanceAlreadyRendered) {
+      lines.push("### Director's Guidance");
+      lines.push("");
+      lines.push(extraGuidance);
+      lines.push("");
+    }
+  });
+
+  return lines.join("\n").trimEnd() + "\n";
+}
+
+/**
+ * Exports spiritual journal entries as a clean Markdown file (`confessitron-journal.md`).
+ * - Web: triggers an immediate client-side Blob download.
+ * - iOS/Android: writes to `Paths.cache`, shares via `expo-sharing`, and removes
+ *   the temporary file in `finally` so private text is never left lingering on disk.
+ */
+export async function exportJournalFile(
+  entries: JournalEntry[],
+): Promise<{ ok: boolean; reason?: string }> {
+  const markdown = formatJournalAsMarkdown(entries);
+  const fileName = "confessitron-journal.md";
+
+  if (Platform.OS === "web") {
+    try {
+      if (
+        typeof document === "undefined" ||
+        typeof Blob === "undefined" ||
+        typeof URL === "undefined"
+      ) {
+        return { ok: false, reason: "File download is unavailable in this browser." };
+      }
+
+      const blob = new Blob([markdown], { type: "text/markdown;charset=utf-8" });
+      const url = URL.createObjectURL(blob);
+      try {
+        const link = document.createElement("a");
+        link.href = url;
+        link.download = fileName;
+        document.body.appendChild(link);
+        link.click();
+        document.body.removeChild(link);
+      } finally {
+        URL.revokeObjectURL(url);
+      }
+      return { ok: true };
+    } catch (error) {
+      warnDev("Web journal export failed", error);
+      return { ok: false, reason: "Could not download journal file." };
+    }
+  }
+
+  let tempFile: File | null = null;
+  try {
+    const canShare = await Sharing.isAvailableAsync();
+    if (!canShare) {
+      return { ok: false, reason: "Sharing is not available on this device." };
+    }
+
+    tempFile = new File(Paths.cache, fileName);
+    await tempFile.write(markdown);
+    await Sharing.shareAsync(tempFile.uri, {
+      mimeType: "text/markdown",
+      dialogTitle: "Export Spiritual Journal",
+    });
+    return { ok: true };
+  } catch (error) {
+    warnDev("Native journal export failed", error);
+    return {
+      ok: false,
+      reason: error instanceof Error ? error.message : "Could not export journal.",
+    };
+  } finally {
+    if (tempFile) {
+      try {
+        if (tempFile.exists) {
+          tempFile.delete();
+        }
+      } catch (cleanupError) {
+        warnDev("Failed to delete temporary journal export file", cleanupError);
+      }
+    }
+  }
+}
