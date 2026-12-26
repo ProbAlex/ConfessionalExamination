@@ -1,38 +1,113 @@
 {
   "expo": {
-    "name": "Confessio",
-    "slug": "confessio",
-    "scheme": "confessio",
-    "version": "1.0.0",
-    "orientation": "portrait",
+    "name": "Confessitron",
+    "slug": "confessitron",
+    "scheme": "confessitron",
+    "version": "2.0.0",
+    "orientation": "default",
+    "userInterfaceStyle": "automatic",
     "icon": "./assets/icon.png",
-    "splash": {
-      "image": "./assets/splash.png",
-      "resizeMode": "contain",
-      "backgroundColor": "#FAF7F2"
-    },
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.confessionexamination.dial",
+      "bundleIdentifier": "com.dialalex.confessitron",
+      "icon": {
+        "light": "./assets/icon.png",
+        "dark": "./assets/icon-dark.png",
+        "tinted": "./assets/icon-tinted.png"
+      },
       "infoPlist": {
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSFaceIDUsageDescription": "Confessitron uses Face ID to lock and protect your private examination of conscience, confession list, and spiritual journal on this device."
+      },
+      "privacyManifests": {
+        "NSPrivacyTracking": false,
+        "NSPrivacyTrackingDomains": [],
+        "NSPrivacyCollectedDataTypes": [],
+        "NSPrivacyAccessedAPITypes": [
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryUserDefaults",
+            "NSPrivacyAccessedAPITypeReasons": ["CA92.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
+          },
+          {
+            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
+            "NSPrivacyAccessedAPITypeReasons": ["35F9.1"]
+          }
+        ]
       }
     },
     "android": {
-      "package": "com.confessionexamination.dial"
-    },
-    "plugins": [
-      "expo-notifications",
-      "expo-secure-store"
-    ],
-    "extra": {
-      "router": {
-        "origin": false
-      },
-      "eas": {
-        "projectId": "d576b60d-c2d2-476c-ac8f-bad602f41b9d"
+      "package": "com.dialalex.confessitron",
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_SETTINGS"
+      ],
+      "adaptiveIcon": {
+        "foregroundImage": "./assets/adaptive-icon-foreground.png",
+        "backgroundImage": "./assets/adaptive-icon-background.png",
+        "monochromeImage": "./assets/adaptive-icon-monochrome.png",
+        "backgroundColor": "#6B1827"
       }
     },
-    "owner": "probalex"
+    "web": {
+      "favicon": "./assets/favicon.png"
+    },
+    "plugins": [
+      [
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#FAF7F2",
+          "image": "./assets/splash-icon-light.png",
+          "imageWidth": 210,
+          "dark": {
+            "backgroundColor": "#12100F",
+            "image": "./assets/splash-icon-dark.png"
+          }
+        }
+      ],
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/notification-icon.png",
+          "color": "#7B1F2E",
+          "defaultChannel": "confessitron_reminders",
+          "enableRemoteNotifications": false
+        }
+      ],
+      [
+        "expo-secure-store",
+        {
+          "configureAndroidBackup": false,
+          "faceIDPermission": "Confessitron uses Face ID to lock and protect your private examination of conscience, confession list, and spiritual journal on this device."
+        }
+      ],
+      [
+        "expo-local-authentication",
+        {
+          "faceIDPermission": "Confessitron uses Face ID to lock and protect your private examination of conscience, confession list, and spiritual journal on this device."
+        }
+      ],
+      "expo-font",
+      "@react-native-community/datetimepicker",
+      "./plugins/withAndroidNoBackup"
+    ],
+    "extra": {
+      "eas": {
+        "projectId": "bf7dad79-bd2a-4fc1-99b4-0be91d296b42"
+      }
+    },
+    "owner": "probalex",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/bf7dad79-bd2a-4fc1-99b4-0be91d296b42"
+    }
   }
 }

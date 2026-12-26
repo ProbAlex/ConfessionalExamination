@@ -1,21 +1,32 @@
 {
   "cli": {
-    "version": ">= 19.0.7",
+    "version": ">= 19.1.0",
     "appVersionSource": "remote"
   },
   "build": {
     "development": {
       "developmentClient": true,
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "development"
     },
     "preview": {
-      "distribution": "internal"
+      "distribution": "internal",
+      "channel": "preview"
     },
     "production": {
-      "autoIncrement": true
+      "autoIncrement": true,
+      "channel": "production"
     }
   },
   "submit": {
-    "production": {}
+    "production": {
+      "ios": {
+        "ascAppId": "6852383123",
+        "appleTeamId": "9DX67552SM"
+      },
+      "android": {
+        "track": "internal"
+      }
+    }
   }
 }

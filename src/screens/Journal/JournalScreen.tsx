@@ -1,0 +1,627 @@
+import React, { useCallback, useEffect, useMemo, useState } from "react";
+import {
+  FlatList,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  type ListRenderItemInfo,
+} from "react-native";
+import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
+import { useNavigation } from "@react-navigation/native";
+import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
+import { format } from "date-fns";
+import {
+  BookOpen,
+  ChevronRight,
+  CloudRain,
+  Compass,
+  Minus,
+  Plus,
+  Search,
+  Sun,
+  Users,
+  X,
+} from "lucide-react-native";
+
+import { Badge, type BadgeTone } from "@/components/Badge";
+import { Card } from "@/components/Card";
+import { EmptyState } from "@/components/EmptyState";
+import { Screen } from "@/components/Screen";
+import { useAppStore } from "@/context/AppStoreContext";
+import type { JournalStackParamList } from "@/navigation/types";
+import { journalEntryPreview, parseLocalDateOrIso } from "@/services/domain";
+import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
+import { getTraditionProfile } from "@/traditions";
+import type { ConsolationState, JournalEntry, JournalMode } from "@/types";
+
+type JournalFilterKey =
+  | "all"
+  | "examen"
+  | "ignatian_discernment"
+  | "spiritual_direction"
+  | "consolation"
+  | "desolation";
+
+interface FilterChipOption {
+  key: JournalFilterKey;
+  label: string;
+}
+
+function useSafeBottomTabBarHeight(): number {
+  try {
+    return useBottomTabBarHeight();
+  } catch {
+    return 0;
+  }
+}
+
+function getModeMeta(
+  mode: JournalMode,
+  colors: ColorPalette,
+): { label: string; tone: BadgeTone; icon: React.ReactNode } {
+  switch (mode) {
+    case "examen":
+      return {
+        label: "Daily Examen",
+        tone: "primary",
+        icon: <BookOpen size={13} color={colors.accentPrimary} strokeWidth={2.1} />,
+      };
+    case "ignatian_discernment":
+      return {
+        label: "Discernment",
+        tone: "gold",
+        icon: <Compass size={13} color={colors.statusGold} strokeWidth={2.1} />,
+      };
+    case "spiritual_direction":
+      return {
+        label: "Spiritual Direction",
+        tone: "neutral",
+        icon: <Users size={13} color={colors.textSecondary} strokeWidth={2.1} />,
+      };
+  }
+}
+
+function getMoodMeta(
+  mood: ConsolationState,
+  colors: ColorPalette,
+): { label: string; tone: BadgeTone; icon: React.ReactNode } {
+  switch (mood) {
+    case "consolation":
+      return {
+        label: "Consolation",
+        tone: "success",
+        icon: <Sun size={13} color={colors.statusSuccess} strokeWidth={2.1} />,
+      };
+    case "desolation":
+      return {
+        label: "Desolation",
+        tone: "warning",
+        icon: <CloudRain size={13} color={colors.statusWarning} strokeWidth={2.1} />,
+      };
+    case "neutral":
+      return {
+        label: "Neutral",
+        tone: "neutral",
+        icon: <Minus size={13} color={colors.textSecondary} strokeWidth={2.1} />,
+      };
+  }
+}
+
+function formatEntryDate(isoDate: string): string {
+  const parsed = parseLocalDateOrIso(isoDate);
+  if (!parsed) {
+    return isoDate;
+  }
+  return format(parsed, "EEE, MMM d, yyyy · h:mm a");
+}
+
+function entryMatchesQuery(entry: JournalEntry, normalizedQuery: string): boolean {
+  if (!normalizedQuery) {
+    return true;
+  }
+  const haystackParts: string[] = [
+    entry.title ?? "",
+    entry.directorGuidance ?? "",
+    formatEntryDate(entry.date),
+    entry.mode === "examen"
+      ? "daily examen"
+      : entry.mode === "ignatian_discernment"
+        ? "ignatian discernment"
+        : "spiritual direction",
+    entry.mood ?? "",
+    ...Object.values(entry.sections ?? {}),
+  ];
+  return haystackParts.join(" ").toLowerCase().includes(normalizedQuery);
+}
+
+export function JournalScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<JournalStackParamList, "JournalHome">>();
+  const { colors, type } = useTheme();
+  const { journalEntries, settings, triggerHaptic } = useAppStore();
+  const tabBarHeight = useSafeBottomTabBarHeight();
+
+  const profile = useMemo(
+    () => getTraditionProfile(settings.tradition),
+    [settings.tradition],
+  );
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const [activeFilter, setActiveFilter] = useState<JournalFilterKey>("all");
+
+  useEffect(() => {
+    if (
+      activeFilter === "ignatian_discernment" &&
+      !profile.features.showIgnatianDiscernment
+    ) {
+      setActiveFilter("all");
+    }
+  }, [activeFilter, profile.features.showIgnatianDiscernment]);
+
+  const filterChips = useMemo<FilterChipOption[]>(() => {
+    const chips: FilterChipOption[] = [
+      { key: "all", label: "All" },
+      { key: "examen", label: "Daily Examen" },
+    ];
+    if (profile.features.showIgnatianDiscernment) {
+      chips.push({ key: "ignatian_discernment", label: "Discernment" });
+    }
+    chips.push(
+      { key: "spiritual_direction", label: "Direction" },
+      { key: "consolation", label: "Consolation" },
+      { key: "desolation", label: "Desolation" },
+    );
+    return chips;
+  }, [profile.features.showIgnatianDiscernment]);
+
+  const effectiveFilter: JournalFilterKey =
+    activeFilter === "ignatian_discernment" && !profile.features.showIgnatianDiscernment
+      ? "all"
+      : activeFilter;
+
+  const filteredEntries = useMemo(() => {
+    const normalizedQuery = searchQuery.trim().toLowerCase();
+    return journalEntries.filter((entry) => {
+      if (effectiveFilter === "examen" && entry.mode !== "examen") {
+        return false;
+      }
+      if (
+        effectiveFilter === "ignatian_discernment" &&
+        entry.mode !== "ignatian_discernment"
+      ) {
+        return false;
+      }
+      if (
+        effectiveFilter === "spiritual_direction" &&
+        entry.mode !== "spiritual_direction"
+      ) {
+        return false;
+      }
+      if (effectiveFilter === "consolation" && entry.mood !== "consolation") {
+        return false;
+      }
+      if (effectiveFilter === "desolation" && entry.mood !== "desolation") {
+        return false;
+      }
+      return entryMatchesQuery(entry, normalizedQuery);
+    });
+  }, [effectiveFilter, journalEntries, searchQuery]);
+
+  const handleComposeNew = useCallback(() => {
+    triggerHaptic("light");
+    const initialMode: JournalMode =
+      effectiveFilter === "ignatian_discernment" &&
+      profile.features.showIgnatianDiscernment
+        ? "ignatian_discernment"
+        : effectiveFilter === "spiritual_direction"
+          ? "spiritual_direction"
+          : "examen";
+    navigation.navigate("JournalEditor", { initialMode });
+  }, [effectiveFilter, navigation, profile.features.showIgnatianDiscernment, triggerHaptic]);
+
+  const handleWriteExamen = useCallback(() => {
+    triggerHaptic("light");
+    navigation.navigate("JournalEditor", { initialMode: "examen" });
+  }, [navigation, triggerHaptic]);
+
+  const handleSelectEntry = useCallback(
+    (entryId: string) => {
+      triggerHaptic("selection");
+      navigation.navigate("JournalDetail", { entryId });
+    },
+    [navigation, triggerHaptic],
+  );
+
+  const handleSelectFilter = useCallback(
+    (key: JournalFilterKey) => {
+      triggerHaptic("selection");
+      setActiveFilter(key);
+    },
+    [triggerHaptic],
+  );
+
+  const renderChipIcon = useCallback(
+    (key: JournalFilterKey, isSelected: boolean) => {
+      const iconColor = isSelected ? colors.onAccentFill : colors.textSecondary;
+      if (key === "consolation") {
+        return <Sun size={14} color={iconColor} strokeWidth={2.1} />;
+      }
+      if (key === "desolation") {
+        return <CloudRain size={14} color={iconColor} strokeWidth={2.1} />;
+      }
+      return null;
+    },
+    [colors.onAccentFill, colors.textSecondary],
+  );
+
+  const renderEntryCard = useCallback(
+    ({ item }: ListRenderItemInfo<JournalEntry>) => {
+      const formattedDate = formatEntryDate(item.date);
+      const modeMeta = getModeMeta(item.mode, colors);
+      const moodMeta = item.mood ? getMoodMeta(item.mood, colors) : null;
+      const preview = journalEntryPreview(item, 150);
+      const heading = item.title?.trim();
+
+      const accessibilitySummary = [
+        heading || modeMeta.label,
+        formattedDate,
+        moodMeta ? moodMeta.label : null,
+        preview || null,
+      ]
+        .filter(Boolean)
+        .join(". ");
+
+      return (
+        <Card
+          onPress={() => handleSelectEntry(item.id)}
+          padding="md"
+          accessibilityLabel={accessibilitySummary}
+          accessibilityHint="Opens full journal entry"
+        >
+          <View style={styles.cardBody}>
+            <View style={styles.cardTopRow}>
+              <Text
+                style={[type.caption, styles.dateText, { color: colors.textTertiary }]}
+                numberOfLines={1}
+              >
+                {formattedDate}
+              </Text>
+              <ChevronRight
+                size={18}
+                color={colors.textTertiary}
+                strokeWidth={2}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+            </View>
+
+            <View style={styles.badgesRow}>
+              <Badge label={modeMeta.label} tone={modeMeta.tone} icon={modeMeta.icon} />
+              {moodMeta ? (
+                <Badge label={moodMeta.label} tone={moodMeta.tone} icon={moodMeta.icon} />
+              ) : null}
+            </View>
+
+            {heading ? (
+              <Text
+                style={[type.cardTitle, { color: colors.textPrimary }]}
+                numberOfLines={2}
+              >
+                {heading}
+              </Text>
+            ) : null}
+
+            {preview ? (
+              <Text
+                style={[
+                  type.body,
+                  { color: heading ? colors.textSecondary : colors.textPrimary },
+                ]}
+                numberOfLines={3}
+              >
+                {preview}
+              </Text>
+            ) : null}
+          </View>
+        </Card>
+      );
+    },
+    [colors, handleSelectEntry, type],
+  );
+
+  const isFilteredEmpty =
+    journalEntries.length > 0 && filteredEntries.length === 0;
+
+  return (
+    <Screen
+      scrollable={false}
+      edges={["top", "left", "right"]}
+      keyboardAvoiding={false}
+    >
+      {/* Editorial Serif Header + Single Top-Right Compose Button */}
+      <View style={styles.headerRow}>
+        <View style={styles.headerTitleColumn}>
+          <Text
+            accessibilityRole="header"
+            style={[type.screenTitle, { color: colors.textPrimary }]}
+          >
+            Spiritual Journal
+          </Text>
+          <Text style={[type.subhead, { color: colors.textSecondary }]}>
+            {journalEntries.length === 0
+              ? profile.terminology.journalExamenTitle
+              : `${journalEntries.length} ${
+                  journalEntries.length === 1 ? "reflection" : "reflections"
+                } · private on this device`}
+          </Text>
+        </View>
+
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="New journal entry"
+          accessibilityHint="Opens the spiritual journal editor"
+          accessibilityState={{ disabled: false }}
+          onPress={handleComposeNew}
+          style={({ pressed }) => [
+            styles.newButton,
+            {
+              backgroundColor: colors.accentFill,
+              opacity: pressed ? 0.78 : 1,
+              transform: [{ scale: pressed ? 0.97 : 1 }],
+            },
+          ]}
+        >
+          <Plus
+            size={18}
+            color={colors.onAccentFill}
+            strokeWidth={2.4}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          />
+          <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>New</Text>
+        </Pressable>
+      </View>
+
+      {/* Search Bar */}
+      <View
+        style={[
+          styles.searchContainer,
+          {
+            backgroundColor: colors.bgSurface,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <Search
+          size={18}
+          color={colors.textTertiary}
+          strokeWidth={2}
+          accessibilityElementsHidden
+          importantForAccessibility="no-hide-descendants"
+        />
+        <TextInput
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          placeholder="Search reflections, graces, or counsel…"
+          placeholderTextColor={colors.textTertiary}
+          accessibilityLabel="Search journal entries"
+          returnKeyType="search"
+          autoCorrect={false}
+          importantForAutofill="no"
+          style={[type.body, styles.searchInput, { color: colors.textPrimary }]}
+        />
+        {searchQuery.length > 0 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="Clear search"
+            accessibilityState={{ disabled: false }}
+            onPress={() => {
+              triggerHaptic("selection");
+              setSearchQuery("");
+            }}
+            style={({ pressed }) => [
+              styles.clearSearchButton,
+              { opacity: pressed ? 0.65 : 1 },
+            ]}
+          >
+            <X size={18} color={colors.textSecondary} strokeWidth={2.2} />
+          </Pressable>
+        ) : null}
+      </View>
+
+      {/* Horizontal Scrollable Filter Chips */}
+      <View style={styles.chipsWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.chipsContent}
+          keyboardShouldPersistTaps="handled"
+        >
+          {filterChips.map((chip) => {
+            const isSelected = effectiveFilter === chip.key;
+            const chipIcon = renderChipIcon(chip.key, isSelected);
+            return (
+              <Pressable
+                key={chip.key}
+                accessibilityRole="button"
+                accessibilityLabel={chip.label}
+                accessibilityState={{ selected: isSelected }}
+                onPress={() => handleSelectFilter(chip.key)}
+                style={({ pressed }) => [
+                  styles.chip,
+                  {
+                    backgroundColor: isSelected
+                      ? colors.accentFill
+                      : colors.bgSurface,
+                    borderColor: isSelected
+                      ? colors.accentFill
+                      : colors.borderSubtle,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                {chipIcon}
+                <Text
+                  style={[
+                    type.subhead,
+                    styles.chipLabel,
+                    {
+                      color: isSelected
+                        ? colors.onAccentFill
+                        : colors.textSecondary,
+                      fontWeight: isSelected ? "600" : "500",
+                    },
+                  ]}
+                >
+                  {chip.label}
+                </Text>
+              </Pressable>
+            );
+          })}
+        </ScrollView>
+      </View>
+
+      {/* Single Vertical FlatList with Bottom Tab-Bar Clearance */}
+      <FlatList
+        data={filteredEntries}
+        keyExtractor={(item) => item.id}
+        renderItem={renderEntryCard}
+        style={styles.list}
+        contentContainerStyle={[
+          styles.listContent,
+          { paddingBottom: tabBarHeight + spacing.xxl },
+        ]}
+        showsVerticalScrollIndicator={false}
+        keyboardShouldPersistTaps="handled"
+        keyboardDismissMode="on-drag"
+        ListEmptyComponent={
+          <EmptyState
+            icon={
+              isFilteredEmpty ? (
+                <Search size={28} color={colors.accentPrimary} strokeWidth={1.9} />
+              ) : (
+                <BookOpen size={28} color={colors.accentPrimary} strokeWidth={1.9} />
+              )
+            }
+            title={
+              isFilteredEmpty
+                ? "No Matching Reflections"
+                : "Your Spiritual Journal is Quiet"
+            }
+            description={
+              isFilteredEmpty
+                ? "No entries matched your current search or filter. Adjust your search above or start a fresh reflection."
+                : "Pause at day's end to trace God's quiet graces, record discernment, or note counsel from spiritual direction. Everything stays strictly on this device."
+            }
+            actionLabel="Write Today's Examen"
+            onAction={handleWriteExamen}
+          />
+        }
+      />
+    </Screen>
+  );
+}
+
+export default JournalScreen;
+
+const styles = StyleSheet.create({
+  headerRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+    marginBottom: spacing.md,
+  },
+  headerTitleColumn: {
+    flex: 1,
+    gap: spacing.xs,
+  },
+  newButton: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    minHeight: layout.minTouchTarget,
+    minWidth: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    flexShrink: 0,
+  },
+  searchContainer: {
+    flexDirection: "row",
+    alignItems: "center",
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    gap: spacing.sm,
+    marginBottom: spacing.md,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    paddingVertical: spacing.sm,
+  },
+  clearSearchButton: {
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+    borderRadius: radii.pill,
+  },
+  chipsWrapper: {
+    marginBottom: spacing.md,
+    marginHorizontal: -spacing.lg,
+  },
+  chipsContent: {
+    paddingHorizontal: spacing.lg,
+    gap: spacing.sm,
+    alignItems: "center",
+  },
+  chip: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  chipLabel: {
+    includeFontPadding: false,
+  },
+  list: {
+    flex: 1,
+  },
+  listContent: {
+    flexGrow: 1,
+    gap: spacing.md,
+    paddingTop: spacing.xs,
+  },
+  cardBody: {
+    gap: spacing.sm,
+  },
+  cardTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  dateText: {
+    flex: 1,
+  },
+  badgesRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+});

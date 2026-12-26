@@ -1,42 +1,35 @@
 import { createNavigationContainerRef } from "@react-navigation/native";
 
-export type RootStackParamList = {
-  Dashboard: undefined;
-  ConditionsChecklist: undefined;
-  IndulgenceChecklist: undefined;
-  Settings: undefined;
-  ExamenIntro: undefined;
-  ExamenList: undefined;
-  ExamenQuestion: { questionIndex: number };
-  ExamenResults: undefined;
-  ActOfContrition: undefined;
-  ExamenComplete: undefined;
-  ConfessionList: undefined;
-  AddSin: undefined;
-  JournalHome: undefined;
-  NewEntry: { entryId?: string } | undefined;
-  EntryDetail: { entryId: string };
-};
-
-export type RootTabName = "HomeTab" | "ExamineTab" | "ConfessionTab" | "JournalTab";
+import type { RootStackParamList } from "./types";
 
 export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
-export const navigate = <T extends keyof RootStackParamList>(screen: T, params?: RootStackParamList[T]) => {
-  if (navigationRef.isReady()) {
-    (navigationRef.navigate as any)(screen, params);
-  }
-};
-
-export const navigateToTab = (tab: RootTabName, screen?: string, params?: Record<string, unknown>) => {
+export function routeFromNotification(target: "today" | "confess" | "journal_new"): void {
   if (!navigationRef.isReady()) {
     return;
   }
 
-  if (screen) {
-    (navigationRef.navigate as any)(tab, { screen, params });
+  if (target === "journal_new") {
+    navigationRef.navigate("MainTabs", {
+      screen: "JournalTab",
+      params: {
+        screen: "JournalEditor",
+        params: { initialMode: "examen" },
+      },
+    });
     return;
   }
 
-  (navigationRef.navigate as any)(tab);
-};
+  if (target === "confess") {
+    navigationRef.navigate("MainTabs", {
+      screen: "ConfessTab",
+      params: { screen: "ConfessHome" },
+    });
+    return;
+  }
+
+  navigationRef.navigate("MainTabs", {
+    screen: "TodayTab",
+    params: { screen: "TodayHome" },
+  });
+}
