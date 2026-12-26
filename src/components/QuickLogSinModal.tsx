@@ -1060,6 +1060,13 @@ export function QuickLogSinModal({
         transparent={!isIos}
         animationType="slide"
         statusBarTranslucent={!isIos}
+        supportedOrientations={[
+          "portrait",
+          "portrait-upside-down",
+          "landscape",
+          "landscape-left",
+          "landscape-right",
+        ]}
         onRequestClose={onClose}
       >
         {isIos ? (

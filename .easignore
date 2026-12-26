@@ -1,9 +1,13 @@
-# Exclude build/dev artifacts, docs site, tests, and any sensitive local files from EAS uploads
+# Exclude build/dev artifacts, docs site, store notes, tests, and any sensitive local files from EAS uploads
 node_modules/
 .git/
 dist/
 web-build/
 docs/
+STORE_SUBMISSION.md
+src/__tests__/
+jest.config.js
+jest.setup.ts
 coverage/
 .vscode/
 .expo/

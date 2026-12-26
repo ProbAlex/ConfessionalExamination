@@ -1,5 +1,6 @@
 import React, { useEffect, useState } from "react";
 import {
+  Alert,
   Linking,
   Modal,
   Platform,
@@ -105,8 +106,27 @@ export function MortalDiscernmentModal({
     onClose();
   };
 
-  const openExternalLink = (url: string) => {
-    void Linking.openURL(url).catch(() => undefined);
+  const openExternalLink = async (url: string, fallbackUrl?: string) => {
+    try {
+      const supported = await Linking.canOpenURL(url);
+      if (supported) {
+        await Linking.openURL(url);
+        return;
+      }
+      if (fallbackUrl) {
+        await Linking.openURL(fallbackUrl);
+        return;
+      }
+      Alert.alert(
+        "Support Resources",
+        "Call or text 988 (US & Canada) or visit 988lifeline.org / findahelpline.com for confidential 24/7 support.",
+      );
+    } catch {
+      Alert.alert(
+        "Support Resources",
+        "Call or text 988 (US & Canada) or visit 988lifeline.org / findahelpline.com for confidential 24/7 support.",
+      );
+    }
   };
 
   const gravityHint =
@@ -247,7 +267,9 @@ export function MortalDiscernmentModal({
                     accessibilityRole="link"
                     accessibilityLabel="Call or text 988 Suicide and Crisis Lifeline"
                     accessibilityHint="Opens phone dialer to 988"
-                    onPress={() => openExternalLink("tel:988")}
+                    onPress={() => {
+                      void openExternalLink("tel:988", "https://988lifeline.org");
+                    }}
                     style={({ pressed }) => [
                       styles.crisisLinkRow,
                       {
@@ -471,6 +493,13 @@ export function MortalDiscernmentModal({
       transparent={!isIos}
       animationType="slide"
       statusBarTranslucent={!isIos}
+      supportedOrientations={[
+        "portrait",
+        "portrait-upside-down",
+        "landscape",
+        "landscape-left",
+        "landscape-right",
+      ]}
       onRequestClose={onClose}
     >
       {isIos ? (

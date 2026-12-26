@@ -6,7 +6,7 @@
     <title>Privacy Policy — Confessitron</title>
     <meta
       name="description"
-      content="Privacy Policy for Confessitron (com.dialalex.confessitron). Zero data collected, zero accounts, zero analytics, zero ads, zero cloud sync, and zero network requests."
+      content="Privacy Policy for Confessitron (com.dialalex.confessitron). Local-only confession preparation: zero user data collected, zero accounts, zero analytics, zero ads, and zero cloud sync."
     />
     <meta name="theme-color" content="#FAF7F2" media="(prefers-color-scheme: light)" />
     <meta name="theme-color" content="#12100F" media="(prefers-color-scheme: dark)" />
@@ -77,8 +77,8 @@
             <span class="pledge-desc">No third-party tracking SDKs, telemetry, crash beacons, or advertising networks.</span>
           </li>
           <li class="pledge-item">
-            <span class="pledge-title">Zero Cloud Sync &amp; Network Requests</span>
-            <span class="pledge-desc">Confessitron makes no network requests during use and runs no cloud backend.</span>
+            <span class="pledge-title">Zero Cloud Sync</span>
+            <span class="pledge-desc">Confessitron runs no user backend and never uploads your personal or spiritual data.</span>
           </li>
         </ul>
       </section>
@@ -96,8 +96,11 @@
           <li>Crash diagnostics, behavioral telemetry, or third-party attribution metrics.</li>
         </ul>
         <p>
-          For Apple App Store Privacy Nutrition Labels and Google Play Data Safety disclosures, Confessitron
-          collects <strong>no data</strong> and shares <strong>no data</strong> with third parties.
+          For Apple App Store Privacy Nutrition Labels, Confessitron collects <strong>no user data</strong>
+          and shares <strong>no data</strong> with third parties. To deliver stability and bug-fix updates via
+          Expo Updates (<code>u.expo.dev</code>), the app may perform an anonymous update check on launch that
+          sends only the installed app version, platform, and a random non-personal installation identifier —
+          never your name, account, confession list, examination responses, or journal notes.
         </p>
 
         <h2>2. Local-Only Device Storage &amp; Disabled Android Auto Backup</h2>
@@ -108,9 +111,10 @@
         </p>
         <p>
           Because confession preparation and spiritual journaling are deeply personal, Confessitron explicitly
-          disables Android Auto Backup (<code>android:allowBackup="false"</code> and
-          <code>android:fullBackupContent="false"</code>) as well as secure-storage cloud backup so that your
-          private entries are not silently uploaded to external cloud backup services.
+          disables Android Auto Backup (<code>android:allowBackup="false"</code>,
+          <code>android:fullBackupContent="false"</code>, and Android 12+ <code>dataExtractionRules</code>
+          excluding both cloud backup and device-to-device transfer) as well as secure-storage cloud backup so
+          that your private entries are not silently uploaded to external backup services.
         </p>
 
         <h2>3. Biometric &amp; Device Passcode Protection</h2>
@@ -158,8 +162,8 @@
         <h2>7. Children's Privacy</h2>
         <p>
           Confessitron includes an optional Kid / First Confession Mode designed for use with a parent or
-          guardian. Because Confessitron collects zero data from any user of any age and operates strictly
-          offline with no accounts or network connections, no personal information from children is ever
+          guardian. Because Confessitron collects zero personal data from any user of any age and operates
+          without accounts, cloud profiles, or tracking, no personal information from children is ever
           collected, stored remotely, or shared.
         </p>
 
@@ -168,8 +172,8 @@
           You have complete, immediate control over everything stored on your device. You can permanently erase
           all local Confessitron data — including your sin list, confession history, penance records, journal
           entries, and preferences — at any time inside the app under
-          <strong>Settings &rarr; Data &amp; Privacy</strong>. Uninstalling the app from your device also
-          removes its local app data.
+          <strong>Settings &rarr; Data, Export &amp; About &rarr; Manage Local Data</strong>. Uninstalling the
+          app from your device also removes its local app data.
         </p>
 
         <h2>9. Changes to This Policy</h2>

@@ -30,11 +30,7 @@
           },
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryFileTimestamp",
-            "NSPrivacyAccessedAPITypeReasons": ["C617.1", "0A2A.1", "3B52.1"]
-          },
-          {
-            "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategoryDiskSpace",
-            "NSPrivacyAccessedAPITypeReasons": ["E174.1", "85F4.1"]
+            "NSPrivacyAccessedAPITypeReasons": ["C617.1"]
           },
           {
             "NSPrivacyAccessedAPIType": "NSPrivacyAccessedAPICategorySystemBootTime",
@@ -45,6 +41,13 @@
     },
     "android": {
       "package": "com.dialalex.confessitron",
+      "blockedPermissions": [
+        "android.permission.READ_MEDIA_IMAGES",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE",
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.WRITE_SETTINGS"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/adaptive-icon-foreground.png",
         "backgroundImage": "./assets/adaptive-icon-background.png",
@@ -73,20 +76,21 @@
         {
           "icon": "./assets/notification-icon.png",
           "color": "#7B1F2E",
-          "defaultChannel": "confessitron_reminders"
+          "defaultChannel": "confessitron_reminders",
+          "enableRemoteNotifications": false
         }
       ],
       [
         "expo-secure-store",
         {
           "configureAndroidBackup": false,
-          "faceIDPermission": "Confessitron uses Face ID to protect your private confession preparation and journal."
+          "faceIDPermission": "Confessitron uses Face ID to lock and protect your private examination of conscience, confession list, and spiritual journal on this device."
         }
       ],
       [
         "expo-local-authentication",
         {
-          "faceIDPermission": "Confessitron uses Face ID to unlock your private confession preparation and spiritual journal."
+          "faceIDPermission": "Confessitron uses Face ID to lock and protect your private examination of conscience, confession list, and spiritual journal on this device."
         }
       ],
       "expo-font",

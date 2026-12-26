@@ -50,7 +50,9 @@ export function AppLockGate({ children }: AppLockGateProps) {
   );
   const [isAuthenticating, setIsAuthenticating] = useState(false);
   const [authNotice, setAuthNotice] = useState<string | null>(null);
-  const [capabilityLabel, setCapabilityLabel] = useState<string>("Face ID / Passcode");
+  const [capabilityLabel, setCapabilityLabel] = useState<string>(
+    Platform.OS === "ios" ? "Face ID / Passcode" : "Biometrics / Passcode",
+  );
 
   const mountedRef = useRef(true);
   const isAuthenticatingRef = useRef(false);
@@ -322,7 +324,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
 
             <View style={styles.actionWrap}>
               <Button
-                title="Unlock with Face ID / Passcode"
+                title={`Unlock with ${capabilityLabel}`}
                 variant="primary"
                 size="lg"
                 fullWidth
@@ -337,7 +339,7 @@ export function AppLockGate({ children }: AppLockGateProps) {
                     strokeWidth={2.2}
                   />
                 }
-                accessibilityLabel="Unlock with Face ID or Passcode"
+                accessibilityLabel={`Unlock with ${capabilityLabel}`}
               />
             </View>
           </View>

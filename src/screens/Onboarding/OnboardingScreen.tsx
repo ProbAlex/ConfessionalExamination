@@ -98,7 +98,9 @@ export function OnboardingScreen({ navigation }: Props) {
 
   const [step, setStep] = useState<StepNumber>(1);
   const [appLockEnabled, setAppLockEnabled] = useState(settings.appLockEnabled);
-  const [biometricLabel, setBiometricLabel] = useState("Face ID / Passcode");
+  const [biometricLabel, setBiometricLabel] = useState(
+    Platform.OS === "ios" ? "Face ID / Passcode" : "Biometrics / Passcode",
+  );
   const [biometricAvailable, setBiometricAvailable] = useState(false);
   const [appLockNotice, setAppLockNotice] = useState<string | null>(null);
 
@@ -139,8 +141,8 @@ export function OnboardingScreen({ navigation }: Props) {
       setBiometricAvailable(false);
       setAppLockNotice(
         Platform.OS === "web"
-          ? "Biometric App Lock is available on iOS and Android devices."
-          : "Enable Face ID, Touch ID, or a device passcode in system settings first.",
+          ? "Biometric App Lock is available on mobile devices."
+          : "Enable biometrics or a device passcode in system settings first.",
       );
       setAppLockEnabled(false);
       return;
@@ -418,7 +420,7 @@ export function OnboardingScreen({ navigation }: Props) {
                   true: colors.accentFill,
                 }}
                 thumbColor={colors.bgSurface}
-                accessibilityLabel="Enable App Lock with Face ID or Passcode"
+                accessibilityLabel={`Enable App Lock with ${biometricLabel}`}
               />
             </View>
 
@@ -519,8 +521,8 @@ export function OnboardingScreen({ navigation }: Props) {
                   </Text>
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Kid-friendly iPad &amp; iPhone mode with gentle language for ages 7–12
-                  and zero adult examination topics.
+                  Gentle language for ages 7–12 on tablets and phones, hiding adult
+                  examination topics.
                 </Text>
               </View>
 

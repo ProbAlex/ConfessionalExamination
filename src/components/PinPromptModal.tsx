@@ -25,6 +25,8 @@ export interface PinPromptModalProps {
   errorMessage?: string | null;
   onSubmit: (pin: string) => void | Promise<void>;
   onCancel: () => void;
+  onForgotPin?: () => void | Promise<void>;
+  forgotPinLabel?: string;
 }
 
 const PIN_LENGTH = 4;
@@ -42,6 +44,8 @@ export function PinPromptModal({
   errorMessage,
   onSubmit,
   onCancel,
+  onForgotPin,
+  forgotPinLabel = "Forgot PIN? Verify with Device Passcode",
 }: PinPromptModalProps) {
   const { colors, type } = useTheme();
   const insets = useSafeAreaInsets();
@@ -449,6 +453,37 @@ export function PinPromptModal({
                 </Pressable>
               </View>
             </View>
+
+            {mode !== "set" && onForgotPin ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={forgotPinLabel}
+                accessibilityState={{ disabled: isSubmitting }}
+                disabled={isSubmitting}
+                onPress={() => {
+                  void onForgotPin();
+                }}
+                style={({ pressed }) => [
+                  {
+                    marginTop: spacing.lg,
+                    minHeight: layout.minTouchTarget,
+                    paddingHorizontal: spacing.md,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: isSubmitting ? 0.45 : pressed ? 0.7 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    type.subhead,
+                    { color: colors.accentPrimary, fontWeight: "600", textAlign: "center" },
+                  ]}
+                >
+                  {forgotPinLabel}
+                </Text>
+              </Pressable>
+            ) : null}
           </View>
         </ScrollView>
       </View>

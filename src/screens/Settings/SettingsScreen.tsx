@@ -310,7 +310,7 @@ export function SettingsScreen() {
   // Live hardware & OS permission states
   const [biometric, setBiometric] = useState<BiometricCapability>({
     available: false,
-    label: "Face ID / Passcode",
+    label: Platform.OS === "ios" ? "Face ID / Passcode" : "Biometrics / Passcode",
   });
   const [notifPermission, setNotifPermission] =
     useState<NotificationPermissionState>("undetermined");
@@ -423,6 +423,39 @@ export function SettingsScreen() {
     },
     [pinFlow, showToast, triggerHaptic, updateSettings],
   );
+
+  const handleForgotPin = useCallback(async () => {
+    setPinError(null);
+    const auth = await authenticateUser("Verify your identity to reset the Parent PIN");
+    if (!auth.success) {
+      setPinError(auth.error ?? "Device authentication was not completed.");
+      return;
+    }
+
+    await clearKidModePin();
+    await updateSettings({ hasKidModePin: false });
+    triggerHaptic("success");
+
+    if (pinFlow.kind === "verify_for_change") {
+      setPinFlow({
+        kind: "set_new",
+        title: "Set New Parent PIN",
+        subtitle: "Your previous PIN was reset. Choose a new 4-digit PIN.",
+      });
+      return;
+    }
+
+    if (pinFlow.kind === "verify_for_action") {
+      const nextAction = pinFlow.onVerified;
+      setPinFlow({ kind: "none" });
+      showToast("Parent PIN reset via device authentication");
+      await nextAction();
+      return;
+    }
+
+    setPinFlow({ kind: "none" });
+    showToast("Parent PIN removed via device authentication");
+  }, [pinFlow, showToast, triggerHaptic, updateSettings]);
 
   // ─── Section 1 Handlers: Tradition, Rite, Contrition, Vocations, Date ─────
 
@@ -577,7 +610,7 @@ export function SettingsScreen() {
       if (currentStatus === "unavailable") {
         showNotice(
           "Notifications Unavailable",
-          "Scheduled local reminders are available on iOS and Android devices.",
+          "Scheduled local reminders are unavailable on this device right now.",
         );
         return;
       }
@@ -1278,7 +1311,7 @@ export function SettingsScreen() {
       {/* ─── SECTION 2: KID MODE & IPAD FAMILY LOCK ─────────────────────────── */}
       <View style={styles.sectionBlock}>
         <SectionHeader
-          title="Kid Mode & iPad Family Lock"
+          title="Kid Mode & Family Lock"
           subtitle="Age-appropriate guidance for First Confession and family devices"
         />
 
@@ -2306,7 +2339,7 @@ export function SettingsScreen() {
                 {versionDisplay}
               </Text>
               <Badge
-                label="100% Free · Local-Only · Zero Data Collected"
+                label="Local-Only · Private · Zero Data Collected"
                 tone="primary"
               />
             </View>
@@ -2449,6 +2482,12 @@ export function SettingsScreen() {
         subtitle={pinModalProps.subtitle}
         errorMessage={pinError}
         onSubmit={handlePinSubmit}
+        onForgotPin={
+          biometric.available && Platform.OS !== "web"
+            ? handleForgotPin
+            : undefined
+        }
+        forgotPinLabel={`Forgot PIN? Verify with ${biometric.label}`}
         onCancel={() => {
           setPinError(null);
           setPinFlow({ kind: "none" });
