@@ -1,3 +1,4 @@
+/// <reference types="jest" />
 import "@testing-library/react-native";
 
 jest.mock("@react-native-async-storage/async-storage", () => {
