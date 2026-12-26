@@ -1,0 +1,18 @@
+# Exclude build/dev artifacts, docs site, tests, and any sensitive local files from EAS uploads
+node_modules/
+.git/
+dist/
+web-build/
+docs/
+coverage/
+.vscode/
+.expo/
+.env
+.env.*
+.env.eas-simulator
+*.p8
+*.p12
+*.mobileprovision
+credentials.json
+*.log
+.DS_Store
