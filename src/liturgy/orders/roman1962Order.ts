@@ -629,15 +629,11 @@ export function buildRoman1962Order(
       speakerLabel: "Priest & Server",
       posture: "kneel",
       postureLabel: "Kneel (Stand at Sung Mass)",
-      title: includeGloria ? "Ite, Missa Est" : "Ite, Missa Est / Benedicamus Domino",
-      text: includeGloria
-        ? "P: The Lord be with you. S: And with thy spirit.\nP: Go, the Mass is ended. S: Thanks be to God."
-        : "P: The Lord be with you. S: And with thy spirit.\nP: Go, the Mass is ended (or 'Let us bless the Lord' when Benedicamus Domino is prescribed). S: Thanks be to God.",
+      title: "Ite, Missa Est",
+      text: "P: The Lord be with you. S: And with thy spirit.\nP: Go, the Mass is ended. S: Thanks be to God.\n(Under the 1960 Code of Rubrics #507, 'Ite, missa est' is always said unless another liturgical function immediately follows the Mass—such as a procession or the Holy Thursday reposition—in which case 'Benedicamus Domino' is used, or 'Requiescant in pace' at Requiem Masses.)",
       parallelText: day.isEastertide
         ? "Ite, missa est, alleluia, alleluia. — Deo gratias, alleluia, alleluia."
-        : includeGloria
-          ? "Ite, missa est. — Deo gratias."
-          : "Ite, missa est / Benedicamus Domino. — Deo gratias.",
+        : "Ite, missa est. — Deo gratias.",
     },
     {
       id: "tlm-blessing",

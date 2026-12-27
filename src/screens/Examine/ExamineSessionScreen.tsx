@@ -222,6 +222,7 @@ interface QuestionCardItemProps {
     noteValue: string,
     impliedCount?: number,
   ) => void;
+  onUpdateCircumstances: (questionId: string, text: string) => void;
   onOpenDiscernment: (question: ExamenQuestion) => void;
 }
 
@@ -238,14 +239,22 @@ const QuestionCardItem = memo(function QuestionCardItem({
   onToggleSeverity,
   onAdjustCount,
   onToggleFrequencyNote,
+  onUpdateCircumstances,
   onOpenDiscernment,
 }: QuestionCardItemProps) {
   const { colors, type } = useTheme();
   const [noteOpen, setNoteOpen] = useState(isGuidedCard && Boolean(question.pastoralNote));
+  const [circumstancesOpen, setCircumstancesOpen] = useState(
+    Boolean(response?.circumstances),
+  );
 
   useEffect(() => {
     setNoteOpen(isGuidedCard && Boolean(question.pastoralNote));
   }, [question.id, question.pastoralNote, isGuidedCard]);
+
+  useEffect(() => {
+    setCircumstancesOpen(Boolean(response?.circumstances));
+  }, [question.id]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const selectedSeverity = response?.severity ?? null;
   const isSelected = selectedSeverity !== null;
@@ -644,6 +653,61 @@ const QuestionCardItem = memo(function QuestionCardItem({
           </Text>
         )
       ) : null}
+
+      {/* Optional Circumstances / Context Disclosure (CCC §1456) */}
+      {isSelected && !kidMode ? (
+        <View style={styles.circumstancesSection}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              circumstancesOpen
+                ? "Hide brief context or circumstances"
+                : "Add brief context or circumstances, optional"
+            }
+            accessibilityState={{ expanded: circumstancesOpen }}
+            onPress={() => setCircumstancesOpen((prev) => !prev)}
+            style={({ pressed }) => [
+              styles.circumstancesToggle,
+              { opacity: pressed ? 0.72 : 1 },
+            ]}
+          >
+            <Text style={[type.caption, { color: colors.accentPrimary, fontWeight: "600" }]}>
+              {circumstancesOpen
+                ? "Hide brief context / circumstances"
+                : response?.circumstances
+                  ? "Edit brief context / circumstances"
+                  : "+ Add brief context / circumstances (optional)"}
+            </Text>
+          </Pressable>
+
+          {circumstancesOpen ? (
+            <View style={styles.circumstancesInputWrap}>
+              <TextInput
+                value={response?.circumstances ?? ""}
+                onChangeText={(text) => onUpdateCircumstances(question.id, text)}
+                placeholder="Brief context if helpful (CCC §1456)..."
+                placeholderTextColor={colors.textTertiary}
+                multiline
+                autoCorrect={false}
+                importantForAutofill="no"
+                accessibilityLabel="Brief context or circumstances, optional"
+                style={[
+                  type.subhead,
+                  styles.circumstancesInput,
+                  {
+                    backgroundColor: colors.bgSurfaceSubtle,
+                    borderColor: colors.borderInteractive,
+                    color: colors.textPrimary,
+                  },
+                ]}
+              />
+              <Text style={[type.caption, { color: colors.textTertiary }]}>
+                Optional — note circumstances that change the nature of a grave sin (CCC §1456).
+              </Text>
+            </View>
+          ) : null}
+        </View>
+      ) : null}
     </View>
   );
 });
@@ -705,7 +769,15 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   const [activeCategoryId, setActiveCategoryId] = useState<string | null>(
     categories[0]?.id ?? null,
   );
-  const [cardIndex, setCardIndex] = useState(0);
+  const [cardIndex, setCardIndex] = useState(() => {
+    if (resumeDraft && examenDraft?.cardIndex !== undefined) {
+      return Math.max(
+        0,
+        Math.min(examenDraft.cardIndex, Math.max(0, flatQuestions.length - 1)),
+      );
+    }
+    return 0;
+  });
   const [discernmentQuestion, setDiscernmentQuestion] = useState<ExamenQuestion | null>(
     null,
   );
@@ -716,6 +788,8 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   const pendingJumpSectionIndexRef = useRef<number | null>(null);
   const responsesRef = useRef(responses);
   responsesRef.current = responses;
+  const cardIndexRef = useRef(cardIndex);
+  cardIndexRef.current = cardIndex;
   const hasInteractedRef = useRef(false);
   const skipBeforeRemoveSaveRef = useRef(false);
 
@@ -740,9 +814,9 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
     return { total, grave };
   }, [responses]);
 
-  // Auto-save draft whenever user changes responses (never deletes draft on open!)
+  // Auto-save draft whenever user changes responses or card position (never deletes draft on open!)
   useEffect(() => {
-    if (!hasInteractedRef.current || !settings.autoSaveExamenDraft) {
+    if (!settings.autoSaveExamenDraft) {
       return;
     }
 
@@ -750,17 +824,23 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
       (item) => item.severity !== null,
     ).length;
 
+    if (!hasInteractedRef.current && !(resumeDraft && activeCount > 0)) {
+      return;
+    }
+
     if (activeCount > 0) {
       void saveExamenDraft({
         updatedAt: new Date().toISOString(),
         presetId: preset,
         responses,
+        cardIndex,
       });
     } else if (resumeDraft || examenDraft?.presetId === preset) {
       void clearExamenDraft();
     }
   }, [
     responses,
+    cardIndex,
     settings.autoSaveExamenDraft,
     preset,
     resumeDraft,
@@ -784,6 +864,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
           updatedAt: new Date().toISOString(),
           presetId: preset,
           responses: current,
+          cardIndex: cardIndexRef.current,
         });
         showToast("Draft saved");
       }
@@ -803,6 +884,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
         updatedAt: new Date().toISOString(),
         presetId: preset,
         responses: current,
+        cardIndex: cardIndexRef.current,
       });
       showToast("Draft saved");
     }
@@ -939,6 +1021,26 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
       });
     },
     [triggerHaptic],
+  );
+
+  const handleUpdateCircumstances = useCallback(
+    (questionId: string, text: string) => {
+      hasInteractedRef.current = true;
+      setResponses((prev) => {
+        const existing = prev[questionId];
+        if (!existing || existing.severity === null) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [questionId]: {
+            ...existing,
+            circumstances: text.length > 0 ? text : undefined,
+          },
+        };
+      });
+    },
+    [],
   );
 
   const handleToggleViewMode = useCallback(() => {
@@ -1143,6 +1245,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
           onToggleSeverity={handleToggleSeverity}
           onAdjustCount={handleAdjustCount}
           onToggleFrequencyNote={handleToggleFrequencyNote}
+          onUpdateCircumstances={handleUpdateCircumstances}
           onOpenDiscernment={handleOpenDiscernment}
         />
       </View>
@@ -1154,6 +1257,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
       handleOpenDiscernment,
       handleToggleFrequencyNote,
       handleToggleSeverity,
+      handleUpdateCircumstances,
       responses,
       settings.kidModeEnabled,
       showCountPicker,
@@ -1545,6 +1649,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
                 onToggleSeverity={handleToggleSeverity}
                 onAdjustCount={handleAdjustCount}
                 onToggleFrequencyNote={handleToggleFrequencyNote}
+                onUpdateCircumstances={handleUpdateCircumstances}
                 onOpenDiscernment={handleOpenDiscernment}
               />
 
@@ -1944,6 +2049,27 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     alignItems: "center",
     justifyContent: "center",
+  },
+  circumstancesSection: {
+    gap: spacing.xs,
+  },
+  circumstancesToggle: {
+    minHeight: layout.minTouchTarget,
+    alignSelf: "flex-start",
+    justifyContent: "center",
+    paddingHorizontal: spacing.xs,
+  },
+  circumstancesInputWrap: {
+    gap: spacing.xs,
+  },
+  circumstancesInput: {
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    textAlignVertical: "top",
   },
   guidedScrollContent: {
     flexGrow: 1,

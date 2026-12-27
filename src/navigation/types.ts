@@ -1,6 +1,7 @@
 import type { NavigatorScreenParams } from "@react-navigation/native";
 
 import type {
+  CanonicalHourId,
   ExamenPresetId,
   ExamenResponse,
   JournalMode,
@@ -26,16 +27,23 @@ export type PrayStackParamList = {
   PrayHub: { initialSegment?: "liturgy" | "devotions" } | undefined;
   LiturgyFollowAlong: { dateKey?: string } | undefined;
   LiturgicalCalendar: { initialDateKey?: string } | undefined;
+  FastingCompanion: undefined;
   PrayerCompanion:
     | {
         initialMode?: PrayerCompanionMode;
         initialMysterySet?: RosaryMysterySetId;
+        openDirectory?: boolean;
       }
     | undefined;
-  DailyOffice: { initialHour?: "morning" | "midday" | "compline" } | undefined;
+  DailyOffice:
+    | {
+        /** Accepts full CanonicalHourId or legacy "morning" | "midday" aliases safely. */
+        initialHour?: CanonicalHourId | "morning" | "midday";
+      }
+    | undefined;
   LectioDivina: { dateKey?: string } | undefined;
   StationsOfTheCross: undefined;
-  Prayers: { initialPrayerId?: string } | undefined;
+  Prayers: { initialPrayerId?: string; initialCategory?: string } | undefined;
   KidGoodnightExamen: undefined;
 };
 
@@ -81,6 +89,6 @@ export type RootStackParamList = {
   Onboarding: undefined;
   MainTabs: NavigatorScreenParams<MainTabParamList> | undefined;
   BoothMode: undefined;
-  Settings: undefined;
+  Settings: { initialSection?: string } | undefined;
   CalmAnchor: undefined;
 };

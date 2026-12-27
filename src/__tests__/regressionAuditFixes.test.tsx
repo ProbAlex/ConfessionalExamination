@@ -321,13 +321,28 @@ describe("Audit Regression Verification — Critical, High, Theology & IP Fixes"
       appLockGraceSeconds: 0,
     });
 
-    let appStateHandler: ((nextState: AppStateStatus) => void) | null = null;
+    const listeners: Array<(nextState: AppStateStatus) => void> = [];
     const addListenerSpy = jest
       .spyOn(AppState, "addEventListener")
-      .mockImplementation((_type, listener) => {
-        appStateHandler = listener;
-        return { remove: jest.fn() };
+      .mockImplementation((type, listener) => {
+        if (type === "change") {
+          listeners.push(listener);
+        }
+        return {
+          remove: jest.fn(() => {
+            const idx = listeners.indexOf(listener);
+            if (idx >= 0) {
+              listeners.splice(idx, 1);
+            }
+          }),
+        };
       });
+
+    const emitAppState = (nextState: AppStateStatus) => {
+      for (const listener of [...listeners]) {
+        listener(nextState);
+      }
+    };
 
     try {
       await render(
@@ -358,10 +373,10 @@ describe("Audit Regression Verification — Critical, High, Theology & IP Fixes"
 
       // Simulate real iOS transition: active -> inactive -> background -> inactive -> active
       await act(async () => {
-        appStateHandler?.("inactive");
-        appStateHandler?.("background");
-        appStateHandler?.("inactive");
-        appStateHandler?.("active");
+        emitAppState("inactive");
+        emitAppState("background");
+        emitAppState("inactive");
+        emitAppState("active");
       });
 
       await waitFor(() => {

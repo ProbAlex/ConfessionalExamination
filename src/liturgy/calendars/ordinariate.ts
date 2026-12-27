@@ -103,7 +103,9 @@ const ORDINARIATE_PROPERS: OrdinariateProper[] = [
 
 const RANK_LABELS: Record<LiturgicalRank, string> = {
   solemnity: "Solemnity",
+  sunday: "Sunday",
   feast: "Feast",
+  commemoration: "Commemoration",
   memorial: "Obligatory Memorial",
   optional_memorial: "Optional Memorial",
   feria: "Feria",
@@ -130,14 +132,15 @@ function getOrdinariateEmberDay(
   if (diffEaster === 54) return "Ember Friday in Whitsun Week";
   if (diffEaster === 55) return "Ember Saturday in Whitsun Week";
 
-  const sept14 = makeLocalNoonDate(date.getFullYear(), 9, 14);
-  const sept14Dow = getDayOfWeek(sept14);
-  const daysToWed = (3 - sept14Dow + 7) % 7 || 7;
-  const septEmberWed = addCalendarDays(sept14, daysToWed);
-  const diffSept = diffCalendarDays(date, septEmberWed);
-  if (diffSept === 0) return "Ember Wednesday of September";
-  if (diffSept === 2) return "Ember Friday of September";
-  if (diffSept === 3) return "Ember Saturday of September";
+  // September Ember Days: Wed, Fri, Sat after the 3rd Sunday of September (1962 Code of Rubrics)
+  const sept1 = makeLocalNoonDate(date.getFullYear(), 9, 1);
+  const sept1Dow = getDayOfWeek(sept1);
+  const daysToFirstSunSept = (7 - sept1Dow) % 7;
+  const thirdSunSept = addCalendarDays(sept1, daysToFirstSunSept + 14);
+  const diffSept = diffCalendarDays(date, thirdSunSept);
+  if (diffSept === 3) return "Ember Wednesday of September";
+  if (diffSept === 5) return "Ember Friday of September";
+  if (diffSept === 6) return "Ember Saturday of September";
 
   const gaudete = addCalendarDays(advent1, 14);
   const diffGaudete = diffCalendarDays(date, gaudete);
@@ -232,7 +235,11 @@ export function computeOrdinariateDay(
     const weeksAfterTrinity = Math.floor(
       diffCalendarDays(date, trinitySunday) / 7,
     );
-    if (isSunday && rank === "solemnity" && title.includes("Ordinary Time")) {
+    if (
+      isSunday &&
+      (rank === "sunday" || rank === "solemnity") &&
+      title.includes("Ordinary Time")
+    ) {
       title = `${formatOrdinal(weeksAfterTrinity)} Sunday after Trinity`;
       subtitle = base.title;
     } else if (rank === "feria" && title.includes("Ordinary Time")) {

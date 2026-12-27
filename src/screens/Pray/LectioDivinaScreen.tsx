@@ -12,7 +12,9 @@ import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
+  Award,
   BookHeart,
+  Bookmark,
   BookOpen,
   CheckCircle2,
   ChevronLeft,
@@ -31,6 +33,7 @@ import {
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { DevotionScheduleModal } from "@/components/DevotionScheduleModal";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
 import { useAppStore } from "@/context/AppStoreContext";
@@ -39,7 +42,12 @@ import { getLiturgicalDay } from "@/liturgy/calendars";
 import { getScripturePassage } from "@/liturgy/lectionary/bible";
 import { getLectionaryForDay, getUsccbReadingsUrl } from "@/liturgy/lectionary/citations";
 import type { MainTabParamList, PrayStackParamList } from "@/navigation/types";
+import {
+  cancelContemplatioCompletionNotification,
+  scheduleContemplatioCompletionNotification,
+} from "@/services/notifications";
 import { layout, radii, spacing, ThemeProvider, useTheme } from "@/theme";
+import type { LectioDraft } from "@/types";
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<PrayStackParamList, "LectioDivina">,
@@ -125,7 +133,17 @@ interface InnerProps {
 
 function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
   const { colors, type } = useTheme();
-  const { settings, saveJournalEntry, triggerHaptic, showToast } = useAppStore();
+  const {
+    settings,
+    isHydrated,
+    lectioDraft,
+    saveLectioDraft,
+    clearLectioDraft,
+    saveJournalEntry,
+    isDevotionBookmarked,
+    triggerHaptic,
+    showToast,
+  } = useAppStore();
 
   const targetDate = useMemo(
     () => parseDateKeyToLocalNoon(route.params?.dateKey),
@@ -144,13 +162,25 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
     [lectionary.gospel.citation],
   );
 
+  const targetDateKey = day.dateKey;
+  const isBookmarked = isDevotionBookmarked("lectio", "lectio");
+
   const [stepIndex, setStepIndex] = useState<LectioStepIndex>(0);
-  const [highlightedVerseKeys, setHighlightedVerseKeys] = useState<string[]>([]);
+  const [highlightedVerseKeys, setHighlightedVerseKeys] = useState<string[]>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.highlightedVerseKeys : [],
+  );
   const [customPhrase, setCustomPhrase] = useState<string>("");
-  const [meditatioText, setMeditatioText] = useState<string>("");
-  const [oratioText, setOratioText] = useState<string>("");
+  const [meditatioText, setMeditatioText] = useState<string>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.meditatio : "",
+  );
+  const [oratioText, setOratioText] = useState<string>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.oratio : "",
+  );
   const [contemplatioNote, setContemplatioNote] = useState<string>("");
-  const [actioText, setActioText] = useState<string>("");
+  const [actioText, setActioText] = useState<string>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.actio : "",
+  );
+  const [showScheduleModal, setShowScheduleModal] = useState<boolean>(false);
 
   // Contemplatio silent timer state
   const [selectedMinutes, setSelectedMinutes] = useState<number>(5);
@@ -158,19 +188,127 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
   const [timerRunning, setTimerRunning] = useState<boolean>(false);
   const [timerCompletedOnce, setTimerCompletedOnce] = useState<boolean>(false);
   const endTimeRef = useRef<number | null>(null);
+  const timerRunningRef = useRef<boolean>(false);
 
   // Journal save state
   const [isSaving, setIsSaving] = useState<boolean>(false);
   const [savedEntryId, setSavedEntryId] = useState<string | null>(null);
 
-  const targetDateKey = day.dateKey;
+  // Draft hydration & debounced persistence refs
+  const hydratedDateKeyRef = useRef<string | null>(null);
+  const draftDebounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyDraftRef = useRef<boolean>(false);
+  const latestDraftRef = useRef<LectioDraft | null>(null);
+  const skipNextAutoSaveRef = useRef<boolean>(true);
 
-  // Reset highlighted verses and saved journal reference when the target date changes
   useEffect(() => {
-    setHighlightedVerseKeys([]);
-    setSavedEntryId(null);
-  }, [targetDateKey]);
+    timerRunningRef.current = timerRunning;
+  }, [timerRunning]);
 
+  // Hydrate draft once per targetDateKey after store hydration
+  useEffect(() => {
+    if (!isHydrated) {
+      return;
+    }
+    if (hydratedDateKeyRef.current === targetDateKey) {
+      return;
+    }
+    hydratedDateKeyRef.current = targetDateKey;
+    skipNextAutoSaveRef.current = true;
+    setSavedEntryId(null);
+
+    if (lectioDraft && lectioDraft.dateKey === targetDateKey) {
+      setHighlightedVerseKeys(
+        Array.isArray(lectioDraft.highlightedVerseKeys)
+          ? lectioDraft.highlightedVerseKeys
+          : [],
+      );
+      setMeditatioText(lectioDraft.meditatio ?? "");
+      setOratioText(lectioDraft.oratio ?? "");
+      setActioText(lectioDraft.actio ?? "");
+    } else {
+      setHighlightedVerseKeys([]);
+      setMeditatioText("");
+      setOratioText("");
+      setActioText("");
+    }
+  }, [isHydrated, targetDateKey, lectioDraft]);
+
+  // Debounced auto-save for in-progress Lectio Divina draft
+  useEffect(() => {
+    if (!isHydrated || hydratedDateKeyRef.current !== targetDateKey) {
+      return;
+    }
+    if (skipNextAutoSaveRef.current) {
+      skipNextAutoSaveRef.current = false;
+      return;
+    }
+
+    const hasContent =
+      highlightedVerseKeys.length > 0 ||
+      meditatioText.trim().length > 0 ||
+      oratioText.trim().length > 0 ||
+      actioText.trim().length > 0;
+
+    if (!hasContent && (!lectioDraft || lectioDraft.dateKey !== targetDateKey)) {
+      return;
+    }
+
+    const draft: LectioDraft = {
+      dateKey: targetDateKey,
+      highlightedVerseKeys,
+      meditatio: meditatioText,
+      oratio: oratioText,
+      actio: actioText,
+      updatedAt: new Date().toISOString(),
+    };
+    latestDraftRef.current = draft;
+    dirtyDraftRef.current = true;
+
+    if (draftDebounceRef.current) {
+      clearTimeout(draftDebounceRef.current);
+    }
+    draftDebounceRef.current = setTimeout(() => {
+      draftDebounceRef.current = null;
+      dirtyDraftRef.current = false;
+      void saveLectioDraft(draft);
+    }, 400);
+
+    return () => {
+      if (draftDebounceRef.current) {
+        clearTimeout(draftDebounceRef.current);
+        draftDebounceRef.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [
+    isHydrated,
+    targetDateKey,
+    highlightedVerseKeys,
+    meditatioText,
+    oratioText,
+    actioText,
+    saveLectioDraft,
+  ]);
+
+  // Flush unsaved draft on unmount & cancel background notification ONLY when paused
+  useEffect(() => {
+    return () => {
+      if (draftDebounceRef.current) {
+        clearTimeout(draftDebounceRef.current);
+        draftDebounceRef.current = null;
+      }
+      if (dirtyDraftRef.current && latestDraftRef.current) {
+        dirtyDraftRef.current = false;
+        void saveLectioDraft(latestDraftRef.current);
+      }
+      if (!timerRunningRef.current) {
+        void cancelContemplatioCompletionNotification();
+      }
+    };
+  }, [saveLectioDraft]);
+
+  // Contemplatio timer tick loop
   useEffect(() => {
     if (!timerRunning) {
       return;
@@ -183,9 +321,11 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
       const leftMs = endTimeRef.current - Date.now();
       if (leftMs <= 0) {
         endTimeRef.current = null;
+        timerRunningRef.current = false;
         setRemainingSeconds(0);
         setTimerRunning(false);
         setTimerCompletedOnce(true);
+        void cancelContemplatioCompletionNotification();
         triggerHaptic("success");
         showToast("Silent contemplation complete — peace be with you.");
       } else {
@@ -231,11 +371,13 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
 
   const handleSelectTimerMinutes = (minutes: number) => {
     triggerHaptic("selection");
+    timerRunningRef.current = false;
     setTimerRunning(false);
     endTimeRef.current = null;
     setSelectedMinutes(minutes);
     setRemainingSeconds(minutes * 60);
     setTimerCompletedOnce(false);
+    void cancelContemplatioCompletionNotification();
   };
 
   const handleStartPauseTimer = () => {
@@ -246,23 +388,40 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         setRemainingSeconds(leftSec);
       }
       endTimeRef.current = null;
+      timerRunningRef.current = false;
       setTimerRunning(false);
+      void cancelContemplatioCompletionNotification();
     } else {
       triggerHaptic("light");
       const baseSeconds = remainingSeconds > 0 ? remainingSeconds : selectedMinutes * 60;
       setRemainingSeconds(baseSeconds);
       endTimeRef.current = Date.now() + baseSeconds * 1000;
+      timerRunningRef.current = true;
       setTimerCompletedOnce(false);
       setTimerRunning(true);
+      void scheduleContemplatioCompletionNotification(
+        baseSeconds,
+        settings.discreetNotifications,
+      );
     }
   };
 
   const handleResetTimer = () => {
     triggerHaptic("selection");
+    timerRunningRef.current = false;
     setTimerRunning(false);
     endTimeRef.current = null;
     setRemainingSeconds(selectedMinutes * 60);
     setTimerCompletedOnce(false);
+    void cancelContemplatioCompletionNotification();
+  };
+
+  const handleRecordScriptureIndulgence = () => {
+    triggerHaptic("selection");
+    navigation.navigate("TodayTab", {
+      screen: "Indulgences",
+      params: { prefillWorkId: "sacred_scripture" },
+    });
   };
 
   const handleSaveToJournal = async () => {
@@ -296,6 +455,14 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         },
       });
 
+      if (draftDebounceRef.current) {
+        clearTimeout(draftDebounceRef.current);
+        draftDebounceRef.current = null;
+      }
+      dirtyDraftRef.current = false;
+      latestDraftRef.current = null;
+      await clearLectioDraft();
+
       setSavedEntryId(entry.id);
       triggerHaptic("success");
       showToast("Saved Lectio Divina to Spiritual Journal");
@@ -305,6 +472,8 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
   };
 
   const currentStep = STEPS[stepIndex];
+  const canShowScriptureIndulgence =
+    settings.showIndulgences && !settings.kidModeEnabled;
 
   const handlePrevStep = () => {
     if (stepIndex > 0) {
@@ -338,6 +507,7 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.stepStrip}
+            style={styles.stepScroll}
           >
             {STEPS.map((step) => {
               const active = step.index === stepIndex;
@@ -388,6 +558,46 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
               );
             })}
           </ScrollView>
+
+          <View
+            style={[
+              styles.headerBookmarkWrap,
+              { borderLeftColor: colors.borderSubtle },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                isBookmarked
+                  ? "Manage Lectio Divina bookmark and reminder schedule"
+                  : "Bookmark and schedule Lectio Divina"
+              }
+              accessibilityState={{ selected: isBookmarked }}
+              onPress={() => {
+                triggerHaptic("selection");
+                setShowScheduleModal(true);
+              }}
+              style={({ pressed }) => [
+                styles.bookmarkButton,
+                {
+                  backgroundColor: isBookmarked
+                    ? colors.bgTintGold
+                    : colors.bgSurfaceSubtle,
+                  borderColor: isBookmarked
+                    ? colors.statusGold
+                    : colors.borderSubtle,
+                  opacity: pressed ? 0.75 : 1,
+                },
+              ]}
+            >
+              <Bookmark
+                size={18}
+                color={isBookmarked ? colors.statusGold : colors.textPrimary}
+                fill={isBookmarked ? colors.statusGold : "transparent"}
+                strokeWidth={2.1}
+              />
+            </Pressable>
+          </View>
         </View>
       }
       footer={
@@ -529,27 +739,29 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
                 <Text style={[type.caption, styles.flexCol, { color: colors.textTertiary }]}>
                   {gospelPassage.translationLabel}
                 </Text>
-                <Pressable
-                  accessibilityRole="link"
-                  accessibilityLabel="Open today's readings on USCCB website"
-                  onPress={() => {
-                    void Linking.openURL(getUsccbReadingsUrl(day.dateKey));
-                  }}
-                  style={({ pressed }) => [
-                    styles.usccbLink,
-                    { opacity: pressed ? 0.72 : 1 },
-                  ]}
-                >
-                  <ExternalLink size={14} color={colors.accentPrimary} strokeWidth={2.2} />
-                  <Text
-                    style={[
-                      type.caption,
-                      { color: colors.accentPrimary, fontWeight: "700" },
+                {!settings.kidModeEnabled ? (
+                  <Pressable
+                    accessibilityRole="link"
+                    accessibilityLabel="Open today's readings on USCCB website"
+                    onPress={() => {
+                      void Linking.openURL(getUsccbReadingsUrl(day.dateKey));
+                    }}
+                    style={({ pressed }) => [
+                      styles.usccbLink,
+                      { opacity: pressed ? 0.72 : 1 },
                     ]}
                   >
-                    USCCB
-                  </Text>
-                </Pressable>
+                    <ExternalLink size={14} color={colors.accentPrimary} strokeWidth={2.2} />
+                    <Text
+                      style={[
+                        type.caption,
+                        { color: colors.accentPrimary, fontWeight: "700" },
+                      ]}
+                    >
+                      USCCB
+                    </Text>
+                  </Pressable>
+                ) : null}
               </View>
             </View>
           </Card>
@@ -866,6 +1078,32 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
             </View>
           </Card>
 
+          {/* Optional Grant 30 Indulgence Bridge upon completing a 30-min reading */}
+          {canShowScriptureIndulgence && selectedMinutes >= 30 && timerCompletedOnce ? (
+            <Card variant="tintedGold" padding="md">
+              <View style={styles.indulgenceCol}>
+                <View style={styles.indulgenceTitleRow}>
+                  <Award size={18} color={colors.statusGold} strokeWidth={2.2} />
+                  <Badge label="Enchiridion Grant 30" tone="gold" />
+                </View>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  Sacred Scripture Reading (30 Minutes)
+                </Text>
+                <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  Reading Sacred Scripture as spiritual reading with due veneration for at least
+                  half an hour carries a plenary indulgence under usual conditions.
+                </Text>
+                <Button
+                  title="Record Scripture Reading Indulgence (Grant 30)"
+                  variant="gold"
+                  size="md"
+                  fullWidth
+                  onPress={handleRecordScriptureIndulgence}
+                />
+              </View>
+            </Card>
+          ) : null}
+
           <Card variant="default" padding="md">
             <View style={styles.inputCol}>
               <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
@@ -983,8 +1221,42 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
               </View>
             </Card>
           )}
+
+          {/* Gentle optional Grant 30 Indulgence Bridge (adult mode) */}
+          {canShowScriptureIndulgence ? (
+            <Card variant="tintedGold" padding="md">
+              <View style={styles.indulgenceCol}>
+                <View style={styles.indulgenceTitleRow}>
+                  <Award size={18} color={colors.statusGold} strokeWidth={2.2} />
+                  <Badge label="Enchiridion Grant 30" tone="gold" />
+                </View>
+                <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  If you spent at least 30 minutes in devout reading and meditation on Sacred
+                  Scripture today, you may optionally record a plenary indulgence (usual conditions
+                  apply).
+                </Text>
+                <Button
+                  title="Log 30-Min Scripture Indulgence (Grant 30)"
+                  variant="gold"
+                  size="md"
+                  fullWidth
+                  onPress={handleRecordScriptureIndulgence}
+                />
+              </View>
+            </Card>
+          ) : null}
         </View>
       ) : null}
+
+      {/* Bookmark & Schedule Modal */}
+      <DevotionScheduleModal
+        visible={showScheduleModal}
+        onClose={() => setShowScheduleModal(false)}
+        kind="lectio"
+        targetId="lectio"
+        title="Lectio Divina"
+        subtitle="Daily Gospel Meditation"
+      />
     </Screen>
   );
 }
@@ -1013,16 +1285,38 @@ export function LectioDivinaScreen(props: Props) {
 
 const styles = StyleSheet.create({
   stepStripWrap: {
+    flexDirection: "row",
+    alignItems: "center",
     borderBottomWidth: StyleSheet.hairlineWidth,
   },
+  stepScroll: {
+    flex: 1,
+  },
   stepStrip: {
-    paddingHorizontal: spacing.lg,
+    paddingLeft: spacing.lg,
+    paddingRight: spacing.sm,
     paddingVertical: spacing.sm,
     gap: spacing.sm,
   },
   stepChip: {
     minHeight: layout.minTouchTarget,
     paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  headerBookmarkWrap: {
+    paddingHorizontal: spacing.sm,
+    paddingVertical: spacing.sm,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    justifyContent: "center",
+    alignItems: "center",
+  },
+  bookmarkButton: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
     borderRadius: radii.pill,
     borderCurve: "continuous",
     borderWidth: 1,
@@ -1162,6 +1456,14 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.sm,
     width: "100%",
+  },
+  indulgenceCol: {
+    gap: spacing.sm,
+  },
+  indulgenceTitleRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
   },
   savedCol: {
     gap: spacing.sm,

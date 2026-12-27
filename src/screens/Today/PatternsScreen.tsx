@@ -109,10 +109,21 @@ export function PatternsScreen({ navigation }: Props) {
 
   const noteDraftRef = useRef(noteDraft);
   const savedNoteRef = useRef(habitualSinsNote);
+  const intentionDraftRef = useRef(intentionDraft);
+  const savedIntentionRef = useRef(virtueFocus?.intentionNote ?? "");
+  const hasActiveVirtueRef = useRef(Boolean(virtueFocus));
 
   useEffect(() => {
     noteDraftRef.current = noteDraft;
   }, [noteDraft]);
+
+  useEffect(() => {
+    intentionDraftRef.current = intentionDraft;
+  }, [intentionDraft]);
+
+  useEffect(() => {
+    hasActiveVirtueRef.current = Boolean(virtueFocus);
+  }, [virtueFocus]);
 
   useEffect(() => {
     if (habitualSinsNote !== savedNoteRef.current) {
@@ -123,17 +134,25 @@ export function PatternsScreen({ navigation }: Props) {
   }, [habitualSinsNote]);
 
   useEffect(() => {
-    setIntentionDraft(virtueFocus?.intentionNote ?? "");
+    const nextIntention = virtueFocus?.intentionNote ?? "";
+    savedIntentionRef.current = nextIntention;
+    setIntentionDraft(nextIntention);
   }, [virtueFocus?.activeVirtueId, virtueFocus?.intentionNote]);
 
-  // Persist any unsaved draft cleanly if the user navigates away before blur.
+  // Persist any unsaved drafts cleanly if the user navigates away before blur.
   useEffect(() => {
     return () => {
       if (noteDraftRef.current !== savedNoteRef.current) {
         void setHabitualSinsNote(noteDraftRef.current);
       }
+      if (
+        hasActiveVirtueRef.current &&
+        intentionDraftRef.current.trim() !== savedIntentionRef.current.trim()
+      ) {
+        void renewVirtueIntention(intentionDraftRef.current);
+      }
     };
-  }, [setHabitualSinsNote]);
+  }, [renewVirtueIntention, setHabitualSinsNote]);
 
   const activeVirtue = useMemo<VirtuePairing | null>(() => {
     if (!virtueFocus?.activeVirtueId) {
@@ -174,8 +193,21 @@ export function PatternsScreen({ navigation }: Props) {
 
   const handleRenewIntention = async () => {
     triggerHaptic("light");
-    await renewVirtueIntention(intentionDraft.trim());
+    const trimmed = intentionDraft.trim();
+    savedIntentionRef.current = trimmed;
+    await renewVirtueIntention(trimmed);
     showToast("Morning intention renewed in grace");
+  };
+
+  const handleIntentionBlur = () => {
+    if (!virtueFocus) {
+      return;
+    }
+    const trimmed = intentionDraft.trim();
+    if (trimmed !== savedIntentionRef.current.trim()) {
+      savedIntentionRef.current = trimmed;
+      void renewVirtueIntention(trimmed);
+    }
   };
 
   const handleVirtueCheckIn = async (outcome: VirtueReflectionOutcome) => {
@@ -482,6 +514,7 @@ export function PatternsScreen({ navigation }: Props) {
                 <TextInput
                   value={intentionDraft}
                   onChangeText={setIntentionDraft}
+                  onBlur={handleIntentionBlur}
                   placeholder="Optional short morning intention (e.g., Pause before answering when tired)"
                   placeholderTextColor={colors.textTertiary}
                   autoCorrect={false}

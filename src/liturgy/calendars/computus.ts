@@ -233,14 +233,15 @@ export function computeFirstSundayOfAdvent(year: number): Date {
  * Returns the traditional Roman Marian Antiphon assigned to the liturgical season:
  * - Advent 1 through Feb 2 (Presentation of the Lord) -> "alma_redemptoris"
  * - Feb 3 through Holy Saturday (Easter - 1) -> "ave_regina"
- * - Easter Sunday through Pentecost (Easter + 49) -> "regina_caeli"
- * - Day after Pentecost through Saturday before Advent 1 -> "salve_regina"
+ * - Easter Sunday through Pentecost (Easter + eastertideEndOffsetDays; default 49, or 55 for 1962 Pentecost Octave) -> "regina_caeli"
+ * - Day after Eastertide ends through Saturday before Advent 1 -> "salve_regina"
  */
 export function getMarianAntiphonForDate(
   date: Date,
   easter: Date,
   advent1: Date,
   presentationFeb2: Date,
+  eastertideEndOffsetDays = 49,
 ): MarianAntiphonId {
   if (
     diffCalendarDays(date, advent1) >= 0 ||
@@ -253,7 +254,7 @@ export function getMarianAntiphonForDate(
   if (diffFromEaster < 0) {
     return "ave_regina";
   }
-  if (diffFromEaster <= 49) {
+  if (diffFromEaster <= eastertideEndOffsetDays) {
     return "regina_caeli";
   }
   return "salve_regina";

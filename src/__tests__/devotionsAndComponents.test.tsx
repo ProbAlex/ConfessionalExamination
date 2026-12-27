@@ -343,21 +343,26 @@ describe("PrayHubScreen (RNTL v14)", () => {
     const devotionsTab = screen.getByRole("tab", { name: "Devotions" });
 
     expect(liturgyTab).toBeSelected();
-    expect(screen.getByText("Today's Readings & Lectio Divina")).toBeOnTheScreen();
-    expect(screen.getByText("Compassionate Church Exemptions")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Follow Mass" })).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Liturgical Calendar" })).toBeOnTheScreen();
+    expect(screen.getByText("Today's Mass Readings")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Pray Lectio Divina" })).toBeOnTheScreen();
+    expect(screen.getByText("Fasting & Eucharistic Fast")).toBeOnTheScreen();
 
     // Switch to Devotions lens
     await user.press(devotionsTab);
     expect(devotionsTab).toBeSelected();
-    expect(screen.getByText("Night Prayer (Compline) & Short Hours")).toBeOnTheScreen();
-    expect(screen.getByText("Rosary, Chaplets & Prayer Rope")).toBeOnTheScreen();
+    expect(screen.getByText("Hours & Angelus")).toBeOnTheScreen();
+    expect(screen.getByText("18 Chaplets & Rosary")).toBeOnTheScreen();
     expect(screen.getByText("Stations of the Cross")).toBeOnTheScreen();
-    expect(screen.getByText("Prayer Intentions & 9-Day Novenas")).toBeOnTheScreen();
+    expect(screen.getByText("Lectio Divina")).toBeOnTheScreen();
+    expect(screen.getByText("Prayers & Litanies")).toBeOnTheScreen();
+    expect(screen.getByText("Intentions & Novenas")).toBeOnTheScreen();
 
     // Switch back to Liturgy lens
     await user.press(liturgyTab);
     expect(liturgyTab).toBeSelected();
-    expect(screen.getByText("Today's Readings & Lectio Divina")).toBeOnTheScreen();
+    expect(screen.getByText("Today's Mass Readings")).toBeOnTheScreen();
   });
 
   it("renders simplified Kid Mode cards without adult fasting or segmented Liturgy/Devotions clutter", async () => {

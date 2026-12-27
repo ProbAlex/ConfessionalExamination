@@ -38,7 +38,9 @@ const RANK_LABELS_1962: Record<LiturgicalRank, string> = {
   class_3: "3rd Class Feast",
   class_4: "4th Class Feria",
   solemnity: "1st Class Feast",
+  sunday: "Sunday",
   feast: "2nd Class Feast",
+  commemoration: "Commemoration",
   memorial: "3rd Class Feast",
   optional_memorial: "Commemoration",
   feria: "4th Class Feria",
@@ -485,16 +487,15 @@ function getEmberDayLabel(
   if (diffEaster === 54) return "Ember Friday in Whitsun Week";
   if (diffEaster === 55) return "Ember Saturday in Whitsun Week";
 
-  // 3. September (Michaelmas) Ember Days: First Wed, Fri, Sat strictly after Sept 14
-  const sept14 = makeLocalNoonDate(date.getFullYear(), 9, 14);
-  const sept14Dow = getDayOfWeek(sept14);
-  // Days until first Wednesday strictly after Sept 14 (1..7)
-  const daysToEmberWed = ((3 - sept14Dow + 7) % 7) || 7;
-  const septEmberWed = addCalendarDays(sept14, daysToEmberWed);
-  const diffSept = diffCalendarDays(date, septEmberWed);
-  if (diffSept === 0) return "Ember Wednesday of September";
-  if (diffSept === 2) return "Ember Friday of September";
-  if (diffSept === 3) return "Ember Saturday of September";
+  // 3. September (Michaelmas) Ember Days: Wed, Fri, Sat after the 3rd Sunday of September
+  const sept1 = makeLocalNoonDate(date.getFullYear(), 9, 1);
+  const sept1Dow = getDayOfWeek(sept1);
+  const daysToFirstSunSept = (7 - sept1Dow) % 7;
+  const thirdSunSept = addCalendarDays(sept1, daysToFirstSunSept + 14);
+  const diffSept = diffCalendarDays(date, thirdSunSept);
+  if (diffSept === 3) return "Ember Wednesday of September";
+  if (diffSept === 5) return "Ember Friday of September";
+  if (diffSept === 6) return "Ember Saturday of September";
 
   // 4. Advent Ember Days: Wed, Fri, Sat after 3rd Sunday of Advent (Gaudete)
   const gaudete = addCalendarDays(advent1, 14);
@@ -521,6 +522,53 @@ function compute1962ChristTheKing(year: number): Date {
     }
   }
   return makeLocalNoonDate(year, 10, 31);
+}
+
+/**
+ * Resolves transferred Class I feasts St. Joseph (Mar 19) and Annunciation (Mar 25)
+ * per the 1960 Code of Rubrics #91:
+ * - Impeded by Holy Week or the Easter Octave -> Monday after Low Sunday (Easter + 8).
+ * - Impeded by a Class I Sunday of Lent/Passiontide -> Monday immediately following (Mar 20 / Mar 26).
+ */
+function computeTransferred1962Class1Feasts(year: number, easter: Date) {
+  const palmSunday = addCalendarDays(easter, -7);
+  const lowSunday = addCalendarDays(easter, 7);
+
+  let annunciation = makeLocalNoonDate(year, 3, 25);
+  if (
+    diffCalendarDays(annunciation, palmSunday) >= 0 &&
+    diffCalendarDays(annunciation, lowSunday) <= 0
+  ) {
+    annunciation = addCalendarDays(lowSunday, 1);
+  } else if (getDayOfWeek(annunciation) === 0) {
+    annunciation = addCalendarDays(annunciation, 1);
+  }
+
+  let stJoseph = makeLocalNoonDate(year, 3, 19);
+  if (
+    diffCalendarDays(stJoseph, palmSunday) >= 0 &&
+    diffCalendarDays(stJoseph, lowSunday) <= 0
+  ) {
+    stJoseph = addCalendarDays(lowSunday, 1);
+  } else if (getDayOfWeek(stJoseph) === 0) {
+    const nextDay = addCalendarDays(stJoseph, 1);
+    if (
+      diffCalendarDays(nextDay, palmSunday) >= 0 &&
+      diffCalendarDays(nextDay, lowSunday) <= 0
+    ) {
+      stJoseph = addCalendarDays(lowSunday, 1);
+    } else {
+      stJoseph = nextDay;
+    }
+  }
+
+  // If both transfer to the Monday after Low Sunday, Annunciation (Feast of the Lord) takes Monday
+  // and St. Joseph is observed on Tuesday.
+  if (diffCalendarDays(stJoseph, annunciation) === 0) {
+    stJoseph = addCalendarDays(annunciation, 1);
+  }
+
+  return { stJoseph, annunciation };
 }
 
 /**
@@ -559,11 +607,16 @@ export function computeRoman1962Day(
 
   const sundayCycle = getSundayCycle(date);
   const weekdayCycle = getWeekdayCycle(date);
+  const { stJoseph, annunciation } = computeTransferred1962Class1Feasts(
+    year,
+    easter,
+  );
   const marianAntiphonId = getMarianAntiphonForDate(
     date,
     easter,
     advent1,
     presentationFeb2,
+    55, // 1962 Regina Caeli continues through Saturday in the Octave of Pentecost
   );
 
   const diffEaster = diffCalendarDays(date, easter);
@@ -743,7 +796,7 @@ export function computeRoman1962Day(
     } else if (diffEaster === -2) {
       isGoodFriday = true;
       title = "Good Friday (Feria VI in Parasceve)";
-      subtitle = "Mass of the Presanctified & Adoration of the Cross";
+      subtitle = "Solemn Afternoon Liturgy of the Passion (Feria VI in Parasceve)";
       color = "black";
       lectionaryKey = "good_friday";
     } else {
@@ -880,7 +933,39 @@ export function computeRoman1962Day(
     diffCalendarDays(date, sacredHeart) === 0 ||
     diffCalendarDays(date, christTheKing1962) === 0;
 
-  if (fixed && !isProtectedClass1Temporal) {
+  const stJosephWasMoved = month === 3 && day === 19 && diffCalendarDays(date, stJoseph) !== 0;
+  const annunciationWasMoved =
+    month === 3 && day === 25 && diffCalendarDays(date, annunciation) !== 0;
+  const isTransferredStJoseph =
+    diffCalendarDays(date, stJoseph) === 0 && !(month === 3 && day === 19);
+  const isTransferredAnnunciation =
+    diffCalendarDays(date, annunciation) === 0 && !(month === 3 && day === 25);
+
+  if (isTransferredStJoseph) {
+    if (title) {
+      secondaryCelebrations.push(title);
+    }
+    title = "St. Joseph, Spouse of the Blessed Virgin Mary";
+    subtitle = "Transferred 1st Class Feast (1960 Code of Rubrics #91)";
+    rank = "class_1";
+    color = "white";
+    lectionaryKey = "solemnity_st_joseph";
+    feastCode = "st_joseph";
+  } else if (isTransferredAnnunciation) {
+    if (title) {
+      secondaryCelebrations.push(title);
+    }
+    title = "The Annunciation of the Blessed Virgin Mary";
+    subtitle = "Transferred 1st Class Feast (1960 Code of Rubrics #91)";
+    rank = "class_1";
+    color = "white";
+    lectionaryKey = "solemnity_annunciation";
+  } else if (
+    fixed &&
+    !isProtectedClass1Temporal &&
+    !stJosephWasMoved &&
+    !annunciationWasMoved
+  ) {
     if (fixed.isTraditionalVigil) {
       isTraditionalVigil = true;
     }

@@ -87,11 +87,12 @@ const STEP_TABS: ReadonlyArray<{
   index: BoothStepIndex;
   tabLabel: string;
   shortName: string;
+  a11yLabel: string;
 }> = [
-  { index: 0, tabLabel: "1. Begin", shortName: "Begin" },
-  { index: 1, tabLabel: "2. Confess", shortName: "Confess" },
-  { index: 2, tabLabel: "3. Contrition", shortName: "Contrition" },
-  { index: 3, tabLabel: "4. Seal", shortName: "Seal" },
+  { index: 0, tabLabel: "Begin", shortName: "Begin", a11yLabel: "Step 1: Begin" },
+  { index: 1, tabLabel: "Confess", shortName: "Confess", a11yLabel: "Step 2: Confess" },
+  { index: 2, tabLabel: "Contrition", shortName: "Contrition", a11yLabel: "Step 3: Act of Contrition" },
+  { index: 3, tabLabel: "Finish", shortName: "Finish", a11yLabel: "Step 4: Finish Confession" },
 ];
 
 interface PartitionedRite {
@@ -1052,12 +1053,8 @@ function BoothModeInner() {
             </View>
           ) : null}
 
-          {/* 4-Step Segmented Ritual Progress Tabs */}
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.stepTabsContent}
-          >
+          {/* 4-Step Segmented Ritual Progress Tabs (fits cleanly on 375pt width) */}
+          <View accessibilityRole="tablist" style={styles.stepTabsRow}>
             {STEP_TABS.map((tab) => {
               const isActive = activeStep === tab.index;
               const isCompleted = tab.index < activeStep;
@@ -1066,7 +1063,7 @@ function BoothModeInner() {
                   key={tab.index}
                   accessibilityRole="tab"
                   accessibilityState={{ selected: isActive }}
-                  accessibilityLabel={`Step ${tab.tabLabel}`}
+                  accessibilityLabel={tab.a11yLabel}
                   onPress={() => handleStepChange(tab.index)}
                   style={({ pressed }) => [
                     styles.stepTabPill,
@@ -1085,8 +1082,11 @@ function BoothModeInner() {
                 >
                   <Text
                     numberOfLines={1}
+                    adjustsFontSizeToFit
+                    minimumFontScale={0.85}
                     style={[
                       type.caption,
+                      styles.stepTabText,
                       {
                         color: isActive
                           ? colors.onAccentFill
@@ -1102,7 +1102,7 @@ function BoothModeInner() {
                 </Pressable>
               );
             })}
-          </ScrollView>
+          </View>
         </View>
       </View>
 
@@ -1348,7 +1348,8 @@ function BoothModeInner() {
                               : classification.isGrave
                                 ? colors.statusDanger
                                 : colors.borderSubtle,
-                            opacity: spoken ? 0.54 : pressed ? 0.8 : 1,
+                            // Keep full opacity so dimmed OLED booths (18%) remain crisp and legible.
+                            opacity: pressed ? 0.85 : 1,
                           },
                         ]}
                       >
@@ -1400,7 +1401,7 @@ function BoothModeInner() {
                               spoken ? styles.spokenTextStrike : null,
                               {
                                 color: spoken
-                                  ? colors.textSecondary
+                                  ? colors.textTertiary
                                   : colors.textPrimary,
                               },
                             ]}
@@ -1863,7 +1864,7 @@ function BoothModeInner() {
               ]}
             >
               <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>
-                Next: {STEP_TABS[activeStep + 1].shortName}
+                {activeStep === 2 ? "Finish Confession" : `Next: ${STEP_TABS[activeStep + 1].shortName}`}
               </Text>
               <ChevronRight
                 size={18}
@@ -1953,16 +1954,16 @@ const styles = StyleSheet.create({
   },
   topChromeInner: {
     width: "100%",
-    paddingHorizontal: spacing.lg,
-    paddingTop: spacing.sm,
-    paddingBottom: spacing.md,
-    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingTop: spacing.xs,
+    paddingBottom: spacing.sm,
+    gap: spacing.sm,
   },
   topActionRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    gap: spacing.sm,
+    gap: spacing.xs,
   },
   chromeIconBtn: {
     minWidth: layout.minTouchTarget,
@@ -1972,25 +1973,28 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   parallelTogglePill: {
     minWidth: layout.minTouchTarget,
     minHeight: layout.minTouchTarget,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs,
     borderRadius: radii.pill,
     borderCurve: "continuous",
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    flexShrink: 0,
   },
   riteSelectorPill: {
     flex: 1,
+    minWidth: 0,
     minHeight: layout.minTouchTarget,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: spacing.xs,
-    paddingHorizontal: spacing.md,
+    gap: 2,
+    paddingHorizontal: spacing.sm,
     borderRadius: radii.pill,
     borderCurve: "continuous",
     borderWidth: 1,
@@ -2002,6 +2006,7 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
+    flexShrink: 0,
   },
   ritePickerPanel: {
     borderRadius: radii.lg,
@@ -2026,21 +2031,24 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  stepTabsContent: {
-    flexGrow: 1,
+  stepTabsRow: {
     flexDirection: "row",
+    alignItems: "center",
     gap: spacing.xs,
   },
   stepTabPill: {
     flex: 1,
+    minWidth: 0,
     minHeight: layout.minTouchTarget,
-    minWidth: 78,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.xs,
     borderRadius: radii.pill,
     borderCurve: "continuous",
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+  },
+  stepTabText: {
+    textAlign: "center",
   },
   scrollContent: {
     width: "100%",

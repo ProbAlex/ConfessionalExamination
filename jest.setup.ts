@@ -146,7 +146,12 @@ jest.mock("expo-notifications", () => ({
     PROVISIONAL: 3,
     EPHEMERAL: 4,
   },
-  SchedulableTriggerInputTypes: { DAILY: "daily", DATE: "date", CALENDAR: "calendar" },
+  SchedulableTriggerInputTypes: {
+    DAILY: "daily",
+    WEEKLY: "weekly",
+    DATE: "date",
+    CALENDAR: "calendar",
+  },
   setNotificationHandler: jest.fn(),
   setNotificationChannelAsync: jest.fn(async () => null),
   getPermissionsAsync: jest.fn(async () => ({ status: "granted" })),
@@ -180,13 +185,13 @@ jest.mock("expo-file-system", () => {
 });
 
 jest.mock("expo-application", () => ({
-  nativeApplicationVersion: "3.0.0",
+  nativeApplicationVersion: "3.1.0",
   nativeBuildVersion: "1",
 }));
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
-    expoConfig: { version: "3.0.0" },
+    expoConfig: { version: "3.1.0" },
   },
 }));

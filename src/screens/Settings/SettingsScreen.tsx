@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   AppState,
+  LayoutAnimation,
   Linking,
   Platform,
   Pressable,
@@ -9,12 +10,17 @@ import {
   Switch,
   Text,
   TextInput,
+  UIManager,
   View,
 } from "react-native";
 import DateTimePicker, {
   type DateTimePickerEvent,
 } from "@react-native-community/datetimepicker";
-import { useNavigation } from "@react-navigation/native";
+import {
+  useNavigation,
+  useRoute,
+  type RouteProp,
+} from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
 import { format } from "date-fns";
 import * as Application from "expo-application";
@@ -23,6 +29,7 @@ import {
   AlertTriangle,
   Bell,
   BellOff,
+  Bookmark,
   BookOpen,
   Calendar,
   Check,
@@ -30,12 +37,19 @@ import {
   ChevronRight,
   ChevronUp,
   Clock,
+  Compass,
+  Database,
   Download,
   ExternalLink,
   KeyRound,
   Lock,
   MapPin,
+  Minus,
+  Palette,
+  Plus,
   ScrollText,
+  Search,
+  Shield,
   ShieldAlert,
   Sparkles,
   Trash2,
@@ -46,9 +60,9 @@ import { Badge } from "@/components/Badge";
 import { BrandEmblem } from "@/components/BrandEmblem";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { formatDevotionScheduleSummary } from "@/components/DevotionScheduleModal";
 import { PinPromptModal } from "@/components/PinPromptModal";
 import { Screen } from "@/components/Screen";
-import { SectionHeader } from "@/components/SectionHeader";
 import {
   useAppStore,
   useEffectiveProfile,
@@ -57,6 +71,7 @@ import {
 import type { RootStackParamList } from "@/navigation/types";
 import {
   exportJournalFile,
+  formatSlotTime12h,
   parseLocalDateOrIso,
 } from "@/services/domain";
 import {
@@ -82,21 +97,54 @@ import {
   getRitesForRite,
 } from "@/traditions";
 import type {
+  AngelusBellsConfig,
+  BookmarkedDevotion,
   CommandmentNumbering,
   ConfessionCadenceDays,
   HolyDaysRegion,
   LiturgicalRiteId,
   PaschalionStyle,
   ReadingScale,
+  ReminderTime,
   SpiritualityId,
   ThemeMode,
   VocationPackId,
 } from "@/types";
 
+if (
+  Platform.OS === "android" &&
+  typeof UIManager.setLayoutAnimationEnabledExperimental === "function"
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
 const PRIVACY_POLICY_URL =
   "https://probalex.github.io/ConfessionalExamination/privacy.html";
 const SUPPORT_FAQ_URL =
   "https://probalex.github.io/ConfessionalExamination/support.html";
+
+type AccordionSectionId =
+  | "rite"
+  | "spirituality"
+  | "devotions"
+  | "reminders"
+  | "appearance"
+  | "privacy"
+  | "data";
+
+const VALID_SECTION_IDS: ReadonlyArray<AccordionSectionId> = [
+  "rite",
+  "spirituality",
+  "devotions",
+  "reminders",
+  "appearance",
+  "privacy",
+  "data",
+];
+
+function isValidSectionId(val: string | undefined): val is AccordionSectionId {
+  return Boolean(val && VALID_SECTION_IDS.includes(val as AccordionSectionId));
+}
 
 const VOCATION_OPTIONS: ReadonlyArray<{ id: VocationPackId; label: string }> = [
   { id: "single", label: "Single" },
@@ -226,9 +274,24 @@ type ReminderToggleKey =
   | "graveSinReminderEnabled"
   | "dailyExamenReminder"
   | "dailyOfficeReminderEnabled"
-  | "penanceReminderEnabled";
+  | "penanceReminderEnabled"
+  | "fastingReminderEnabled"
+  | "holyDayReminderEnabled"
+  | "firstFridayReminderEnabled"
+  | "firstSaturdayReminderEnabled"
+  | "sundayVigilReminderEnabled"
+  | "sundayMorningReminderEnabled";
 
 type ActiveTimePickerKey = "examen" | "office_morning" | "office_compline" | null;
+
+function shiftReminderTime(time: ReminderTime, deltaMinutes: number): ReminderTime {
+  const total =
+    (time.hour * 60 + time.minute + deltaMinutes + 24 * 60) % (24 * 60);
+  return {
+    hour: Math.floor(total / 60),
+    minute: total % 60,
+  };
+}
 
 function showConfirmation(
   title: string,
@@ -298,6 +361,7 @@ interface SwitchRowProps {
   value: boolean;
   onValueChange: (next: boolean) => void;
   disabled?: boolean;
+  highlighted?: boolean;
 }
 
 function SwitchRow({
@@ -306,10 +370,22 @@ function SwitchRow({
   value,
   onValueChange,
   disabled = false,
+  highlighted = false,
 }: SwitchRowProps) {
   const { colors, type } = useTheme();
   return (
-    <View style={styles.switchRow}>
+    <View
+      style={[
+        styles.switchRow,
+        highlighted && {
+          backgroundColor: colors.bgTintPrimary,
+          borderRadius: radii.md,
+          paddingHorizontal: spacing.sm,
+          paddingVertical: spacing.xs,
+          marginHorizontal: -spacing.sm,
+        },
+      ]}
+    >
       <View style={styles.switchTextCol}>
         <Text
           style={[
@@ -348,9 +424,158 @@ function RowDivider() {
   );
 }
 
+interface TimeStepperControlProps {
+  label: string;
+  time: ReminderTime;
+  onStep: (deltaMinutes: number) => void;
+  disabled?: boolean;
+}
+
+function TimeStepperControl({
+  label,
+  time,
+  onStep,
+  disabled = false,
+}: TimeStepperControlProps) {
+  const { colors, type } = useTheme();
+  return (
+    <View
+      style={[
+        styles.miniStepperBox,
+        {
+          backgroundColor: colors.bgSurface,
+          borderColor: colors.borderSubtle,
+          opacity: disabled ? 0.5 : 1,
+        },
+      ]}
+    >
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label} 15 minutes earlier`}
+        disabled={disabled}
+        onPress={() => onStep(-15)}
+        style={({ pressed }) => [
+          styles.miniStepperBtn,
+          {
+            backgroundColor: pressed ? colors.bgSurfaceSubtle : "transparent",
+          },
+        ]}
+      >
+        <Minus size={15} color={colors.textPrimary} strokeWidth={2.2} />
+      </Pressable>
+      <Text
+        style={[
+          type.caption,
+          styles.miniStepperClock,
+          { color: colors.accentPrimary, fontWeight: "700" },
+        ]}
+      >
+        {formatSlotTime12h(time.hour, time.minute)}
+      </Text>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${label} 15 minutes later`}
+        disabled={disabled}
+        onPress={() => onStep(15)}
+        style={({ pressed }) => [
+          styles.miniStepperBtn,
+          {
+            backgroundColor: pressed ? colors.bgSurfaceSubtle : "transparent",
+          },
+        ]}
+      >
+        <Plus size={15} color={colors.textPrimary} strokeWidth={2.2} />
+      </Pressable>
+    </View>
+  );
+}
+
+interface AccordionCardProps {
+  id: AccordionSectionId;
+  icon: React.ReactNode;
+  title: string;
+  summary: string;
+  expanded: boolean;
+  onToggle: (id: AccordionSectionId) => void;
+  children: React.ReactNode;
+}
+
+function AccordionCard({
+  id,
+  icon,
+  title,
+  summary,
+  expanded,
+  onToggle,
+  children,
+}: AccordionCardProps) {
+  const { colors, type } = useTheme();
+  return (
+    <Card variant="default" padding="sm" style={styles.accordionCard}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={`${title}. ${summary}`}
+        accessibilityState={{ expanded }}
+        onPress={() => onToggle(id)}
+        style={({ pressed }) => [
+          styles.accordionHeader,
+          {
+            backgroundColor: pressed ? colors.bgSurfaceSubtle : colors.bgSurface,
+            borderTopLeftRadius: radii.lg,
+            borderTopRightRadius: radii.lg,
+            borderBottomLeftRadius: expanded ? 0 : radii.lg,
+            borderBottomRightRadius: expanded ? 0 : radii.lg,
+          },
+        ]}
+      >
+        <View
+          style={[
+            styles.accordionIconWrap,
+            {
+              backgroundColor: expanded
+                ? colors.bgTintPrimary
+                : colors.bgSurfaceSubtle,
+            },
+          ]}
+        >
+          {icon}
+        </View>
+        <View style={styles.accordionTitleCol}>
+          <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+            {title}
+          </Text>
+          <Text
+            numberOfLines={1}
+            style={[type.caption, { color: colors.textSecondary }]}
+          >
+            {summary}
+          </Text>
+        </View>
+        {expanded ? (
+          <ChevronUp size={20} color={colors.accentPrimary} strokeWidth={2.2} />
+        ) : (
+          <ChevronDown size={20} color={colors.textTertiary} strokeWidth={2.2} />
+        )}
+      </Pressable>
+
+      {expanded ? (
+        <View
+          style={[
+            styles.accordionBody,
+            { borderTopColor: colors.borderSubtle },
+          ]}
+        >
+          {children}
+        </View>
+      ) : null}
+    </Card>
+  );
+}
+
 export function SettingsScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<RootStackParamList, "Settings">>();
+  const route = useRoute<RouteProp<RootStackParamList, "Settings">>();
   const { colors, type } = useTheme();
   const effectiveProfile = useEffectiveProfile();
   const {
@@ -362,18 +587,84 @@ export function SettingsScreen() {
     journalEntries,
     parishSchedules,
     prayerSession,
+    bookmarkedDevotions,
     eucharisticFast,
     virtueFocus,
     prayerIntentions,
     novenas,
     customMissalNotes,
     updateSettings,
+    updateBookmarkSchedule,
+    removeBookmarkWithUndo,
     setLastConfessionDate,
     clearGranularData,
     clearAllAppData,
     triggerHaptic,
     showToast,
   } = useAppStore();
+
+  const initialSectionParam = route.params?.initialSection;
+  const defaultOpenSection: AccordionSectionId = isValidSectionId(
+    initialSectionParam,
+  )
+    ? initialSectionParam
+    : "rite";
+
+  const [expandedSections, setExpandedSections] = useState<
+    Record<AccordionSectionId, boolean>
+  >({
+    rite: defaultOpenSection === "rite",
+    spirituality: defaultOpenSection === "spirituality",
+    devotions: defaultOpenSection === "devotions",
+    reminders: defaultOpenSection === "reminders",
+    appearance: defaultOpenSection === "appearance",
+    privacy: defaultOpenSection === "privacy",
+    data: defaultOpenSection === "data",
+  });
+
+  useEffect(() => {
+    if (isValidSectionId(initialSectionParam)) {
+      setExpandedSections({
+        rite: initialSectionParam === "rite",
+        spirituality: initialSectionParam === "spirituality",
+        devotions: initialSectionParam === "devotions",
+        reminders: initialSectionParam === "reminders",
+        appearance: initialSectionParam === "appearance",
+        privacy: initialSectionParam === "privacy",
+        data: initialSectionParam === "data",
+      });
+    }
+  }, [initialSectionParam]);
+
+  const [searchQuery, setSearchQuery] = useState("");
+  const normalizedQuery = searchQuery.trim().toLowerCase();
+  const isSearching = normalizedQuery.length > 0;
+
+  const matches = useCallback(
+    (...terms: Array<string | undefined | null>): boolean => {
+      if (!isSearching) {
+        return true;
+      }
+      return terms.some(
+        (term) => typeof term === "string" && term.toLowerCase().includes(normalizedQuery),
+      );
+    },
+    [isSearching, normalizedQuery],
+  );
+
+  const handleToggleSection = useCallback(
+    (id: AccordionSectionId) => {
+      if (Platform.OS !== "web") {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      }
+      triggerHaptic("selection");
+      setExpandedSections((prev) => ({
+        ...prev,
+        [id]: !prev[id],
+      }));
+    },
+    [triggerHaptic],
+  );
 
   const availableRites = useMemo(
     () => getRitesForRite(settings.riteId),
@@ -399,7 +690,8 @@ export function SettingsScreen() {
       parishSchedules.length +
       prayerIntentions.length +
       novenas.length +
-      customMissalNotes.length;
+      customMissalNotes.length +
+      bookmarkedDevotions.length;
     if (prayerSession) {
       count += 1;
     }
@@ -411,6 +703,7 @@ export function SettingsScreen() {
     }
     return count;
   }, [
+    bookmarkedDevotions.length,
     customMissalNotes.length,
     eucharisticFast,
     novenas.length,
@@ -419,6 +712,32 @@ export function SettingsScreen() {
     prayerSession,
     virtueFocus,
   ]);
+
+  const scheduledBookmarks = useMemo(
+    () =>
+      bookmarkedDevotions.filter(
+        (b) => b.schedule && b.schedule.enabled && b.schedule.frequency !== "none",
+      ),
+    [bookmarkedDevotions],
+  );
+
+  const activeRemindersCount = useMemo(() => {
+    let count = 0;
+    if (settings.angelusBells.enabled) count += 1;
+    if (settings.fastingReminderEnabled) count += 1;
+    if (settings.holyDayReminderEnabled) count += 1;
+    if (settings.firstFridayReminderEnabled) count += 1;
+    if (settings.firstSaturdayReminderEnabled) count += 1;
+    if (settings.sundayVigilReminderEnabled) count += 1;
+    if (settings.sundayMorningReminderEnabled) count += 1;
+    if (settings.confessionReminderEnabled) count += 1;
+    if (settings.graveSinReminderEnabled) count += 1;
+    if (settings.penanceReminderEnabled && effectiveProfile.features.showAssignedPenanceTracker) count += 1;
+    if (settings.dailyExamenReminder) count += 1;
+    if (settings.dailyOfficeReminderEnabled) count += 1;
+    count += scheduledBookmarks.length;
+    return count;
+  }, [effectiveProfile.features.showAssignedPenanceTracker, scheduledBookmarks.length, settings]);
 
   // Live hardware & OS permission states
   const [biometric, setBiometric] = useState<BiometricCapability>({
@@ -472,6 +791,36 @@ export function SettingsScreen() {
       sub.remove();
     };
   }, [refreshSystemCapabilities]);
+
+  // ─── Permission Request Helper (ONLY on explicit opt-in toggle ON) ────────
+
+  const ensureNotificationPermission = useCallback(async (): Promise<boolean> => {
+    const currentStatus = await getNotificationPermissionStatus();
+    setNotifPermission(currentStatus);
+
+    if (currentStatus === "unavailable") {
+      showNotice(
+        "Notifications Unavailable",
+        "Scheduled local reminders are unavailable on this device right now.",
+      );
+      return false;
+    }
+
+    if (currentStatus !== "granted") {
+      const granted = await requestNotificationPermissionsOnOptIn();
+      const refreshed = await getNotificationPermissionStatus();
+      setNotifPermission(refreshed);
+      if (!granted) {
+        showNotice(
+          "Notifications Disabled",
+          "Enable notifications in your device settings to receive gentle prayer reminders.",
+        );
+        return false;
+      }
+    }
+
+    return true;
+  }, []);
 
   // ─── Parent PIN Guard Helper ──────────────────────────────────────────────
 
@@ -591,7 +940,7 @@ export function SettingsScreen() {
     showToast("Parent PIN reset via device authentication");
   }, [showToast, triggerHaptic, updateSettings]);
 
-  // ─── Section 1 Handlers: Catholic Rite, Charism, Scripts, Vocations, Date ─
+  // ─── Rite, Charism, Calendar, Vocations Handlers ──────────────────────────
 
   const handleSelectRite = useCallback(
     (nextRiteId: LiturgicalRiteId) => {
@@ -704,8 +1053,6 @@ export function SettingsScreen() {
     showToast("Last confession date cleared");
   }, [setLastConfessionDate, showToast, triggerHaptic]);
 
-  // ─── Liturgical Calendar & Devotions Handlers ─────────────────────────────
-
   const handleUpdateCalendarConfig = useCallback(
     (patch: Partial<typeof settings.calendarConfig>) => {
       triggerHaptic("selection");
@@ -731,7 +1078,7 @@ export function SettingsScreen() {
     );
   }, [navigation, triggerHaptic]);
 
-  // ─── Kid Mode & Parent PIN Handlers ───────────────────────────────────────
+  // ─── Kid Mode & Security Handlers ─────────────────────────────────────────
 
   const handleToggleKidMode = useCallback(
     (nextValue: boolean) => {
@@ -751,8 +1098,6 @@ export function SettingsScreen() {
     },
     [guardWithParentPin, triggerHaptic, updateSettings],
   );
-
-  // ─── Security & App Lock Handlers ─────────────────────────────────────────
 
   const handleToggleAppLock = useCallback(
     async (nextValue: boolean) => {
@@ -785,7 +1130,7 @@ export function SettingsScreen() {
     [triggerHaptic, updateSettings],
   );
 
-  // ─── Notifications & Reminder Time Handlers ───────────────────────────────
+  // ─── Notifications, Angelus Bells & Calendar Alert Handlers ───────────────
 
   const handleToggleReminder = useCallback(
     async (key: ReminderToggleKey, nextValue: boolean) => {
@@ -795,34 +1140,53 @@ export function SettingsScreen() {
         return;
       }
 
-      const currentStatus = await getNotificationPermissionStatus();
-      setNotifPermission(currentStatus);
-
-      if (currentStatus === "unavailable") {
-        showNotice(
-          "Notifications Unavailable",
-          "Scheduled local reminders are unavailable on this device right now.",
-        );
+      const ok = await ensureNotificationPermission();
+      if (!ok) {
         return;
-      }
-
-      if (currentStatus !== "granted") {
-        const granted = await requestNotificationPermissionsOnOptIn();
-        const refreshed = await getNotificationPermissionStatus();
-        setNotifPermission(refreshed);
-        if (!granted) {
-          showNotice(
-            "Notifications Disabled",
-            "Enable notifications in your device settings to receive gentle prayer reminders.",
-          );
-          return;
-        }
       }
 
       triggerHaptic("selection");
       await updateSettings({ [key]: true });
     },
-    [triggerHaptic, updateSettings],
+    [ensureNotificationPermission, triggerHaptic, updateSettings],
+  );
+
+  const handleUpdateAngelus = useCallback(
+    async (nextConfig: AngelusBellsConfig, requestPermissionIfEnabling = false) => {
+      if (requestPermissionIfEnabling && nextConfig.enabled) {
+        const ok = await ensureNotificationPermission();
+        if (!ok) {
+          return;
+        }
+      }
+      triggerHaptic("selection");
+      await updateSettings({ angelusBells: nextConfig });
+    },
+    [ensureNotificationPermission, triggerHaptic, updateSettings],
+  );
+
+  const handleToggleBookmarkReminder = useCallback(
+    async (bookmark: BookmarkedDevotion, nextEnabled: boolean) => {
+      if (nextEnabled) {
+        const ok = await ensureNotificationPermission();
+        if (!ok) {
+          return;
+        }
+      }
+      triggerHaptic("selection");
+      const currentSchedule = bookmark.schedule;
+      await updateBookmarkSchedule(bookmark.id, {
+        enabled: nextEnabled,
+        frequency:
+          currentSchedule?.frequency && currentSchedule.frequency !== "none"
+            ? currentSchedule.frequency
+            : "daily",
+        weekdays: currentSchedule?.weekdays,
+        dayOfMonth: currentSchedule?.dayOfMonth,
+        time: currentSchedule?.time ?? { hour: 8, minute: 0 },
+      });
+    },
+    [ensureNotificationPermission, triggerHaptic, updateBookmarkSchedule],
   );
 
   const handleTimePickerChange = useCallback(
@@ -861,12 +1225,7 @@ export function SettingsScreen() {
           : target === "office_morning"
             ? settings.dailyOfficeMorningTime
             : settings.dailyOfficeComplineTime;
-      const total =
-        (source.hour * 60 + source.minute + deltaMinutes + 1440) % 1440;
-      const nextTime = {
-        hour: Math.floor(total / 60),
-        minute: total % 60,
-      };
+      const nextTime = shiftReminderTime(source, deltaMinutes);
       if (target === "examen") {
         void updateSettings({ dailyExamenTime: nextTime });
       } else if (target === "office_morning") {
@@ -992,7 +1351,7 @@ export function SettingsScreen() {
   const appVersion =
     Application.nativeApplicationVersion ??
     Constants.expoConfig?.version ??
-    "3.0.0";
+    "3.1.0";
   const appBuild = Application.nativeBuildVersion;
   const versionDisplay = appBuild
     ? `Version ${appVersion} (${appBuild})`
@@ -1001,11 +1360,11 @@ export function SettingsScreen() {
   const notificationBadge = useMemo(() => {
     switch (notifPermission) {
       case "granted":
-        return { label: "Notifications Allowed", tone: "success" as const };
+        return { label: "Allowed", tone: "success" as const };
       case "denied":
-        return { label: "Blocked in Device Settings", tone: "warning" as const };
+        return { label: "Blocked", tone: "warning" as const };
       case "undetermined":
-        return { label: "Permission Not Requested", tone: "neutral" as const };
+        return { label: "Not Requested", tone: "neutral" as const };
       case "unavailable":
         return { label: "Mobile Only", tone: "neutral" as const };
     }
@@ -1032,6 +1391,362 @@ export function SettingsScreen() {
     effectiveProfile.rite.commandmentNumbering === "augustinian"
       ? "Augustinian"
       : "Septuagint / Philonic";
+
+  // ─── Live Section Summaries ────────────────────────────────────────────────
+
+  const themeLabel =
+    THEME_OPTIONS.find((t) => t.value === settings.themeMode)?.label ?? "System";
+  const readingScaleLabel =
+    READING_SCALE_OPTIONS.find((r) => r.value === settings.readingScale)?.label ??
+    "Standard";
+  const activeVocationCount = Math.max(
+    1,
+    settings.enabledVocations.filter((v) => v !== "general").length || 1,
+  );
+  const fastDurationLabel = isEasternCatholic
+    ? `${settings.eucharisticFastDurationMinutes / 60} hr`
+    : "1 hr";
+
+  const riteSummary = `${effectiveProfile.shortName} · ${settings.calendarConfig.holyDaysRegion}`;
+  const spiritualitySummary = `${activeSpirituality.shortName} · ${activeVocationCount} ${
+    activeVocationCount === 1 ? "vocation" : "vocations"
+  }`;
+  const devotionsSummary = `${
+    settings.useTraditional15MysteryRosary ? "15-mystery Rosary" : "20-mystery Rosary"
+  } · ${fastDurationLabel} fast`;
+  const remindersSummary =
+    activeRemindersCount > 0
+      ? `${activeRemindersCount} active ${
+          activeRemindersCount === 1 ? "reminder" : "reminders"
+        }`
+      : "All reminders paused";
+  const appearanceSummary = `${themeLabel} · ${readingScaleLabel}`;
+  const privacySummary = `${
+    settings.appLockEnabled ? "App Lock On" : "App Lock Off"
+  } · ${settings.kidModeEnabled ? "Kid Mode On" : "Standard Mode"}`;
+  const dataSummary = "100% On-Device · Granular clears & Reset";
+
+  // ─── Search Visibility Per Item & Section ─────────────────────────────────
+
+  const showRitePicker = matches(
+    "catholic rite",
+    "sui iuris",
+    "roman",
+    "byzantine",
+    "maronite",
+    "syro",
+    "ordinariate",
+    "1962",
+    "latin",
+    "eastern",
+    "cic",
+    "cceo",
+  );
+  const showHolyDaysRegion = matches(
+    "holy days of obligation",
+    "region",
+    "us",
+    "ca",
+    "uk",
+    "au",
+    "ie",
+    "universal",
+    "episcopal",
+  );
+  const showEasternCal =
+    isEasternCatholic &&
+    matches("eastern calendar", "julian", "gregorian", "paschalion", "easter", "pascha", "menaion");
+  const showParallelText = matches(
+    "parallel liturgical text",
+    "latin",
+    "slavonic",
+    "greek",
+    "syriac",
+    "pew mode",
+  );
+  const showVoluntaryFasts =
+    showVoluntaryFastToggle &&
+    matches("voluntary traditional fasts", "ember", "vigils", "1962", "ordinariate");
+  const showParishNav = matches(
+    "local parish",
+    "confession times",
+    "mass times",
+    "schedule",
+    "parish",
+  );
+  const showRiteScript = matches(
+    "confession rite script",
+    "order of penance",
+    "script",
+    "variant",
+  );
+  const showContrition = matches("act of contrition", "contrition", "prayer");
+  const showDecalogue = matches(
+    "decalogue",
+    "commandment numbering",
+    "augustinian",
+    "septuagint",
+    "philonic",
+    "2066",
+  );
+
+  const showSectionRite =
+    !isSearching ||
+    matches("catholic rite", "liturgical calendar") ||
+    showRitePicker ||
+    showHolyDaysRegion ||
+    showEasternCal ||
+    showParallelText ||
+    showVoluntaryFasts ||
+    showParishNav ||
+    showRiteScript ||
+    showContrition ||
+    showDecalogue;
+
+  const showSpiritualityPicker = matches(
+    "spiritual tradition",
+    "charism",
+    "ignatian",
+    "benedictine",
+    "carmelite",
+    "dominican",
+    "franciscan",
+    "salesian",
+    "hesychast",
+    "scrupulosity",
+  );
+  const showVocations = matches(
+    "state of life",
+    "vocation",
+    "single",
+    "married",
+    "parent",
+    "teen",
+    "student",
+    "clergy",
+    "religious",
+  );
+  const showLastConfession = matches("last confession date", "backdate", "date", "calendar");
+  const showIndulgenceToggle = matches(
+    "plenary indulgence",
+    "indulgences",
+    "enchiridion",
+    "20-day",
+  );
+  const showExamenView = matches("default view", "checklist", "guided cards", "examen");
+  const showGravityHints =
+    effectiveProfile.features.showMortalVenialDiscernment &&
+    matches("matter-gravity", "gravity hints", "mortal", "venial", "scrupulosity");
+  const showAutoSaveDraft = matches("auto-save", "examination drafts", "draft");
+
+  const showSectionSpirituality =
+    !isSearching ||
+    matches("spirituality", "vocations", "examen") ||
+    showSpiritualityPicker ||
+    showVocations ||
+    showLastConfession ||
+    showIndulgenceToggle ||
+    showExamenView ||
+    showGravityHints ||
+    showAutoSaveDraft;
+
+  const showRosaryCycle = matches(
+    "rosary",
+    "15-mystery",
+    "20-mystery",
+    "luminous",
+    "traditional",
+  );
+  const showLeonine =
+    settings.riteId === "roman_1962" &&
+    matches("leonine", "low mass", "st. michael", "1962");
+  const showFastDuration = matches(
+    "eucharistic fast",
+    "fast duration",
+    "communion",
+    "919",
+    "713",
+  );
+
+  const showSectionDevotions =
+    !isSearching ||
+    matches("prayer", "fasting", "defaults", "devotions") ||
+    showRosaryCycle ||
+    showLeonine ||
+    showFastDuration;
+
+  const showDiscreetRow = matches(
+    "discreet notifications",
+    "lock screen",
+    "neutral",
+    "private notifications",
+  );
+  const showAngelusBlock = matches(
+    "angelus",
+    "regina caeli",
+    "bells",
+    "morning bell",
+    "midday bell",
+    "evening bell",
+    "eastertide",
+  );
+  const showFastingRemBlock = matches(
+    "fasting",
+    "abstinence",
+    "ash wednesday",
+    "good friday",
+    "lenten",
+    "friday",
+    "great fast",
+    "paramony",
+    "voluntary fasts",
+    "tradition",
+  );
+  const showHolyDayRemBlock = matches(
+    "holy days of obligation",
+    "vigil eve",
+    "obligation",
+    "feast",
+  );
+  const showRhythmsBlock = matches(
+    "first friday",
+    "sacred heart",
+    "first saturday",
+    "immaculate heart",
+    "sunday vigil",
+    "sunday morning",
+    "mass prep",
+  );
+  const showSacramentalBlock = matches(
+    "confession cadence",
+    "confession reminder",
+    "grave matter",
+    "follow-up",
+    "penance reminder",
+    "penance",
+    "cadence",
+  );
+  const showDailyExamenRem = matches("daily examen", "examen reminder", "evening");
+  const showDailyOfficeRem = matches(
+    "daily office",
+    "lauds",
+    "compline",
+    "morning offering",
+    "night prayer",
+  );
+  const showBookmarksSummary = matches(
+    "bookmarked devotions",
+    "saved devotions",
+    "scheduled",
+    "chaplet",
+    "bookmark",
+  );
+
+  const showSectionReminders =
+    !isSearching ||
+    matches("reminders", "notifications", "alerts", "bells", "schedule") ||
+    showDiscreetRow ||
+    showAngelusBlock ||
+    showFastingRemBlock ||
+    showHolyDayRemBlock ||
+    showRhythmsBlock ||
+    showSacramentalBlock ||
+    showDailyExamenRem ||
+    showDailyOfficeRem ||
+    showBookmarksSummary;
+
+  const showThemeRow = matches("theme", "system", "light", "dark", "pure black", "oled");
+  const showReadingScaleRow = matches("reading text size", "font", "large", "extra large");
+  const showBoothToggles = matches(
+    "booth mode",
+    "oled black",
+    "auto-dim",
+    "brightness",
+    "keep screen awake",
+    "confessional",
+  );
+  const showHapticsRow = matches("haptic feedback", "haptics", "vibration");
+
+  const showSectionAppearance =
+    !isSearching ||
+    matches("appearance", "accessibility", "booth") ||
+    showThemeRow ||
+    showReadingScaleRow ||
+    showBoothToggles ||
+    showHapticsRow;
+
+  const showAppLockBlock = matches(
+    "app lock",
+    "face id",
+    "touch id",
+    "biometric",
+    "passcode",
+    "auto-lock delay",
+    "grace",
+  );
+  const showPrivacySwitches = matches(
+    "hide screen",
+    "app switcher",
+    "prevent screenshots",
+    "screenshot",
+    "auto-clear sin list",
+  );
+  const showKidModeBlock = matches(
+    "kid mode",
+    "children",
+    "first confession",
+    "parent pin",
+    "family lock",
+    "pin",
+  );
+
+  const showSectionPrivacy =
+    !isSearching ||
+    matches("privacy", "security", "lock", "kid mode") ||
+    showAppLockBlock ||
+    showPrivacySwitches ||
+    showKidModeBlock;
+
+  const showExportCard = matches("export", "spiritual journal", "markdown", ".md");
+  const showDangerCard = matches(
+    "manage local data",
+    "danger zone",
+    "clear",
+    "erase",
+    "delete",
+    "reset",
+  );
+  const showSourcesCard = matches(
+    "scripture",
+    "liturgical text",
+    "attributions",
+    "copyright",
+    "about",
+    "version",
+    "privacy policy",
+    "support",
+    "faq",
+    "authoritative",
+    "sources",
+    "disclaimer",
+    "988",
+  );
+
+  const showSectionData =
+    !isSearching ||
+    matches("data", "privacy", "sources", "about") ||
+    showExportCard ||
+    showDangerCard ||
+    showSourcesCard;
+
+  const anySectionMatches =
+    showSectionRite ||
+    showSectionSpirituality ||
+    showSectionDevotions ||
+    showSectionReminders ||
+    showSectionAppearance ||
+    showSectionPrivacy ||
+    showSectionData;
 
   const modalHeader = (
     <View
@@ -1227,18 +1942,32 @@ export function SettingsScreen() {
             </View>
             <Text
               accessibilityRole="header"
-              style={[type.screenTitle, styles.parentLockCentered, { color: colors.textPrimary }]}
+              style={[
+                type.screenTitle,
+                styles.parentLockCentered,
+                { color: colors.textPrimary },
+              ]}
             >
               Parent Controls Locked
             </Text>
             <Text
-              style={[type.body, styles.parentLockCentered, { color: colors.textSecondary }]}
+              style={[
+                type.body,
+                styles.parentLockCentered,
+                { color: colors.textSecondary },
+              ]}
             >
               Adult settings, security switches, parish schedules, and external links are hidden
               while Kid Mode is protected by a Parent PIN.
             </Text>
             {pinError ? (
-              <Text style={[type.caption, styles.parentLockCentered, { color: colors.statusDanger }]}>
+              <Text
+                style={[
+                  type.caption,
+                  styles.parentLockCentered,
+                  { color: colors.statusDanger },
+                ]}
+              >
                 {pinError}
               </Text>
             ) : null}
@@ -1274,2312 +2003,3185 @@ export function SettingsScreen() {
         </Card>
       ) : (
         <>
-      {/* ─── SECTION 1: CATHOLIC RITE, SPIRITUALITY & PROFILE ───────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Catholic Rite & Spirituality"
-          subtitle={effectiveProfile.subtitle}
-        />
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            {/* Catholic Rite (Sui Iuris & Uses) Picker */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Catholic Rite (Sui Iuris &amp; Uses)
-              </Text>
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                Select your Catholic Church sui iuris or liturgical use in full
-                communion with the Bishop of Rome.
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Catholic liturgical rite"
-                style={styles.radioList}
+          {/* ─── INSTANT SETTINGS SEARCH BAR ──────────────────────────────────── */}
+          <View
+            style={[
+              styles.searchBar,
+              {
+                backgroundColor: colors.bgSurface,
+                borderColor: isSearching
+                  ? colors.accentPrimary
+                  : colors.borderInteractive,
+              },
+            ]}
+          >
+            <Search size={18} color={colors.textTertiary} strokeWidth={2} />
+            <TextInput
+              value={searchQuery}
+              onChangeText={setSearchQuery}
+              placeholder="Search settings, bells, rite, privacy..."
+              placeholderTextColor={colors.textTertiary}
+              autoCorrect={false}
+              autoCapitalize="none"
+              importantForAutofill="no"
+              accessibilityLabel="Search settings"
+              returnKeyType="search"
+              style={[type.body, styles.searchInput, { color: colors.textPrimary }]}
+            />
+            {searchQuery.length > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Clear search"
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setSearchQuery("");
+                }}
+                style={({ pressed }) => [
+                  styles.searchClearBtn,
+                  { opacity: pressed ? 0.65 : 1 },
+                ]}
               >
-                {RITE_LIST.map((rite) => {
-                  const selected = settings.riteId === rite.id;
-                  const codeLabel =
-                    rite.canonicalCode === "cic_1983"
-                      ? "CIC 1983"
-                      : "CCEO 1990";
-                  return (
-                    <Pressable
-                      key={rite.id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${rite.name}. ${codeLabel}. ${rite.subtitle}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => handleSelectRite(rite.id)}
-                      style={({ pressed }) => [
-                        styles.radioRow,
-                        {
-                          backgroundColor: selected
-                            ? colors.bgTintPrimary
-                            : colors.bgCanvas,
-                          borderColor: selected
-                            ? colors.accentPrimary
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
+                <X size={18} color={colors.textSecondary} strokeWidth={2.2} />
+              </Pressable>
+            ) : null}
+          </View>
+
+          {!anySectionMatches ? (
+            <Card variant="default" padding="lg">
+              <View style={styles.emptySearch}>
+                <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                  No settings match &ldquo;{searchQuery.trim()}&rdquo;
+                </Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  Try searching for &ldquo;Angelus&rdquo;, &ldquo;fasting&rdquo;,
+                  &ldquo;rite&rdquo;, &ldquo;PIN&rdquo;, or &ldquo;theme&rdquo;.
+                </Text>
+                <Button
+                  title="Clear Search"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => setSearchQuery("")}
+                />
+              </View>
+            </Card>
+          ) : null}
+
+          {/* ─── 1. CATHOLIC RITE & LITURGICAL CALENDAR ───────────────────────── */}
+          {showSectionRite ? (
+            <AccordionCard
+              id="rite"
+              icon={
+                <Compass
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Catholic Rite & Liturgical Calendar"
+              summary={riteSummary}
+              expanded={isSearching || expandedSections.rite}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {showRitePicker ? (
+                  <View style={styles.subGroup}>
+                    <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                      Catholic Rite (Sui Iuris &amp; Uses)
+                    </Text>
+                    <Text style={[type.caption, { color: colors.textTertiary }]}>
+                      Select your Catholic Church sui iuris or liturgical use in full
+                      communion with the Bishop of Rome.
+                    </Text>
+                    <View
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel="Catholic liturgical rite"
+                      style={styles.radioList}
                     >
-                      <View style={styles.radioTextCol}>
-                        <View style={styles.riteRowHeader}>
-                          <Text
-                            style={[
-                              type.bodyStrong,
-                              styles.riteRowTitle,
+                      {RITE_LIST.map((rite) => {
+                        const selected = settings.riteId === rite.id;
+                        const codeLabel =
+                          rite.canonicalCode === "cic_1983"
+                            ? "CIC 1983"
+                            : "CCEO 1990";
+                        return (
+                          <Pressable
+                            key={rite.id}
+                            accessibilityRole="radio"
+                            accessibilityLabel={`${rite.name}. ${codeLabel}. ${rite.subtitle}`}
+                            accessibilityState={{ selected }}
+                            onPress={() => handleSelectRite(rite.id)}
+                            style={({ pressed }) => [
+                              styles.radioRow,
                               {
-                                color: selected
+                                backgroundColor: selected
+                                  ? colors.bgTintPrimary
+                                  : colors.bgCanvas,
+                                borderColor: selected
                                   ? colors.accentPrimary
-                                  : colors.textPrimary,
+                                  : colors.borderSubtle,
+                                opacity: pressed ? 0.8 : 1,
                               },
                             ]}
                           >
-                            {rite.name}
-                          </Text>
-                          <Badge
-                            label={codeLabel}
-                            tone={
-                              rite.canonicalCode === "cic_1983"
-                                ? "primary"
-                                : "gold"
-                            }
-                          />
-                        </View>
-                        <Text
-                          style={[type.caption, { color: colors.textSecondary }]}
-                        >
-                          {rite.subtitle}
-                        </Text>
-                      </View>
-                      {selected ? (
-                        <Check
-                          size={18}
-                          color={colors.accentPrimary}
-                          strokeWidth={2.4}
-                        />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                            <View style={styles.radioTextCol}>
+                              <View style={styles.riteRowHeader}>
+                                <Text
+                                  style={[
+                                    type.bodyStrong,
+                                    styles.riteRowTitle,
+                                    {
+                                      color: selected
+                                        ? colors.accentPrimary
+                                        : colors.textPrimary,
+                                    },
+                                  ]}
+                                >
+                                  {rite.name}
+                                </Text>
+                                <Badge
+                                  label={codeLabel}
+                                  tone={
+                                    rite.canonicalCode === "cic_1983"
+                                      ? "primary"
+                                      : "gold"
+                                  }
+                                />
+                              </View>
+                              <Text
+                                style={[
+                                  type.caption,
+                                  { color: colors.textSecondary },
+                                ]}
+                              >
+                                {rite.subtitle}
+                              </Text>
+                            </View>
+                            {selected ? (
+                              <Check
+                                size={18}
+                                color={colors.accentPrimary}
+                                strokeWidth={2.4}
+                              />
+                            ) : null}
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
 
-            <RowDivider />
-
-            {/* Spiritual Tradition / Charism Picker */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Spiritual Tradition / Charism
-              </Text>
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                Adds charism-specific daily prompts, journal modes, and
-                anti-scrupulosity wisdom.
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Catholic spiritual tradition or charism"
-                style={styles.pillWrap}
-              >
-                {SPIRITUALITY_LIST.map((charism) => {
-                  const selected = settings.spiritualityId === charism.id;
-                  return (
-                    <Pressable
-                      key={charism.id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${charism.name}. ${charism.subtitle}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => handleSelectSpirituality(charism.id)}
-                      style={({ pressed }) => [
-                        styles.pillOption,
-                        {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.subhead,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "500",
-                          },
-                        ]}
-                      >
-                        {charism.shortName}
+                {showHolyDaysRegion ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Holy Days of Obligation Region
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
+                      <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        Adjusts Holy Days of Obligation and transfer rules for your
+                        episcopal conference.
+                      </Text>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Holy Days of Obligation region"
+                        style={styles.pillWrap}
+                      >
+                        {HOLY_DAYS_REGION_OPTIONS.map((option) => {
+                          const selected =
+                            settings.calendarConfig.holyDaysRegion === option.value;
+                          return (
+                            <Pressable
+                              key={option.value}
+                              accessibilityRole="radio"
+                              accessibilityLabel={option.label}
+                              accessibilityState={{ selected }}
+                              onPress={() =>
+                                handleUpdateCalendarConfig({
+                                  holyDaysRegion: option.value,
+                                })
+                              }
+                              style={({ pressed }) => [
+                                styles.pillOption,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accentFill
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: selected
+                                    ? colors.accentFill
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  type.subhead,
+                                  {
+                                    color: selected
+                                      ? colors.onAccentFill
+                                      : colors.textPrimary,
+                                    fontWeight: selected ? "700" : "500",
+                                  },
+                                ]}
+                              >
+                                {option.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
 
-              {/* Anti-Scrupulosity Maxim Preview */}
-              <View
-                style={[
-                  styles.charismPreviewBox,
-                  {
-                    backgroundColor: colors.bgTintPrimary,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <View style={styles.iconLabelRow}>
-                  <Sparkles
-                    size={15}
-                    color={colors.accentPrimary}
-                    strokeWidth={2}
-                    accessibilityElementsHidden
-                  />
-                  <Text
-                    style={[type.caption, { color: colors.accentPrimary }]}
-                  >
-                    {activeSpirituality.name} · Peace &amp; Anti-Scrupulosity
-                  </Text>
-                </View>
-                <Text style={[type.prayerQuote, { color: colors.textPrimary }]}>
-                  &ldquo;{activeSpirituality.antiScrupulosityMaxim}&rdquo;
-                </Text>
-                <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  — {activeSpirituality.antiScrupulositySource}
-                </Text>
-              </View>
-            </View>
+                {showEasternCal ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Eastern Fixed Calendar
+                      </Text>
+                      <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        Choose whether fixed Menaion feasts follow the Gregorian /
+                        Revised Julian or Julian calendar.
+                      </Text>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Eastern fixed calendar style"
+                        style={styles.segmentedRow}
+                      >
+                        {(
+                          [
+                            {
+                              value: "gregorian",
+                              label: "Gregorian / Revised Julian",
+                              isSelected:
+                                settings.calendarConfig.calendarStyle !== "julian",
+                            },
+                            {
+                              value: "julian",
+                              label: "Julian",
+                              isSelected:
+                                settings.calendarConfig.calendarStyle === "julian",
+                            },
+                          ] as const
+                        ).map((option) => (
+                          <Pressable
+                            key={option.value}
+                            accessibilityRole="radio"
+                            accessibilityLabel={option.label}
+                            accessibilityState={{ selected: option.isSelected }}
+                            onPress={() =>
+                              handleUpdateCalendarConfig({
+                                calendarStyle: option.value,
+                              })
+                            }
+                            style={({ pressed }) => [
+                              styles.segmentedPill,
+                              {
+                                backgroundColor: option.isSelected
+                                  ? colors.accentFill
+                                  : colors.bgSurfaceSubtle,
+                                borderColor: option.isSelected
+                                  ? colors.accentFill
+                                  : colors.borderSubtle,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              numberOfLines={2}
+                              style={[
+                                type.caption,
+                                styles.centeredPillLabel,
+                                {
+                                  color: option.isSelected
+                                    ? colors.onAccentFill
+                                    : colors.textPrimary,
+                                  fontWeight: option.isSelected ? "700" : "600",
+                                },
+                              ]}
+                            >
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        ))}
+                      </View>
+                    </View>
 
-            <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Paschalion (Date of Pascha / Easter)
+                      </Text>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Paschalion computation"
+                        style={styles.segmentedRow}
+                      >
+                        {(
+                          [
+                            { value: "gregorian", label: "Gregorian" },
+                            { value: "julian", label: "Julian" },
+                          ] as ReadonlyArray<{
+                            value: PaschalionStyle;
+                            label: string;
+                          }>
+                        ).map((option) => {
+                          const selected =
+                            settings.calendarConfig.paschalion === option.value;
+                          return (
+                            <Pressable
+                              key={option.value}
+                              accessibilityRole="radio"
+                              accessibilityLabel={option.label}
+                              accessibilityState={{ selected }}
+                              onPress={() =>
+                                handleUpdateCalendarConfig({
+                                  paschalion: option.value,
+                                })
+                              }
+                              style={({ pressed }) => [
+                                styles.segmentedPill,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accentFill
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: selected
+                                    ? colors.accentFill
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  type.caption,
+                                  {
+                                    color: selected
+                                      ? colors.onAccentFill
+                                      : colors.textPrimary,
+                                    fontWeight: selected ? "700" : "600",
+                                  },
+                                ]}
+                              >
+                                {option.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
 
-            {/* Confession Rite Script Selector */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Confession Rite Script
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Confession rite script"
-                style={styles.radioList}
-              >
-                {availableRites.map((rite) => {
-                  const selected = settings.riteVariantId === rite.id;
-                  return (
+                {showParallelText ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Parallel Liturgical Text"
+                      description="Displays Latin, Church Slavonic, Greek, or Syriac alongside English in Pew Mode and Booth Mode where available."
+                      value={settings.calendarConfig.showParallelLiturgicalText}
+                      highlighted={isSearching}
+                      onValueChange={(value) =>
+                        handleUpdateCalendarConfig({
+                          showParallelLiturgicalText: value,
+                        })
+                      }
+                    />
+                  </>
+                ) : null}
+
+                {showVoluntaryFasts ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Show Voluntary Traditional Fasts (Ember & Vigils)"
+                      description="Marks traditional Ember Days and Vigils on the calendar as optional, voluntary devotions (not binding under CIC 1983)."
+                      value={settings.calendarConfig.showVoluntaryTraditionalFasts}
+                      highlighted={isSearching}
+                      onValueChange={(value) =>
+                        handleUpdateCalendarConfig({
+                          showVoluntaryTraditionalFasts: value,
+                        })
+                      }
+                    />
+                  </>
+                ) : null}
+
+                {showParishNav ? (
+                  <>
+                    <RowDivider />
                     <Pressable
-                      key={rite.id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`${rite.title}. ${rite.subtitle}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({ riteVariantId: rite.id });
-                      }}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Local Parish Confession & Mass Times. ${
+                        parishSchedules.length > 0
+                          ? `${parishSchedules.length} saved`
+                          : "None saved yet"
+                      }`}
+                      accessibilityHint="Opens Local Parish Schedule manager"
+                      accessibilityState={{ disabled: false }}
+                      onPress={handleOpenParishSchedule}
                       style={({ pressed }) => [
-                        styles.radioRow,
+                        styles.navRow,
                         {
-                          backgroundColor: selected
-                            ? colors.bgTintPrimary
+                          backgroundColor: pressed
+                            ? colors.bgSurfaceSubtle
                             : colors.bgCanvas,
-                          borderColor: selected
+                          borderColor: isSearching
                             ? colors.accentPrimary
                             : colors.borderSubtle,
-                          opacity: pressed ? 0.8 : 1,
                         },
                       ]}
                     >
-                      <View style={styles.radioTextCol}>
-                        <Text
-                          style={[
-                            type.bodyStrong,
-                            {
-                              color: selected
-                                ? colors.accentPrimary
-                                : colors.textPrimary,
-                            },
-                          ]}
-                        >
-                          {rite.title}
-                        </Text>
-                        <Text
-                          style={[type.caption, { color: colors.textSecondary }]}
-                        >
-                          {rite.subtitle}
-                        </Text>
-                      </View>
-                      {selected ? (
-                        <Check
+                      <View style={styles.iconLabelRow}>
+                        <MapPin
                           size={18}
                           color={colors.accentPrimary}
-                          strokeWidth={2.4}
+                          strokeWidth={2}
+                          accessibilityElementsHidden
                         />
-                      ) : null}
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <RowDivider />
-
-            {/* Default Act of Contrition Selector */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Default Act of Contrition
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Default Act of Contrition"
-                style={styles.radioList}
-              >
-                {availableContritionPrayers.map((prayer) => {
-                  const selected = settings.actOfContritionId === prayer.id;
-                  return (
-                    <Pressable
-                      key={prayer.id}
-                      accessibilityRole="radio"
-                      accessibilityLabel={
-                        prayer.subtitle
-                          ? `${prayer.title}. ${prayer.subtitle}`
-                          : prayer.title
-                      }
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({ actOfContritionId: prayer.id });
-                      }}
-                      style={({ pressed }) => [
-                        styles.radioRow,
-                        {
-                          backgroundColor: selected
-                            ? colors.bgTintPrimary
-                            : colors.bgCanvas,
-                          borderColor: selected
-                            ? colors.accentPrimary
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.8 : 1,
-                        },
-                      ]}
-                    >
-                      <View style={styles.radioTextCol}>
-                        <Text
-                          style={[
-                            type.bodyStrong,
-                            {
-                              color: selected
-                                ? colors.accentPrimary
-                                : colors.textPrimary,
-                            },
-                          ]}
-                        >
-                          {prayer.title}
-                        </Text>
-                        {prayer.subtitle ? (
+                        <View style={styles.radioTextCol}>
+                          <Text
+                            style={[type.bodyStrong, { color: colors.textPrimary }]}
+                          >
+                            Local Parish Confession &amp; Mass Times
+                          </Text>
                           <Text
                             style={[
                               type.caption,
                               { color: colors.textSecondary },
                             ]}
                           >
-                            {prayer.subtitle}
+                            {parishSchedules.length > 0
+                              ? `${parishSchedules.length} weekly ${
+                                  parishSchedules.length === 1 ? "slot" : "slots"
+                                } saved on device`
+                              : "Add your parish's weekly schedule"}
                           </Text>
-                        ) : null}
+                        </View>
                       </View>
-                      {selected ? (
-                        <Check
-                          size={18}
-                          color={colors.accentPrimary}
-                          strokeWidth={2.4}
-                        />
-                      ) : null}
+                      <ChevronRight
+                        size={18}
+                        color={colors.textTertiary}
+                        strokeWidth={2}
+                      />
                     </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                  </>
+                ) : null}
 
-            <RowDivider />
-
-            {/* Optional Decalogue Numbering Toggle (CCC §2066) */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Decalogue Numbering (CCC §2066)
-              </Text>
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                Both Augustinian (Latin) and Septuagint / Philonic (Eastern
-                Catholic) divisions of the Ten Commandments are authentic
-                Catholic usage. Rite Default: {riteDefaultDecalogueLabel}.
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Decalogue commandment numbering"
-                style={styles.pillWrap}
-              >
-                {DECALOGUE_NUMBERING_OPTIONS.map((option) => {
-                  const selected =
-                    settings.commandmentNumberingOverride === option.value;
-                  return (
-                    <Pressable
-                      key={option.label}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.label}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({
-                          commandmentNumberingOverride: option.value,
-                        });
-                      }}
-                      style={({ pressed }) => [
-                        styles.pillOption,
-                        {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.subhead,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "500",
-                          },
-                        ]}
-                      >
-                        {option.label}
+                {showRiteScript ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Confession Rite Script
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <RowDivider />
-
-            {/* State of Life / Vocation Packs Multi-Select Chips */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                State of Life / Vocation Packs
-              </Text>
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                Select any vocation packs to tailor your Examination of
-                Conscience.
-              </Text>
-              <View style={styles.pillWrap}>
-                {VOCATION_OPTIONS.map((vocation) => {
-                  const checked = settings.enabledVocations.includes(vocation.id);
-                  return (
-                    <Pressable
-                      key={vocation.id}
-                      accessibilityRole="checkbox"
-                      accessibilityLabel={vocation.label}
-                      accessibilityState={{ checked }}
-                      onPress={() => handleToggleVocation(vocation.id)}
-                      style={({ pressed }) => [
-                        styles.pillOption,
-                        {
-                          backgroundColor: checked
-                            ? colors.bgTintPrimary
-                            : colors.bgSurfaceSubtle,
-                          borderColor: checked
-                            ? colors.accentPrimary
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      {checked ? (
-                        <Check
-                          size={14}
-                          color={colors.accentPrimary}
-                          strokeWidth={2.4}
-                        />
-                      ) : null}
-                      <Text
-                        style={[
-                          type.subhead,
-                          {
-                            color: checked
-                              ? colors.accentPrimary
-                              : colors.textPrimary,
-                            fontWeight: checked ? "600" : "500",
-                          },
-                        ]}
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Confession rite script"
+                        style={styles.radioList}
                       >
-                        {vocation.label}
+                        {availableRites.map((rite) => {
+                          const selected = settings.riteVariantId === rite.id;
+                          return (
+                            <Pressable
+                              key={rite.id}
+                              accessibilityRole="radio"
+                              accessibilityLabel={`${rite.title}. ${rite.subtitle}`}
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                triggerHaptic("selection");
+                                void updateSettings({ riteVariantId: rite.id });
+                              }}
+                              style={({ pressed }) => [
+                                styles.radioRow,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.bgTintPrimary
+                                    : colors.bgCanvas,
+                                  borderColor: selected
+                                    ? colors.accentPrimary
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.8 : 1,
+                                },
+                              ]}
+                            >
+                              <View style={styles.radioTextCol}>
+                                <Text
+                                  style={[
+                                    type.bodyStrong,
+                                    {
+                                      color: selected
+                                        ? colors.accentPrimary
+                                        : colors.textPrimary,
+                                    },
+                                  ]}
+                                >
+                                  {rite.title}
+                                </Text>
+                                <Text
+                                  style={[
+                                    type.caption,
+                                    { color: colors.textSecondary },
+                                  ]}
+                                >
+                                  {rite.subtitle}
+                                </Text>
+                              </View>
+                              {selected ? (
+                                <Check
+                                  size={18}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2.4}
+                                />
+                              ) : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
+
+                {showContrition ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Default Act of Contrition
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Default Act of Contrition"
+                        style={styles.radioList}
+                      >
+                        {availableContritionPrayers.map((prayer) => {
+                          const selected =
+                            settings.actOfContritionId === prayer.id;
+                          return (
+                            <Pressable
+                              key={prayer.id}
+                              accessibilityRole="radio"
+                              accessibilityLabel={
+                                prayer.subtitle
+                                  ? `${prayer.title}. ${prayer.subtitle}`
+                                  : prayer.title
+                              }
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                triggerHaptic("selection");
+                                void updateSettings({
+                                  actOfContritionId: prayer.id,
+                                });
+                              }}
+                              style={({ pressed }) => [
+                                styles.radioRow,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.bgTintPrimary
+                                    : colors.bgCanvas,
+                                  borderColor: selected
+                                    ? colors.accentPrimary
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.8 : 1,
+                                },
+                              ]}
+                            >
+                              <View style={styles.radioTextCol}>
+                                <Text
+                                  style={[
+                                    type.bodyStrong,
+                                    {
+                                      color: selected
+                                        ? colors.accentPrimary
+                                        : colors.textPrimary,
+                                    },
+                                  ]}
+                                >
+                                  {prayer.title}
+                                </Text>
+                                {prayer.subtitle ? (
+                                  <Text
+                                    style={[
+                                      type.caption,
+                                      { color: colors.textSecondary },
+                                    ]}
+                                  >
+                                    {prayer.subtitle}
+                                  </Text>
+                                ) : null}
+                              </View>
+                              {selected ? (
+                                <Check
+                                  size={18}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2.4}
+                                />
+                              ) : null}
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
 
-            <RowDivider />
-
-            {/* Last Confession Date Row with DateTimePicker + Clear */}
-            <View style={styles.subGroup}>
-              <View style={styles.inlineRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Last Confession Date: ${formattedLastConfession}`}
-                  accessibilityHint="Opens date picker to set or backdate your last confession"
-                  accessibilityState={{ expanded: showConfessionDatePicker }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    if (Platform.OS === "web" && !showConfessionDatePicker) {
-                      setWebDateInput(
-                        parsedLastConfession
-                          ? format(parsedLastConfession, "yyyy-MM-dd")
-                          : format(new Date(), "yyyy-MM-dd"),
-                      );
-                    }
-                    setShowConfessionDatePicker((prev) => !prev);
-                  }}
-                  style={({ pressed }) => [
-                    styles.interactiveValueRow,
-                    { opacity: pressed ? 0.72 : 1 },
-                  ]}
-                >
-                  <Calendar
-                    size={18}
-                    color={colors.accentPrimary}
-                    strokeWidth={2}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  />
-                  <View style={styles.radioTextCol}>
-                    <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                      Last Confession Date
-                    </Text>
-                    <Text style={[type.subhead, { color: colors.accentPrimary }]}>
-                      {formattedLastConfession}
-                    </Text>
-                  </View>
-                </Pressable>
-
-                {lastConfessionDate ? (
-                  <Pressable
-                    accessibilityRole="button"
-                    accessibilityLabel="Clear last confession date"
-                    accessibilityState={{ disabled: false }}
-                    onPress={handleClearLastConfession}
-                    style={({ pressed }) => [
-                      styles.clearPillButton,
-                      {
-                        backgroundColor: colors.bgSurfaceSubtle,
-                        borderColor: colors.borderSubtle,
-                        opacity: pressed ? 0.72 : 1,
-                      },
-                    ]}
-                  >
-                    <Text style={[type.caption, { color: colors.textSecondary }]}>
-                      Clear
-                    </Text>
-                  </Pressable>
+                {showDecalogue ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Decalogue Numbering (CCC §2066)
+                      </Text>
+                      <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        Both Augustinian (Latin) and Septuagint / Philonic (Eastern
+                        Catholic) divisions of the Ten Commandments are authentic
+                        Catholic usage. Rite Default: {riteDefaultDecalogueLabel}.
+                      </Text>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Decalogue commandment numbering"
+                        style={styles.pillWrap}
+                      >
+                        {DECALOGUE_NUMBERING_OPTIONS.map((option) => {
+                          const selected =
+                            settings.commandmentNumberingOverride === option.value;
+                          return (
+                            <Pressable
+                              key={option.label}
+                              accessibilityRole="radio"
+                              accessibilityLabel={option.label}
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                triggerHaptic("selection");
+                                void updateSettings({
+                                  commandmentNumberingOverride: option.value,
+                                });
+                              }}
+                              style={({ pressed }) => [
+                                styles.pillOption,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accentFill
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: selected
+                                    ? colors.accentFill
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  type.subhead,
+                                  {
+                                    color: selected
+                                      ? colors.onAccentFill
+                                      : colors.textPrimary,
+                                    fontWeight: selected ? "700" : "500",
+                                  },
+                                ]}
+                              >
+                                {option.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
                 ) : null}
               </View>
+            </AccordionCard>
+          ) : null}
 
-              {showConfessionDatePicker ? (
-                Platform.OS === "web" ? (
-                  <View
-                    style={[
-                      styles.pickerBox,
-                      {
-                        backgroundColor: colors.bgCanvas,
-                        borderColor: colors.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <Text style={[type.caption, { color: colors.textSecondary }]}>
-                      Enter date (YYYY-MM-DD):
+          {/* ─── 2. SPIRITUALITY, VOCATIONS & EXAMEN ──────────────────────────── */}
+          {showSectionSpirituality ? (
+            <AccordionCard
+              id="spirituality"
+              icon={
+                <Sparkles
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Spirituality, Vocations & Examen"
+              summary={spiritualitySummary}
+              expanded={isSearching || expandedSections.spirituality}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {showSpiritualityPicker ? (
+                  <View style={styles.subGroup}>
+                    <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                      Spiritual Tradition / Charism
                     </Text>
-                    <View style={styles.webInputRow}>
-                      <TextInput
-                        value={webDateInput}
-                        onChangeText={setWebDateInput}
-                        placeholder="YYYY-MM-DD"
-                        placeholderTextColor={colors.textTertiary}
-                        autoCorrect={false}
-                        importantForAutofill="no"
-                        accessibilityLabel="Last confession date in YYYY-MM-DD format"
-                        style={[
-                          type.body,
-                          styles.webInput,
-                          {
-                            backgroundColor: colors.bgSurface,
-                            borderColor: colors.borderSubtle,
-                            color: colors.textPrimary,
-                          },
-                        ]}
-                      />
-                      <Button
-                        title="Apply"
-                        size="sm"
-                        onPress={handleWebApplyConfessionDate}
-                      />
+                    <Text style={[type.caption, { color: colors.textTertiary }]}>
+                      Adds charism-specific daily prompts, journal modes, and
+                      anti-scrupulosity wisdom.
+                    </Text>
+                    <View
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel="Catholic spiritual tradition or charism"
+                      style={styles.pillWrap}
+                    >
+                      {SPIRITUALITY_LIST.map((charism) => {
+                        const selected = settings.spiritualityId === charism.id;
+                        return (
+                          <Pressable
+                            key={charism.id}
+                            accessibilityRole="radio"
+                            accessibilityLabel={`${charism.name}. ${charism.subtitle}`}
+                            accessibilityState={{ selected }}
+                            onPress={() => handleSelectSpirituality(charism.id)}
+                            style={({ pressed }) => [
+                              styles.pillOption,
+                              {
+                                backgroundColor: selected
+                                  ? colors.accentFill
+                                  : colors.bgSurfaceSubtle,
+                                borderColor: selected
+                                  ? colors.accentFill
+                                  : colors.borderSubtle,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.subhead,
+                                {
+                                  color: selected
+                                    ? colors.onAccentFill
+                                    : colors.textPrimary,
+                                  fontWeight: selected ? "700" : "500",
+                                },
+                              ]}
+                            >
+                              {charism.shortName}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
                     </View>
-                  </View>
-                ) : (
-                  <View
-                    style={[
-                      styles.pickerBox,
-                      {
-                        backgroundColor: colors.bgCanvas,
-                        borderColor: colors.borderSubtle,
-                      },
-                    ]}
-                  >
-                    <DateTimePicker
-                      value={parsedLastConfession ?? new Date()}
-                      mode="date"
-                      maximumDate={new Date()}
-                      display={Platform.OS === "ios" ? "inline" : "default"}
-                      themeVariant={colors.scheme}
-                      accentColor={colors.accentPrimary}
-                      onChange={handleConfessionDateChange}
-                    />
-                    {Platform.OS === "ios" ? (
-                      <Button
-                        title="Done"
-                        size="sm"
-                        variant="secondary"
-                        onPress={() => setShowConfessionDatePicker(false)}
-                      />
-                    ) : null}
-                  </View>
-                )
-              ) : null}
-            </View>
 
-            <RowDivider />
-
-            {/* Plenary Indulgence Tracking Toggle (ALL Catholic rites per CCC §§1471–1479; Enchiridion Indulgentiarum (1999)) */}
-            <SwitchRow
-              label={
-                isEasternCatholic
-                  ? "Optional Catholic Indulgence Tracking"
-                  : "Plenary Indulgence Tracking"
-              }
-              description={
-                isEasternCatholic
-                  ? "Catholic indulgences are valid across all Catholic rites (CCC §§1471–1479; Enchiridion Indulgentiarum (1999)). Enable to track daily works and the 20-day confession window."
-                  : "Tracks daily indulgenced works and the 20-day confession window (CCC §§1471–1479; Enchiridion Norms 18 & 20)."
-              }
-              value={settings.showIndulgences}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ showIndulgences: value });
-              }}
-            />
-          </View>
-        </Card>
-      </View>
-
-      {/* ─── SECTION 2: LITURGICAL CALENDAR, MASS & DEVOTIONS ───────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Liturgical Calendar, Mass & Devotions"
-          subtitle="Holy Days of Obligation, Eucharistic fast, parallel texts, and local parish times"
-        />
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            {/* Holy Days Region */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Holy Days of Obligation Region
-              </Text>
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                Adjusts Holy Days of Obligation and transfer rules for your
-                episcopal conference.
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Holy Days of Obligation region"
-                style={styles.pillWrap}
-              >
-                {HOLY_DAYS_REGION_OPTIONS.map((option) => {
-                  const selected =
-                    settings.calendarConfig.holyDaysRegion === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.label}
-                      accessibilityState={{ selected }}
-                      onPress={() =>
-                        handleUpdateCalendarConfig({
-                          holyDaysRegion: option.value,
-                        })
-                      }
-                      style={({ pressed }) => [
-                        styles.pillOption,
+                    <View
+                      style={[
+                        styles.charismPreviewBox,
                         {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
+                          backgroundColor: colors.bgTintPrimary,
+                          borderColor: colors.borderSubtle,
                         },
                       ]}
                     >
+                      <View style={styles.iconLabelRow}>
+                        <Sparkles
+                          size={15}
+                          color={colors.accentPrimary}
+                          strokeWidth={2}
+                          accessibilityElementsHidden
+                        />
+                        <Text
+                          style={[type.caption, { color: colors.accentPrimary }]}
+                        >
+                          {activeSpirituality.name} · Peace &amp; Anti-Scrupulosity
+                        </Text>
+                      </View>
+                      <Text
+                        style={[type.prayerQuote, { color: colors.textPrimary }]}
+                      >
+                        &ldquo;{activeSpirituality.antiScrupulosityMaxim}&rdquo;
+                      </Text>
+                      <Text
+                        style={[type.caption, { color: colors.textSecondary }]}
+                      >
+                        — {activeSpirituality.antiScrupulositySource}
+                      </Text>
+                    </View>
+                  </View>
+                ) : null}
+
+                {showVocations ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        State of Life / Vocation Packs
+                      </Text>
+                      <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        Select any vocation packs to tailor your Examination of
+                        Conscience.
+                      </Text>
+                      <View style={styles.pillWrap}>
+                        {VOCATION_OPTIONS.map((vocation) => {
+                          const checked = settings.enabledVocations.includes(
+                            vocation.id,
+                          );
+                          return (
+                            <Pressable
+                              key={vocation.id}
+                              accessibilityRole="checkbox"
+                              accessibilityLabel={vocation.label}
+                              accessibilityState={{ checked }}
+                              onPress={() => handleToggleVocation(vocation.id)}
+                              style={({ pressed }) => [
+                                styles.pillOption,
+                                {
+                                  backgroundColor: checked
+                                    ? colors.bgTintPrimary
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: checked
+                                    ? colors.accentPrimary
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              {checked ? (
+                                <Check
+                                  size={14}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2.4}
+                                />
+                              ) : null}
+                              <Text
+                                style={[
+                                  type.subhead,
+                                  {
+                                    color: checked
+                                      ? colors.accentPrimary
+                                      : colors.textPrimary,
+                                    fontWeight: checked ? "600" : "500",
+                                  },
+                                ]}
+                              >
+                                {vocation.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
+
+                {showLastConfession ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <View style={styles.inlineRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Last Confession Date: ${formattedLastConfession}`}
+                          accessibilityHint="Opens date picker to set or backdate your last confession"
+                          accessibilityState={{
+                            expanded: showConfessionDatePicker,
+                          }}
+                          onPress={() => {
+                            triggerHaptic("selection");
+                            if (
+                              Platform.OS === "web" &&
+                              !showConfessionDatePicker
+                            ) {
+                              setWebDateInput(
+                                parsedLastConfession
+                                  ? format(parsedLastConfession, "yyyy-MM-dd")
+                                  : format(new Date(), "yyyy-MM-dd"),
+                              );
+                            }
+                            setShowConfessionDatePicker((prev) => !prev);
+                          }}
+                          style={({ pressed }) => [
+                            styles.interactiveValueRow,
+                            { opacity: pressed ? 0.72 : 1 },
+                          ]}
+                        >
+                          <Calendar
+                            size={18}
+                            color={colors.accentPrimary}
+                            strokeWidth={2}
+                            accessibilityElementsHidden
+                            importantForAccessibility="no-hide-descendants"
+                          />
+                          <View style={styles.radioTextCol}>
+                            <Text
+                              style={[
+                                type.bodyStrong,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              Last Confession Date
+                            </Text>
+                            <Text
+                              style={[
+                                type.subhead,
+                                { color: colors.accentPrimary },
+                              ]}
+                            >
+                              {formattedLastConfession}
+                            </Text>
+                          </View>
+                        </Pressable>
+
+                        {lastConfessionDate ? (
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel="Clear last confession date"
+                            accessibilityState={{ disabled: false }}
+                            onPress={handleClearLastConfession}
+                            style={({ pressed }) => [
+                              styles.clearPillButton,
+                              {
+                                backgroundColor: colors.bgSurfaceSubtle,
+                                borderColor: colors.borderSubtle,
+                                opacity: pressed ? 0.72 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.caption,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              Clear
+                            </Text>
+                          </Pressable>
+                        ) : null}
+                      </View>
+
+                      {showConfessionDatePicker ? (
+                        Platform.OS === "web" ? (
+                          <View
+                            style={[
+                              styles.pickerBox,
+                              {
+                                backgroundColor: colors.bgCanvas,
+                                borderColor: colors.borderSubtle,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.caption,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              Enter date (YYYY-MM-DD):
+                            </Text>
+                            <View style={styles.webInputRow}>
+                              <TextInput
+                                value={webDateInput}
+                                onChangeText={setWebDateInput}
+                                placeholder="YYYY-MM-DD"
+                                placeholderTextColor={colors.textTertiary}
+                                autoCorrect={false}
+                                importantForAutofill="no"
+                                accessibilityLabel="Last confession date in YYYY-MM-DD format"
+                                style={[
+                                  type.body,
+                                  styles.webInput,
+                                  {
+                                    backgroundColor: colors.bgSurface,
+                                    borderColor: colors.borderSubtle,
+                                    color: colors.textPrimary,
+                                  },
+                                ]}
+                              />
+                              <Button
+                                title="Apply"
+                                size="sm"
+                                onPress={handleWebApplyConfessionDate}
+                              />
+                            </View>
+                          </View>
+                        ) : (
+                          <View
+                            style={[
+                              styles.pickerBox,
+                              {
+                                backgroundColor: colors.bgCanvas,
+                                borderColor: colors.borderSubtle,
+                              },
+                            ]}
+                          >
+                            <DateTimePicker
+                              value={parsedLastConfession ?? new Date()}
+                              mode="date"
+                              maximumDate={new Date()}
+                              display={
+                                Platform.OS === "ios" ? "inline" : "default"
+                              }
+                              themeVariant={colors.scheme}
+                              accentColor={colors.accentPrimary}
+                              onChange={handleConfessionDateChange}
+                            />
+                            {Platform.OS === "ios" ? (
+                              <Button
+                                title="Done"
+                                size="sm"
+                                variant="secondary"
+                                onPress={() =>
+                                  setShowConfessionDatePicker(false)
+                                }
+                              />
+                            ) : null}
+                          </View>
+                        )
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {showIndulgenceToggle ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label={
+                        isEasternCatholic
+                          ? "Optional Catholic Indulgence Tracking"
+                          : "Plenary Indulgence Tracking"
+                      }
+                      description={
+                        isEasternCatholic
+                          ? "Catholic indulgences are valid across all Catholic rites (CCC §§1471–1479; Enchiridion Indulgentiarum (1999)). Enable to track daily works and the 20-day confession window."
+                          : "Tracks daily indulgenced works and the 20-day confession window (CCC §§1471–1479; Enchiridion Norms 18 & 20)."
+                      }
+                      value={settings.showIndulgences}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ showIndulgences: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+
+                {showExamenView ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Default Examination View
+                      </Text>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Default examination view"
+                        style={styles.segmentedRow}
+                      >
+                        {EXAMEN_VIEW_OPTIONS.map((option) => {
+                          const selected =
+                            settings.defaultExamenView === option.value;
+                          return (
+                            <Pressable
+                              key={option.value}
+                              accessibilityRole="radio"
+                              accessibilityLabel={option.label}
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                triggerHaptic("selection");
+                                void updateSettings({
+                                  defaultExamenView: option.value,
+                                });
+                              }}
+                              style={({ pressed }) => [
+                                styles.segmentedPill,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accentFill
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: selected
+                                    ? colors.accentFill
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  type.subhead,
+                                  {
+                                    color: selected
+                                      ? colors.onAccentFill
+                                      : colors.textPrimary,
+                                    fontWeight: selected ? "700" : "500",
+                                  },
+                                ]}
+                              >
+                                {option.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
+
+                {showGravityHints ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Show Matter-Gravity Hints"
+                      description="Displays traditional grave/light matter guidance during examination. Turn off for a simpler, calmer reflection if you struggle with scrupulosity."
+                      value={settings.showGravityHints}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ showGravityHints: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+
+                {showAutoSaveDraft ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Auto-Save Examination Drafts"
+                      description="Saves your progress automatically so you can pause and finish preparing later."
+                      value={settings.autoSaveExamenDraft}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ autoSaveExamenDraft: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+              </View>
+            </AccordionCard>
+          ) : null}
+
+          {/* ─── 3. PRAYER & FASTING DEFAULTS ─────────────────────────────────── */}
+          {showSectionDevotions ? (
+            <AccordionCard
+              id="devotions"
+              icon={
+                <BookOpen
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Prayer & Fasting Defaults"
+              summary={devotionsSummary}
+              expanded={isSearching || expandedSections.devotions}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {showRosaryCycle ? (
+                  <SwitchRow
+                    label="Traditional 15-Mystery Rosary Cycle"
+                    description="Uses Joyful (Mon/Thu), Sorrowful (Tue/Fri), and Glorious (Wed/Sat/Sun) mysteries instead of the 20-mystery cycle with Luminous on Thursday."
+                    value={settings.useTraditional15MysteryRosary}
+                    highlighted={isSearching}
+                    onValueChange={(value) => {
+                      triggerHaptic("selection");
+                      void updateSettings({
+                        useTraditional15MysteryRosary: value,
+                      });
+                    }}
+                  />
+                ) : null}
+
+                {showLeonine ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="1962 Leonine Prayers After Low Mass"
+                      description="Includes the three Hail Marys, Hail Holy Queen, and St. Michael Prayer at the close of Pew Mode."
+                      value={settings.showLeoninePrayers1962}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ showLeoninePrayers1962: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+
+                {showFastDuration ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Eucharistic Fast Duration
+                      </Text>
+                      {isEasternCatholic ? (
+                        <>
+                          <Text
+                            style={[
+                              type.caption,
+                              { color: colors.textTertiary },
+                            ]}
+                          >
+                            Set according to your eparchy&apos;s particular law
+                            (CCEO Can. 713 §2).
+                          </Text>
+                          <View
+                            accessibilityRole="radiogroup"
+                            accessibilityLabel="Eucharistic fast duration"
+                            style={styles.segmentedRow}
+                          >
+                            {EASTERN_FAST_OPTIONS.map((option) => {
+                              const selected =
+                                settings.eucharisticFastDurationMinutes ===
+                                option.value;
+                              return (
+                                <Pressable
+                                  key={option.value}
+                                  accessibilityRole="radio"
+                                  accessibilityLabel={option.label}
+                                  accessibilityState={{ selected }}
+                                  onPress={() => {
+                                    triggerHaptic("selection");
+                                    void updateSettings({
+                                      eucharisticFastDurationMinutes:
+                                        option.value,
+                                    });
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.segmentedPill,
+                                    {
+                                      backgroundColor: selected
+                                        ? colors.accentFill
+                                        : colors.bgSurfaceSubtle,
+                                      borderColor: selected
+                                        ? colors.accentFill
+                                        : colors.borderSubtle,
+                                      opacity: pressed ? 0.78 : 1,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      type.caption,
+                                      {
+                                        color: selected
+                                          ? colors.onAccentFill
+                                          : colors.textPrimary,
+                                        fontWeight: selected ? "700" : "600",
+                                      },
+                                    ]}
+                                  >
+                                    {option.label}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        </>
+                      ) : (
+                        <View
+                          style={[
+                            styles.infoRowBox,
+                            {
+                              backgroundColor: colors.bgCanvas,
+                              borderColor: colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              type.bodyStrong,
+                              { color: colors.accentPrimary },
+                            ]}
+                          >
+                            1 Hour (CIC Can. 919 §1)
+                          </Text>
+                          <Text
+                            style={[
+                              type.caption,
+                              { color: colors.textSecondary },
+                            ]}
+                          >
+                            Latin Church discipline: abstain from food and drink
+                            for 1 hour before Holy Communion (water and medicine
+                            excepted).
+                          </Text>
+                        </View>
+                      )}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            </AccordionCard>
+          ) : null}
+
+          {/* ─── 4. REMINDERS, ANGELUS BELLS & CALENDAR ALERTS ────────────────── */}
+          {showSectionReminders ? (
+            <AccordionCard
+              id="reminders"
+              icon={
+                <Bell
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Reminders, Angelus Bells & Calendar Alerts"
+              summary={remindersSummary}
+              expanded={isSearching || expandedSections.reminders}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {/* Denied permission warning */}
+                {notifPermission === "denied" ? (
+                  <View
+                    style={[
+                      styles.warningInlineBox,
+                      {
+                        backgroundColor: colors.bgTintWarning,
+                        borderColor: colors.statusWarning,
+                      },
+                    ]}
+                  >
+                    <View style={styles.inlineRow}>
+                      <BellOff
+                        size={18}
+                        color={colors.statusWarning}
+                        strokeWidth={2.2}
+                      />
                       <Text
                         style={[
-                          type.subhead,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "500",
-                          },
+                          type.bodyStrong,
+                          { color: colors.statusWarning, flex: 1 },
                         ]}
                       >
-                        {option.label}
+                        Notifications Are Turned Off in Device Settings
                       </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
+                    </View>
+                    <Text
+                      style={[type.caption, { color: colors.textSecondary }]}
+                    >
+                      Allow notifications for Confessitron in system settings so
+                      your Angelus bells, fasting reminders, and prayer cues can
+                      arrive on time.
+                    </Text>
+                    <Button
+                      title="Open Device Settings"
+                      variant="secondary"
+                      size="sm"
+                      onPress={() => void handleOpenSystemSettings()}
+                    />
+                  </View>
+                ) : null}
 
-            {/* Eastern Calendar Style (Byzantine, Maronite, Syro-Malabar) */}
-            {isEasternCatholic ? (
-              <>
-                <RowDivider />
-                <View style={styles.subGroup}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Eastern Fixed Calendar
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textTertiary }]}>
-                    Choose whether fixed Menaion feasts follow the Gregorian /
-                    Revised Julian or Julian calendar.
-                  </Text>
-                  <View
-                    accessibilityRole="radiogroup"
-                    accessibilityLabel="Eastern fixed calendar style"
-                    style={styles.segmentedRow}
-                  >
-                    {(
-                      [
+                {/* Permission Status Bar */}
+                <View style={styles.inlineRow}>
+                  <View style={styles.iconLabelRow}>
+                    <Bell
+                      size={16}
+                      color={colors.textSecondary}
+                      strokeWidth={2}
+                      accessibilityElementsHidden
+                    />
+                    <Text
+                      style={[type.subhead, { color: colors.textSecondary }]}
+                    >
+                      Permission Status · 100% Local
+                    </Text>
+                  </View>
+                  <Badge
+                    label={notificationBadge.label}
+                    tone={notificationBadge.tone}
+                  />
+                </View>
+
+                {/* Discreet Notifications at the TOP */}
+                {showDiscreetRow ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Discreet Notifications"
+                      description={
+                        settings.discreetNotifications
+                          ? 'Zero personal info ever appears on your lock screen. Alerts use calm wording like "Grace & Peace — Pause for a quiet moment of prayer."'
+                          : 'Uses dignified Catholic titles like "The Angelus Bells" or "Holy Day of Obligation". Zero sin details or names ever appear on your lock screen.'
+                      }
+                      value={settings.discreetNotifications}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ discreetNotifications: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+
+                {/* Angelus / Regina Caeli Bells Card */}
+                {showAngelusBlock ? (
+                  <>
+                    <RowDivider />
+                    <View
+                      style={[
+                        styles.subCardBox,
                         {
-                          value: "gregorian",
-                          label: "Gregorian / Revised Julian",
-                          isSelected:
-                            settings.calendarConfig.calendarStyle !== "julian",
-                        },
-                        {
-                          value: "julian",
-                          label: "Julian",
-                          isSelected:
-                            settings.calendarConfig.calendarStyle === "julian",
-                        },
-                      ] as const
-                    ).map((option) => (
-                      <Pressable
-                        key={option.value}
-                        accessibilityRole="radio"
-                        accessibilityLabel={option.label}
-                        accessibilityState={{ selected: option.isSelected }}
-                        onPress={() =>
-                          handleUpdateCalendarConfig({
-                            calendarStyle: option.value,
-                          })
-                        }
-                        style={({ pressed }) => [
-                          styles.segmentedPill,
-                          {
-                            backgroundColor: option.isSelected
-                              ? colors.accentFill
-                              : colors.bgSurfaceSubtle,
-                            borderColor: option.isSelected
-                              ? colors.accentFill
+                          backgroundColor: colors.bgSurfaceSubtle,
+                          borderColor:
+                            isSearching && showAngelusBlock
+                              ? colors.accentPrimary
                               : colors.borderSubtle,
-                            opacity: pressed ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      <SwitchRow
+                        label="Angelus / Regina Caeli Bells"
+                        description="Three daily call-to-prayer bells. Automatically switches to the Regina Caeli during Eastertide!"
+                        value={settings.angelusBells.enabled}
+                        onValueChange={(next) => {
+                          void handleUpdateAngelus(
+                            { ...settings.angelusBells, enabled: next },
+                            next,
+                          );
+                        }}
+                      />
+
+                      {settings.angelusBells.enabled ? (
+                        <View style={styles.bellList}>
+                          {(
+                            [
+                              {
+                                key: "morning",
+                                label: "Morning Bell",
+                              },
+                              {
+                                key: "noon",
+                                label: "Midday Bell",
+                              },
+                              {
+                                key: "evening",
+                                label: "Evening Bell",
+                              },
+                            ] as const
+                          ).map((bell) => {
+                            const slot = settings.angelusBells[bell.key];
+                            return (
+                              <View
+                                key={bell.key}
+                                style={[
+                                  styles.bellRow,
+                                  { borderTopColor: colors.borderSubtle },
+                                ]}
+                              >
+                                <View style={styles.bellTopRow}>
+                                  <Text
+                                    style={[
+                                      type.bodyStrong,
+                                      {
+                                        color: slot.enabled
+                                          ? colors.textPrimary
+                                          : colors.textTertiary,
+                                        flex: 1,
+                                      },
+                                    ]}
+                                  >
+                                    {bell.label}
+                                  </Text>
+                                  <Switch
+                                    accessibilityLabel={`${bell.label} enabled`}
+                                    value={slot.enabled}
+                                    onValueChange={(val) => {
+                                      void handleUpdateAngelus(
+                                        {
+                                          ...settings.angelusBells,
+                                          [bell.key]: {
+                                            ...slot,
+                                            enabled: val,
+                                          },
+                                        },
+                                        val,
+                                      );
+                                    }}
+                                    trackColor={{
+                                      false: colors.borderInteractive,
+                                      true: colors.accentFill,
+                                    }}
+                                    thumbColor={
+                                      Platform.OS === "ios"
+                                        ? undefined
+                                        : colors.onAccentFill
+                                    }
+                                    ios_backgroundColor={colors.bgSurface}
+                                  />
+                                </View>
+                                <TimeStepperControl
+                                  label={bell.label}
+                                  time={slot.time}
+                                  disabled={!slot.enabled}
+                                  onStep={(delta) => {
+                                    void handleUpdateAngelus({
+                                      ...settings.angelusBells,
+                                      [bell.key]: {
+                                        ...slot,
+                                        time: shiftReminderTime(slot.time, delta),
+                                      },
+                                    });
+                                  }}
+                                />
+                              </View>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Calendar Fasting & Abstinence Reminders (Tradition-Aware!) */}
+                {showFastingRemBlock ? (
+                  <>
+                    <RowDivider />
+                    <View
+                      style={[
+                        styles.subCardBox,
+                        {
+                          backgroundColor: colors.bgSurfaceSubtle,
+                          borderColor:
+                            isSearching && showFastingRemBlock
+                              ? colors.accentPrimary
+                              : colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <SwitchRow
+                        label="Required Fasting & Abstinence"
+                        description={`Adapts automatically to ${effectiveProfile.shortName} (${settings.calendarConfig.holyDaysRegion}) — e.g., Ash Wednesday, Good Friday, Lenten Fridays, England & Wales Friday abstinence, Byzantine Great Fast & Paramony, Maronite, or Syro-Malabar days.`}
+                        value={settings.fastingReminderEnabled}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "fastingReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+
+                      {settings.fastingReminderEnabled ? (
+                        <View style={styles.nestedControls}>
+                          <RowDivider />
+                          <SwitchRow
+                            label="Evening-before heads-up (7:00 PM)"
+                            description="A calm reminder the evening prior so you can plan meals peacefully."
+                            value={settings.fastingReminderEveEnabled}
+                            onValueChange={(val) => {
+                              triggerHaptic("selection");
+                              void updateSettings({
+                                fastingReminderEveEnabled: val,
+                              });
+                            }}
+                          />
+                          <SwitchRow
+                            label="Include voluntary traditional fasts"
+                            description="Also notify for optional Ember Days, Vigils, and customary fasts."
+                            value={settings.includeVoluntaryFastingReminders}
+                            onValueChange={(val) => {
+                              triggerHaptic("selection");
+                              void updateSettings({
+                                includeVoluntaryFastingReminders: val,
+                              });
+                            }}
+                          />
+                          <View style={styles.inlineStepperLabelRow}>
+                            <Text
+                              style={[
+                                type.subhead,
+                                { color: colors.textSecondary, flex: 1 },
+                              ]}
+                            >
+                              Morning reminder time
+                            </Text>
+                            <TimeStepperControl
+                              label="Fasting morning reminder"
+                              time={settings.fastingReminderTime}
+                              onStep={(delta) => {
+                                triggerHaptic("selection");
+                                void updateSettings({
+                                  fastingReminderTime: shiftReminderTime(
+                                    settings.fastingReminderTime,
+                                    delta,
+                                  ),
+                                });
+                              }}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Holy Days of Obligation Reminders */}
+                {showHolyDayRemBlock ? (
+                  <>
+                    <RowDivider />
+                    <View
+                      style={[
+                        styles.subCardBox,
+                        {
+                          backgroundColor: colors.bgSurfaceSubtle,
+                          borderColor:
+                            isSearching && showHolyDayRemBlock
+                              ? colors.accentPrimary
+                              : colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <SwitchRow
+                        label="Holy Days of Obligation"
+                        description={`Follows ${effectiveProfile.shortName} & ${settings.calendarConfig.holyDaysRegion} episcopal transfer rules (US, CA, UK, AU, IE, UNIVERSAL).`}
+                        value={settings.holyDayReminderEnabled}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "holyDayReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+
+                      {settings.holyDayReminderEnabled ? (
+                        <View style={styles.nestedControls}>
+                          <RowDivider />
+                          <SwitchRow
+                            label="Vigil Eve reminder (6:00 PM)"
+                            description="Reminds you the evening before for anticipated Vigil Masses."
+                            value={settings.holyDayReminderEveEnabled}
+                            onValueChange={(val) => {
+                              triggerHaptic("selection");
+                              void updateSettings({
+                                holyDayReminderEveEnabled: val,
+                              });
+                            }}
+                          />
+                          <View style={styles.inlineStepperLabelRow}>
+                            <Text
+                              style={[
+                                type.subhead,
+                                { color: colors.textSecondary, flex: 1 },
+                              ]}
+                            >
+                              Morning reminder time
+                            </Text>
+                            <TimeStepperControl
+                              label="Holy Day morning reminder"
+                              time={settings.holyDayReminderTime}
+                              onStep={(delta) => {
+                                triggerHaptic("selection");
+                                void updateSettings({
+                                  holyDayReminderTime: shiftReminderTime(
+                                    settings.holyDayReminderTime,
+                                    delta,
+                                  ),
+                                });
+                              }}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Monthly & Weekly Catholic Rhythms */}
+                {showRhythmsBlock ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text
+                        style={[
+                          type.sectionHeader,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        MONTHLY &amp; WEEKLY RHYTHMS
+                      </Text>
+                      <SwitchRow
+                        label="First Friday (Sacred Heart)"
+                        description="Monthly morning cue on the first Friday of each month."
+                        value={settings.firstFridayReminderEnabled}
+                        highlighted={isSearching}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "firstFridayReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+                      <SwitchRow
+                        label="First Saturday (Immaculate Heart)"
+                        description="Monthly morning cue on the first Saturday of each month."
+                        value={settings.firstSaturdayReminderEnabled}
+                        highlighted={isSearching}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "firstSaturdayReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+                      <SwitchRow
+                        label="Sunday Vigil Prep (Sat 5:00 PM)"
+                        description="Preview Sunday readings and plan your Eucharistic fast."
+                        value={settings.sundayVigilReminderEnabled}
+                        highlighted={isSearching}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "sundayVigilReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+                      <SwitchRow
+                        label="Sunday Morning Mass Prep (Sun 7:30 AM)"
+                        description="Gentle Lord's Day morning cue before Holy Mass."
+                        value={settings.sundayMorningReminderEnabled}
+                        highlighted={isSearching}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "sundayMorningReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Sacramental Reminders */}
+                {showSacramentalBlock ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text
+                        style={[
+                          type.sectionHeader,
+                          { color: colors.textSecondary },
+                        ]}
+                      >
+                        SACRAMENTAL &amp; DAILY
+                      </Text>
+                      <View style={styles.subGroup}>
+                        <Text
+                          style={[
+                            type.bodyStrong,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          Confession Cadence
+                        </Text>
+                        <View
+                          accessibilityRole="radiogroup"
+                          accessibilityLabel="Confession cadence interval"
+                          style={styles.pillWrap}
+                        >
+                          {CADENCE_OPTIONS.map((option) => {
+                            const selected =
+                              settings.confessionCadenceDays === option.value;
+                            return (
+                              <Pressable
+                                key={option.value}
+                                accessibilityRole="radio"
+                                accessibilityLabel={`Every ${option.label}`}
+                                accessibilityState={{ selected }}
+                                onPress={() => {
+                                  triggerHaptic("selection");
+                                  void updateSettings({
+                                    confessionCadenceDays: option.value,
+                                  });
+                                }}
+                                style={({ pressed }) => [
+                                  styles.pillOption,
+                                  {
+                                    backgroundColor: selected
+                                      ? colors.accentFill
+                                      : colors.bgSurfaceSubtle,
+                                    borderColor: selected
+                                      ? colors.accentFill
+                                      : colors.borderSubtle,
+                                    opacity: pressed ? 0.78 : 1,
+                                  },
+                                ]}
+                              >
+                                <Text
+                                  style={[
+                                    type.subhead,
+                                    {
+                                      color: selected
+                                        ? colors.onAccentFill
+                                        : colors.textPrimary,
+                                      fontWeight: selected ? "700" : "500",
+                                    },
+                                  ]}
+                                >
+                                  {option.label}
+                                </Text>
+                              </Pressable>
+                            );
+                          })}
+                        </View>
+                      </View>
+
+                      <SwitchRow
+                        label="Confession Cadence Reminder"
+                        description={
+                          lastConfessionDate
+                            ? "Sends a gentle nudge when your chosen confession cadence approaches."
+                            : "Set your Last Confession Date in Spirituality & Examen so cadence reminders can be scheduled."
+                        }
+                        value={settings.confessionReminderEnabled}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "confessionReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+
+                      <SwitchRow
+                        label="Grave Matter Gentle Follow-up"
+                        description="Sends a quiet, discreet reminder to make time for prayer and reconciliation when grave matter is on your list."
+                        value={settings.graveSinReminderEnabled}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "graveSinReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+
+                      {effectiveProfile.features.showAssignedPenanceTracker ? (
+                        <SwitchRow
+                          label="Assigned Penance Reminder"
+                          description={`Gentle reminder while ${effectiveProfile.terminology.penanceLabel.toLowerCase()} is still pending.`}
+                          value={settings.penanceReminderEnabled}
+                          onValueChange={(next) =>
+                            void handleToggleReminder(
+                              "penanceReminderEnabled",
+                              next,
+                            )
+                          }
+                        />
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Daily Examen Reminder (time picker hidden when OFF) */}
+                {showDailyExamenRem ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <SwitchRow
+                        label="Daily Examen Reminder"
+                        description="Daily evening invitation to pause for prayerful review."
+                        value={settings.dailyExamenReminder}
+                        highlighted={isSearching}
+                        onValueChange={(next) =>
+                          void handleToggleReminder("dailyExamenReminder", next)
+                        }
+                      />
+
+                      {settings.dailyExamenReminder ? (
+                        <View style={styles.subGroup}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Daily Examen Reminder Time: ${formattedExamenTime}`}
+                            accessibilityHint="Opens time picker to change your daily examen reminder time"
+                            accessibilityState={{
+                              expanded: activeTimePicker === "examen",
+                            }}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setActiveTimePicker((prev) =>
+                                prev === "examen" ? null : "examen",
+                              );
+                            }}
+                            style={({ pressed }) => [
+                              styles.timeRow,
+                              {
+                                backgroundColor: colors.bgCanvas,
+                                borderColor: colors.borderSubtle,
+                                opacity: pressed ? 0.76 : 1,
+                              },
+                            ]}
+                          >
+                            <View style={styles.iconLabelRow}>
+                              <Clock
+                                size={17}
+                                color={colors.accentPrimary}
+                                strokeWidth={2}
+                                accessibilityElementsHidden
+                              />
+                              <Text
+                                style={[
+                                  type.bodyStrong,
+                                  { color: colors.textPrimary },
+                                ]}
+                              >
+                                Examen Reminder Time
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                type.bodyStrong,
+                                { color: colors.accentPrimary },
+                              ]}
+                            >
+                              {formattedExamenTime}
+                            </Text>
+                          </Pressable>
+
+                          {renderInlineTimePicker(
+                            "examen",
+                            "Daily Examen time",
+                            settings.dailyExamenTime.hour,
+                            settings.dailyExamenTime.minute,
+                            formattedExamenTime,
+                          )}
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Daily Office Reminders (pickers hidden when OFF) */}
+                {showDailyOfficeRem ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <SwitchRow
+                        label="Daily Office (Lauds & Compline)"
+                        description="Gentle daily cues for Morning Offering and Night Prayer (Compline)."
+                        value={settings.dailyOfficeReminderEnabled}
+                        highlighted={isSearching}
+                        onValueChange={(next) =>
+                          void handleToggleReminder(
+                            "dailyOfficeReminderEnabled",
+                            next,
+                          )
+                        }
+                      />
+
+                      {settings.dailyOfficeReminderEnabled ? (
+                        <View style={styles.subGroup}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Morning Offering Time: ${formattedOfficeMorningTime}`}
+                            accessibilityHint="Opens time picker for Morning Offering reminder"
+                            accessibilityState={{
+                              expanded: activeTimePicker === "office_morning",
+                            }}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setActiveTimePicker((prev) =>
+                                prev === "office_morning"
+                                  ? null
+                                  : "office_morning",
+                              );
+                            }}
+                            style={({ pressed }) => [
+                              styles.timeRow,
+                              {
+                                backgroundColor: colors.bgCanvas,
+                                borderColor: colors.borderSubtle,
+                                opacity: pressed ? 0.76 : 1,
+                              },
+                            ]}
+                          >
+                            <View style={styles.iconLabelRow}>
+                              <Clock
+                                size={17}
+                                color={colors.accentPrimary}
+                                strokeWidth={2}
+                                accessibilityElementsHidden
+                              />
+                              <Text
+                                style={[
+                                  type.bodyStrong,
+                                  { color: colors.textPrimary },
+                                ]}
+                              >
+                                Morning Offering Time
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                type.bodyStrong,
+                                { color: colors.accentPrimary },
+                              ]}
+                            >
+                              {formattedOfficeMorningTime}
+                            </Text>
+                          </Pressable>
+
+                          {renderInlineTimePicker(
+                            "office_morning",
+                            "Morning Offering time",
+                            settings.dailyOfficeMorningTime.hour,
+                            settings.dailyOfficeMorningTime.minute,
+                            formattedOfficeMorningTime,
+                          )}
+
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Night Prayer Compline Time: ${formattedOfficeComplineTime}`}
+                            accessibilityHint="Opens time picker for Compline reminder"
+                            accessibilityState={{
+                              expanded: activeTimePicker === "office_compline",
+                            }}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setActiveTimePicker((prev) =>
+                                prev === "office_compline"
+                                  ? null
+                                  : "office_compline",
+                              );
+                            }}
+                            style={({ pressed }) => [
+                              styles.timeRow,
+                              {
+                                backgroundColor: colors.bgCanvas,
+                                borderColor: colors.borderSubtle,
+                                opacity: pressed ? 0.76 : 1,
+                              },
+                            ]}
+                          >
+                            <View style={styles.iconLabelRow}>
+                              <Clock
+                                size={17}
+                                color={colors.accentPrimary}
+                                strokeWidth={2}
+                                accessibilityElementsHidden
+                              />
+                              <Text
+                                style={[
+                                  type.bodyStrong,
+                                  { color: colors.textPrimary },
+                                ]}
+                              >
+                                Night Prayer (Compline) Time
+                              </Text>
+                            </View>
+                            <Text
+                              style={[
+                                type.bodyStrong,
+                                { color: colors.accentPrimary },
+                              ]}
+                            >
+                              {formattedOfficeComplineTime}
+                            </Text>
+                          </Pressable>
+
+                          {renderInlineTimePicker(
+                            "office_compline",
+                            "Compline time",
+                            settings.dailyOfficeComplineTime.hour,
+                            settings.dailyOfficeComplineTime.minute,
+                            formattedOfficeComplineTime,
+                          )}
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {/* Saved Devotions Reminders Summary */}
+                {showBookmarksSummary ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <View style={styles.inlineRow}>
+                        <View style={styles.iconLabelRow}>
+                          <Bookmark
+                            size={16}
+                            color={colors.accentPrimary}
+                            strokeWidth={2.1}
+                          />
+                          <Text
+                            style={[
+                              type.bodyStrong,
+                              { color: colors.textPrimary },
+                            ]}
+                          >
+                            Saved Devotions Reminders
+                          </Text>
+                        </View>
+                        <Badge
+                          label={`${scheduledBookmarks.length} scheduled`}
+                          tone={scheduledBookmarks.length > 0 ? "primary" : "neutral"}
+                        />
+                      </View>
+                      <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        {scheduledBookmarks.length === 0
+                          ? "Bookmark any Rosary, chaplet, or prayer in the Pray tab to set custom daily, weekly, or monthly reminders."
+                          : `${scheduledBookmarks.length} bookmarked ${
+                              scheduledBookmarks.length === 1
+                                ? "devotion"
+                                : "devotions"
+                            } scheduled on this device.`}
+                      </Text>
+
+                      {bookmarkedDevotions.length > 0 ? (
+                        <View style={styles.bookmarkList}>
+                          {bookmarkedDevotions.map((item) => {
+                            const hasActiveSchedule = Boolean(
+                              item.schedule?.enabled &&
+                                item.schedule.frequency !== "none",
+                            );
+                            return (
+                              <View
+                                key={item.id}
+                                style={[
+                                  styles.bookmarkRow,
+                                  {
+                                    backgroundColor: colors.bgCanvas,
+                                    borderColor: colors.borderSubtle,
+                                  },
+                                ]}
+                              >
+                                <View style={styles.radioTextCol}>
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      type.subhead,
+                                      {
+                                        color: colors.textPrimary,
+                                        fontWeight: "600",
+                                      },
+                                    ]}
+                                  >
+                                    {item.title}
+                                  </Text>
+                                  <Text
+                                    numberOfLines={1}
+                                    style={[
+                                      type.caption,
+                                      { color: colors.textSecondary },
+                                    ]}
+                                  >
+                                    {formatDevotionScheduleSummary(item.schedule)}
+                                  </Text>
+                                </View>
+
+                                <Switch
+                                  accessibilityLabel={`Toggle reminder for ${item.title}`}
+                                  value={hasActiveSchedule}
+                                  onValueChange={(nextVal) => {
+                                    void handleToggleBookmarkReminder(
+                                      item,
+                                      nextVal,
+                                    );
+                                  }}
+                                  trackColor={{
+                                    false: colors.borderInteractive,
+                                    true: colors.accentFill,
+                                  }}
+                                  thumbColor={
+                                    Platform.OS === "ios"
+                                      ? undefined
+                                      : colors.onAccentFill
+                                  }
+                                  ios_backgroundColor={colors.bgSurfaceSubtle}
+                                />
+
+                                <Pressable
+                                  accessibilityRole="button"
+                                  accessibilityLabel={`Remove saved devotion ${item.title}`}
+                                  onPress={() => {
+                                    triggerHaptic("light");
+                                    void removeBookmarkWithUndo(item.id);
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.miniIconBtn,
+                                    {
+                                      backgroundColor: pressed
+                                        ? colors.bgTintDanger
+                                        : "transparent",
+                                    },
+                                  ]}
+                                >
+                                  <Trash2
+                                    size={16}
+                                    color={colors.textSecondary}
+                                    strokeWidth={2}
+                                  />
+                                </Pressable>
+                              </View>
+                            );
+                          })}
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            </AccordionCard>
+          ) : null}
+
+          {/* ─── 5. APPEARANCE, BOOTH & ACCESSIBILITY ─────────────────────────── */}
+          {showSectionAppearance ? (
+            <AccordionCard
+              id="appearance"
+              icon={
+                <Palette
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Appearance, Booth & Accessibility"
+              summary={appearanceSummary}
+              expanded={isSearching || expandedSections.appearance}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {showThemeRow ? (
+                  <View style={styles.subGroup}>
+                    <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                      Theme
+                    </Text>
+                    <View
+                      accessibilityRole="radiogroup"
+                      accessibilityLabel="App color theme"
+                      style={styles.pillWrap}
+                    >
+                      {THEME_OPTIONS.map((option) => {
+                        const selected = settings.themeMode === option.value;
+                        return (
+                          <Pressable
+                            key={option.value}
+                            accessibilityRole="radio"
+                            accessibilityLabel={option.label}
+                            accessibilityState={{ selected }}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              void updateSettings({ themeMode: option.value });
+                            }}
+                            style={({ pressed }) => [
+                              styles.pillOption,
+                              {
+                                backgroundColor: selected
+                                  ? colors.accentFill
+                                  : colors.bgSurfaceSubtle,
+                                borderColor: selected
+                                  ? colors.accentFill
+                                  : colors.borderSubtle,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.subhead,
+                                {
+                                  color: selected
+                                    ? colors.onAccentFill
+                                    : colors.textPrimary,
+                                  fontWeight: selected ? "700" : "500",
+                                },
+                              ]}
+                            >
+                              {option.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+
+                {showReadingScaleRow ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                        Reading Text Size
+                      </Text>
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel="Reading text size"
+                        style={styles.segmentedRow}
+                      >
+                        {READING_SCALE_OPTIONS.map((option) => {
+                          const selected =
+                            settings.readingScale === option.value;
+                          return (
+                            <Pressable
+                              key={option.value}
+                              accessibilityRole="radio"
+                              accessibilityLabel={option.label}
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                triggerHaptic("selection");
+                                void updateSettings({
+                                  readingScale: option.value,
+                                });
+                              }}
+                              style={({ pressed }) => [
+                                styles.segmentedPill,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accentFill
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: selected
+                                    ? colors.accentFill
+                                    : colors.borderSubtle,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  type.caption,
+                                  {
+                                    color: selected
+                                      ? colors.onAccentFill
+                                      : colors.textPrimary,
+                                    fontWeight: selected ? "700" : "600",
+                                  },
+                                ]}
+                              >
+                                {option.label}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    </View>
+                  </>
+                ) : null}
+
+                {showBoothToggles ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Always Use OLED Black in Booth"
+                      description="Uses a pure black background in Booth Mode to avoid screen glare in a dim confessional."
+                      value={settings.boothAlwaysOled}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ boothAlwaysOled: value });
+                      }}
+                    />
+                    <RowDivider />
+                    <SwitchRow
+                      label="Auto-Dim Brightness in Booth"
+                      description="Softly lowers display brightness in Booth Mode and restores it when you exit."
+                      value={settings.boothAutoDim}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ boothAutoDim: value });
+                      }}
+                    />
+                    <RowDivider />
+                    <SwitchRow
+                      label="Keep Screen Awake in Booth"
+                      description="Prevents your device from sleeping while reading your confession list and prayers."
+                      value={settings.boothKeepAwake}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ boothKeepAwake: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+
+                {showHapticsRow ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Haptic Feedback"
+                      description="Subtle tactile responses for taps and confirmations."
+                      value={settings.hapticsEnabled}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        void updateSettings({ hapticsEnabled: value });
+                      }}
+                    />
+                  </>
+                ) : null}
+              </View>
+            </AccordionCard>
+          ) : null}
+
+          {/* ─── 6. PRIVACY, APP LOCK & KID MODE ──────────────────────────────── */}
+          {showSectionPrivacy ? (
+            <AccordionCard
+              id="privacy"
+              icon={
+                <Shield
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Privacy, App Lock & Kid Mode"
+              summary={privacySummary}
+              expanded={isSearching || expandedSections.privacy}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {showAppLockBlock ? (
+                  <>
+                    <SwitchRow
+                      label={`App Lock (${biometric.label})`}
+                      description="Require biometric or device passcode authentication to open Confessitron."
+                      value={settings.appLockEnabled}
+                      highlighted={isSearching}
+                      onValueChange={(next) => void handleToggleAppLock(next)}
+                    />
+
+                    {settings.appLockEnabled ? (
+                      <>
+                        <RowDivider />
+                        <View style={styles.subGroup}>
+                          <Text
+                            style={[
+                              type.bodyStrong,
+                              { color: colors.textPrimary },
+                            ]}
+                          >
+                            Auto-Lock Delay
+                          </Text>
+                          <View
+                            accessibilityRole="radiogroup"
+                            accessibilityLabel="Auto-lock delay"
+                            style={styles.segmentedRow}
+                          >
+                            {AUTO_LOCK_DELAY_OPTIONS.map((option) => {
+                              const selected =
+                                settings.appLockGraceSeconds === option.value;
+                              return (
+                                <Pressable
+                                  key={option.value}
+                                  accessibilityRole="radio"
+                                  accessibilityLabel={option.label}
+                                  accessibilityState={{ selected }}
+                                  onPress={() => {
+                                    triggerHaptic("selection");
+                                    void updateSettings({
+                                      appLockGraceSeconds: option.value,
+                                    });
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.segmentedPill,
+                                    {
+                                      backgroundColor: selected
+                                        ? colors.accentFill
+                                        : colors.bgSurfaceSubtle,
+                                      borderColor: selected
+                                        ? colors.accentFill
+                                        : colors.borderSubtle,
+                                      opacity: pressed ? 0.78 : 1,
+                                    },
+                                  ]}
+                                >
+                                  <Text
+                                    style={[
+                                      type.caption,
+                                      {
+                                        color: selected
+                                          ? colors.onAccentFill
+                                          : colors.textPrimary,
+                                        fontWeight: selected ? "700" : "600",
+                                      },
+                                    ]}
+                                  >
+                                    {option.label}
+                                  </Text>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                        </View>
+                      </>
+                    ) : null}
+                  </>
+                ) : null}
+
+                {showPrivacySwitches ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Hide Screen in App Switcher"
+                      description="Masks private confession lists and journal entries when switching apps."
+                      value={settings.hideInAppSwitcher}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ hideInAppSwitcher: value });
+                      }}
+                    />
+                    <RowDivider />
+                    <SwitchRow
+                      label="Prevent Screenshots"
+                      description="Blocks screenshots and screen recording while Confessitron is open."
+                      value={settings.preventScreenshots}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({ preventScreenshots: value });
+                      }}
+                    />
+                    <RowDivider />
+                    <SwitchRow
+                      label="Auto-Clear Sin List After Confession"
+                      description="Automatically clears your prepared list once you record a confession (always reversible with Undo)."
+                      value={settings.autoClearSinListOnConfession}
+                      highlighted={isSearching}
+                      onValueChange={(value) => {
+                        triggerHaptic("selection");
+                        void updateSettings({
+                          autoClearSinListOnConfession: value,
+                        });
+                      }}
+                    />
+                  </>
+                ) : null}
+
+                {showKidModeBlock ? (
+                  <>
+                    <RowDivider />
+                    <SwitchRow
+                      label="Children / First Confession Mode"
+                      description="Simplifies Examinations for ages 7–12 and hides adult 6th and 9th commandment questions."
+                      value={settings.kidModeEnabled}
+                      highlighted={isSearching}
+                      onValueChange={handleToggleKidMode}
+                    />
+
+                    <RowDivider />
+
+                    <View style={styles.subGroup}>
+                      <View style={styles.inlineRow}>
+                        <View style={styles.radioTextCol}>
+                          <Text
+                            style={[
+                              type.bodyStrong,
+                              { color: colors.textPrimary },
+                            ]}
+                          >
+                            Parent PIN Lock
+                          </Text>
+                          <Text
+                            style={[
+                              type.caption,
+                              { color: colors.textTertiary },
+                            ]}
+                          >
+                            Requires a 4-digit PIN before turning off Kid Mode,
+                            changing Catholic Rite, or erasing data.
+                          </Text>
+                        </View>
+                        {settings.hasKidModePin ? (
+                          <Badge
+                            label="PIN Active"
+                            tone="success"
+                            icon={
+                              <Lock
+                                size={12}
+                                color={colors.statusSuccess}
+                                strokeWidth={2.2}
+                              />
+                            }
+                          />
+                        ) : null}
+                      </View>
+
+                      {!settings.hasKidModePin ? (
+                        <Button
+                          title="Set 4-Digit Parent PIN"
+                          variant="secondary"
+                          size="sm"
+                          icon={
+                            <KeyRound
+                              size={16}
+                              color={colors.textPrimary}
+                              strokeWidth={2.1}
+                            />
+                          }
+                          onPress={() => {
+                            triggerHaptic("selection");
+                            setPinError(null);
+                            setPinFlow({
+                              kind: "set_new",
+                              title: "Set Parent PIN",
+                              subtitle:
+                                "Create a 4-digit PIN to protect Kid Mode and family settings.",
+                            });
+                          }}
+                        />
+                      ) : (
+                        <View style={styles.buttonRow}>
+                          <Button
+                            title="Change PIN"
+                            variant="secondary"
+                            size="sm"
+                            style={styles.flexButton}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setPinError(null);
+                              setPinFlow({ kind: "verify_for_change" });
+                            }}
+                          />
+                          <Button
+                            title="Remove PIN"
+                            variant="danger"
+                            size="sm"
+                            style={styles.flexButton}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setPinError(null);
+                              setPinFlow({ kind: "verify_for_remove" });
+                            }}
+                          />
+                        </View>
+                      )}
+                    </View>
+                  </>
+                ) : null}
+              </View>
+            </AccordionCard>
+          ) : null}
+
+          {/* ─── 7. DATA MANAGEMENT, PRIVACY & SOURCES ────────────────────────── */}
+          {showSectionData ? (
+            <AccordionCard
+              id="data"
+              icon={
+                <Database
+                  size={18}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+              }
+              title="Data Management, Privacy & Sources"
+              summary={dataSummary}
+              expanded={isSearching || expandedSections.data}
+              onToggle={handleToggleSection}
+            >
+              <View style={styles.cardStack}>
+                {showExportCard ? (
+                  <View style={styles.subGroup}>
+                    <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                      Export Spiritual Journal (.md)
+                    </Text>
+                    <Text style={[type.caption, { color: colors.textTertiary }]}>
+                      {journalEntries.length === 0
+                        ? "No journal entries recorded yet. Exports cleanly formatted Markdown when entries exist."
+                        : `Export ${journalEntries.length} ${
+                            journalEntries.length === 1
+                              ? "reflection"
+                              : "reflections"
+                          } as readable Markdown. Temporary cache files are deleted right after sharing.`}
+                    </Text>
+                    <Button
+                      title="Export Spiritual Journal (.md)"
+                      variant="secondary"
+                      size="md"
+                      fullWidth
+                      loading={isExporting}
+                      disabled={journalEntries.length === 0 || isExporting}
+                      icon={
+                        <Download
+                          size={18}
+                          color={colors.textPrimary}
+                          strokeWidth={2}
+                        />
+                      }
+                      onPress={handleExportJournal}
+                    />
+                  </View>
+                ) : null}
+
+                {showDangerCard ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="Manage Local Data"
+                        accessibilityHint="Expands options to clear individual lists or erase all local data"
+                        accessibilityState={{ expanded: dangerZoneExpanded }}
+                        onPress={handleToggleDangerZone}
+                        style={({ pressed }) => [
+                          styles.disclosureHeader,
+                          { opacity: pressed ? 0.72 : 1 },
+                        ]}
+                      >
+                        <View style={styles.iconLabelRow}>
+                          <ShieldAlert
+                            size={20}
+                            color={colors.statusDanger}
+                            strokeWidth={2.1}
+                            accessibilityElementsHidden
+                          />
+                          <View style={styles.radioTextCol}>
+                            <Text
+                              style={[
+                                type.bodyStrong,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              Manage Local Data
+                            </Text>
+                            <Text
+                              style={[
+                                type.caption,
+                                { color: colors.textTertiary },
+                              ]}
+                            >
+                              Clear individual sections or erase all local app data
+                            </Text>
+                          </View>
+                        </View>
+                        {dangerZoneExpanded ? (
+                          <ChevronUp
+                            size={20}
+                            color={colors.textSecondary}
+                            strokeWidth={2}
+                          />
+                        ) : (
+                          <ChevronDown
+                            size={20}
+                            color={colors.textSecondary}
+                            strokeWidth={2}
+                          />
+                        )}
+                      </Pressable>
+
+                      {dangerZoneExpanded ? (
+                        <View style={styles.dangerBody}>
+                          <Text
+                            style={[
+                              type.sectionHeader,
+                              { color: colors.textSecondary },
+                            ]}
+                          >
+                            Granular Clear
+                          </Text>
+
+                          <View style={styles.granularStack}>
+                            <Button
+                              title={`Clear Confession List (${sinList.length})`}
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              disabled={sinList.length === 0}
+                              onPress={() =>
+                                handleGranularClear(
+                                  "sins",
+                                  "Clear Confession List",
+                                  "Removes all entries currently on your prepared confession list.",
+                                )
+                              }
+                            />
+                            <Button
+                              title={`Clear Temptation History (${temptationLogs.length})`}
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              disabled={temptationLogs.length === 0}
+                              onPress={() =>
+                                handleGranularClear(
+                                  "temptations",
+                                  "Clear Temptation History",
+                                  "Deletes all logged temptation timestamps and pattern notes.",
+                                )
+                              }
+                            />
+                            <Button
+                              title={
+                                examenDraft
+                                  ? "Clear Examen Draft (1 Saved)"
+                                  : "Clear Examen Draft (None)"
+                              }
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              disabled={!examenDraft}
+                              onPress={() =>
+                                handleGranularClear(
+                                  "draft",
+                                  "Clear Examen Draft",
+                                  "Discards your paused Examination of Conscience draft.",
+                                )
+                              }
+                            />
+                            <Button
+                              title={`Clear Journal (${journalEntries.length})`}
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              disabled={journalEntries.length === 0}
+                              onPress={() =>
+                                handleGranularClear(
+                                  "journal",
+                                  "Clear Journal",
+                                  "Permanently removes all Spiritual Journal entries from this device.",
+                                )
+                              }
+                            />
+                            <Button
+                              title={`Clear Devotions & Schedules (${devotionsDataCount})`}
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              disabled={devotionsDataCount === 0}
+                              onPress={() =>
+                                handleGranularClear(
+                                  "devotions",
+                                  "Clear Devotions & Schedules",
+                                  "Clears saved prayer companion progress, bookmarks, Eucharistic fast timer, Virtue focus, parish schedules, prayer intentions, novenas, and missal notes.",
+                                )
+                              }
+                            />
+                          </View>
+
+                          <View
+                            style={[
+                              styles.eraseBox,
+                              {
+                                backgroundColor: colors.bgTintDanger,
+                                borderColor: colors.statusDanger,
+                              },
+                            ]}
+                          >
+                            <View style={styles.iconLabelRow}>
+                              <AlertTriangle
+                                size={18}
+                                color={colors.statusDanger}
+                                strokeWidth={2.2}
+                              />
+                              <Text
+                                style={[
+                                  type.bodyStrong,
+                                  { color: colors.statusDanger },
+                                ]}
+                              >
+                                Erase All Local Data
+                              </Text>
+                            </View>
+
+                            <Text
+                              style={[
+                                type.caption,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              Permanently deletes your confession list,
+                              confession history, penances, indulgences,
+                              spiritual journal, devotions, parish schedules,
+                              Parent PIN, and settings from this device. Type
+                              DELETE below to confirm.
+                            </Text>
+
+                            <TextInput
+                              value={deleteConfirmText}
+                              onChangeText={setDeleteConfirmText}
+                              placeholder="Type DELETE to confirm"
+                              placeholderTextColor={colors.textTertiary}
+                              autoCapitalize="characters"
+                              autoCorrect={false}
+                              importantForAutofill="no"
+                              accessibilityLabel="Type DELETE to confirm erasing all local data"
+                              style={[
+                                type.body,
+                                styles.deleteInput,
+                                {
+                                  backgroundColor: colors.bgSurface,
+                                  borderColor: colors.borderInteractive,
+                                  color: colors.textPrimary,
+                                },
+                              ]}
+                            />
+
+                            <Button
+                              title="Erase All Local Data"
+                              variant="danger"
+                              size="md"
+                              fullWidth
+                              loading={isClearingAll}
+                              disabled={
+                                deleteConfirmText.trim() !== "DELETE" ||
+                                isClearingAll
+                              }
+                              icon={
+                                <Trash2
+                                  size={17}
+                                  color={
+                                    colors.scheme === "light"
+                                      ? colors.onAccentFill
+                                      : colors.statusDanger
+                                  }
+                                  strokeWidth={2.1}
+                                />
+                              }
+                              onPress={() => void handleEraseAllData()}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
+                    </View>
+                  </>
+                ) : null}
+
+                {showSourcesCard ? (
+                  <>
+                    <RowDivider />
+                    <View style={styles.subGroup}>
+                      <View style={styles.iconLabelRow}>
+                        <ScrollText
+                          size={18}
+                          color={colors.accentPrimary}
+                          strokeWidth={2.1}
+                          accessibilityElementsHidden
+                        />
+                        <Text
+                          accessibilityRole="header"
+                          style={[
+                            type.sectionHeader,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          Scripture &amp; Liturgical Text Attributions
+                        </Text>
+                      </View>
+
+                      <View style={styles.sourcesList}>
+                        {LITURGICAL_ATTRIBUTIONS.map((item) => (
+                          <View key={item.title} style={styles.attributionItem}>
+                            <Text
+                              style={[
+                                type.bodyStrong,
+                                { color: colors.textPrimary },
+                              ]}
+                            >
+                              {item.title}
+                            </Text>
+                            <Text
+                              style={[
+                                type.caption,
+                                { color: colors.textSecondary },
+                              ]}
+                            >
+                              {item.detail}
+                            </Text>
+                          </View>
+                        ))}
+                      </View>
+
+                      <View
+                        style={[
+                          styles.disclaimerBox,
+                          {
+                            backgroundColor: colors.bgSurfaceSubtle,
+                            borderColor: colors.borderSubtle,
                           },
                         ]}
                       >
                         <Text
-                          numberOfLines={2}
                           style={[
                             type.caption,
-                            styles.centeredPillLabel,
-                            {
-                              color: option.isSelected
-                                ? colors.onAccentFill
-                                : colors.textPrimary,
-                              fontWeight: option.isSelected ? "700" : "600",
-                            },
+                            { color: colors.textSecondary },
                           ]}
                         >
-                          {option.label}
+                          Copyright Integrity Note: Modern copyrighted parish
+                          missal and lectionary translations (such as ICEL 2011
+                          Roman Missal, NABRE, and official modern Divine
+                          Worship, Maronite, Syro-Malabar, or Ruthenian 2007
+                          liturgical books) are intentionally NOT bulk-bundled
+                          in this app out of respect for Church copyright.
+                          Follow along with your parish pew missal or link out
+                          to official readings when desired.
                         </Text>
-                      </Pressable>
-                    ))}
-                  </View>
-                </View>
+                      </View>
+                    </View>
 
-                <View style={styles.subGroup}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Paschalion (Date of Pascha / Easter)
-                  </Text>
-                  <View
-                    accessibilityRole="radiogroup"
-                    accessibilityLabel="Paschalion computation"
-                    style={styles.segmentedRow}
-                  >
-                    {(
-                      [
-                        { value: "gregorian", label: "Gregorian" },
-                        { value: "julian", label: "Julian" },
-                      ] as ReadonlyArray<{
-                        value: PaschalionStyle;
-                        label: string;
-                      }>
-                    ).map((option) => {
-                      const selected =
-                        settings.calendarConfig.paschalion === option.value;
-                      return (
+                    <RowDivider />
+
+                    <View style={styles.aboutStack}>
+                      <View style={styles.aboutHeader}>
+                        <BrandEmblem size={56} />
+                        <Text
+                          accessibilityRole="header"
+                          style={[
+                            type.screenTitle,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          Confessitron
+                        </Text>
+                        <Text
+                          style={[type.caption, { color: colors.textTertiary }]}
+                        >
+                          {versionDisplay}
+                        </Text>
+                        <Badge
+                          label="Local-Only · Private · Zero Data Collected"
+                          tone="primary"
+                        />
+                      </View>
+
+                      <View style={styles.linksStack}>
                         <Pressable
-                          key={option.value}
-                          accessibilityRole="radio"
-                          accessibilityLabel={option.label}
-                          accessibilityState={{ selected }}
+                          accessibilityRole="link"
+                          accessibilityLabel="Privacy Policy, opens in browser"
+                          accessibilityState={{ disabled: false }}
                           onPress={() =>
-                            handleUpdateCalendarConfig({
-                              paschalion: option.value,
-                            })
+                            void handleOpenExternalUrl(
+                              PRIVACY_POLICY_URL,
+                              "Privacy Policy",
+                            )
                           }
                           style={({ pressed }) => [
-                            styles.segmentedPill,
+                            styles.linkRow,
                             {
-                              backgroundColor: selected
-                                ? colors.accentFill
-                                : colors.bgSurfaceSubtle,
-                              borderColor: selected
-                                ? colors.accentFill
-                                : colors.borderSubtle,
-                              opacity: pressed ? 0.78 : 1,
+                              backgroundColor: pressed
+                                ? colors.bgSurfaceSubtle
+                                : colors.bgCanvas,
+                              borderColor: colors.borderSubtle,
                             },
                           ]}
                         >
                           <Text
                             style={[
-                              type.caption,
-                              {
-                                color: selected
-                                  ? colors.onAccentFill
-                                  : colors.textPrimary,
-                                fontWeight: selected ? "700" : "600",
-                              },
+                              type.bodyStrong,
+                              { color: colors.accentPrimary },
                             ]}
                           >
-                            {option.label}
+                            Privacy Policy
                           </Text>
+                          <ExternalLink
+                            size={17}
+                            color={colors.accentPrimary}
+                            strokeWidth={2}
+                          />
                         </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              </>
-            ) : null}
 
-            <RowDivider />
-
-            {/* Parallel Liturgical Text */}
-            <SwitchRow
-              label="Parallel Liturgical Text"
-              description="Displays Latin, Church Slavonic, Greek, or Syriac alongside English in Pew Mode and Booth Mode where available."
-              value={settings.calendarConfig.showParallelLiturgicalText}
-              onValueChange={(value) =>
-                handleUpdateCalendarConfig({
-                  showParallelLiturgicalText: value,
-                })
-              }
-            />
-
-            <RowDivider />
-
-            {/* Traditional 15-Mystery Rosary Cycle */}
-            <SwitchRow
-              label="Traditional 15-Mystery Rosary Cycle"
-              description="Uses Joyful (Mon/Thu), Sorrowful (Tue/Fri), and Glorious (Wed/Sat/Sun) mysteries instead of the 20-mystery cycle with Luminous on Thursday."
-              value={settings.useTraditional15MysteryRosary}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ useTraditional15MysteryRosary: value });
-              }}
-            />
-
-            {/* 1962 Leonine Prayers after Low Mass */}
-            {settings.riteId === "roman_1962" ? (
-              <>
-                <RowDivider />
-                <SwitchRow
-                  label="1962 Leonine Prayers After Low Mass"
-                  description="Includes the three Hail Marys, Hail Holy Queen, and St. Michael Prayer at the close of Pew Mode."
-                  value={settings.showLeoninePrayers1962}
-                  onValueChange={(value) => {
-                    triggerHaptic("selection");
-                    void updateSettings({ showLeoninePrayers1962: value });
-                  }}
-                />
-              </>
-            ) : null}
-
-            {/* Voluntary Traditional Fasts (roman_1962 & ordinariate_dw) */}
-            {showVoluntaryFastToggle ? (
-              <>
-                <RowDivider />
-                <SwitchRow
-                  label="Show Voluntary Traditional Fasts (Ember & Vigils)"
-                  description="Marks traditional Ember Days and Vigils on the calendar as optional, voluntary devotions (not binding under CIC 1983)."
-                  value={settings.calendarConfig.showVoluntaryTraditionalFasts}
-                  onValueChange={(value) =>
-                    handleUpdateCalendarConfig({
-                      showVoluntaryTraditionalFasts: value,
-                    })
-                  }
-                />
-              </>
-            ) : null}
-
-            <RowDivider />
-
-            {/* Eucharistic Fast Duration */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Eucharistic Fast Duration
-              </Text>
-              {isEasternCatholic ? (
-                <>
-                  <Text style={[type.caption, { color: colors.textTertiary }]}>
-                    Set according to your eparchy&apos;s particular law (CCEO
-                    Can. 713 §2).
-                  </Text>
-                  <View
-                    accessibilityRole="radiogroup"
-                    accessibilityLabel="Eucharistic fast duration"
-                    style={styles.segmentedRow}
-                  >
-                    {EASTERN_FAST_OPTIONS.map((option) => {
-                      const selected =
-                        settings.eucharisticFastDurationMinutes ===
-                        option.value;
-                      return (
                         <Pressable
-                          key={option.value}
-                          accessibilityRole="radio"
-                          accessibilityLabel={option.label}
-                          accessibilityState={{ selected }}
-                          onPress={() => {
-                            triggerHaptic("selection");
-                            void updateSettings({
-                              eucharisticFastDurationMinutes: option.value,
-                            });
-                          }}
+                          accessibilityRole="link"
+                          accessibilityLabel="Support and FAQ, opens in browser"
+                          accessibilityState={{ disabled: false }}
+                          onPress={() =>
+                            void handleOpenExternalUrl(
+                              SUPPORT_FAQ_URL,
+                              "Support & FAQ",
+                            )
+                          }
                           style={({ pressed }) => [
-                            styles.segmentedPill,
+                            styles.linkRow,
                             {
-                              backgroundColor: selected
-                                ? colors.accentFill
-                                : colors.bgSurfaceSubtle,
-                              borderColor: selected
-                                ? colors.accentFill
-                                : colors.borderSubtle,
-                              opacity: pressed ? 0.78 : 1,
+                              backgroundColor: pressed
+                                ? colors.bgSurfaceSubtle
+                                : colors.bgCanvas,
+                              borderColor: colors.borderSubtle,
                             },
                           ]}
                         >
                           <Text
                             style={[
-                              type.caption,
-                              {
-                                color: selected
-                                  ? colors.onAccentFill
-                                  : colors.textPrimary,
-                                fontWeight: selected ? "700" : "600",
-                              },
+                              type.bodyStrong,
+                              { color: colors.accentPrimary },
                             ]}
                           >
-                            {option.label}
+                            Support &amp; FAQ
                           </Text>
+                          <ExternalLink
+                            size={17}
+                            color={colors.accentPrimary}
+                            strokeWidth={2}
+                          />
                         </Pressable>
-                      );
-                    })}
-                  </View>
-                </>
-              ) : (
-                <View
-                  style={[
-                    styles.infoRowBox,
-                    {
-                      backgroundColor: colors.bgCanvas,
-                      borderColor: colors.borderSubtle,
-                    },
-                  ]}
-                >
-                  <Text style={[type.bodyStrong, { color: colors.accentPrimary }]}>
-                    1 Hour (CIC Can. 919 §1)
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    Latin Church discipline: abstain from food and drink for 1
-                    hour before Holy Communion (water and medicine excepted).
-                  </Text>
-                </View>
-              )}
-            </View>
+                      </View>
 
-            <RowDivider />
+                      <View style={styles.subGroup}>
+                        <View style={styles.iconLabelRow}>
+                          <BookOpen
+                            size={16}
+                            color={colors.accentPrimary}
+                            strokeWidth={2.1}
+                            accessibilityElementsHidden
+                          />
+                          <Text
+                            accessibilityRole="header"
+                            style={[
+                              type.sectionHeader,
+                              { color: colors.textSecondary },
+                            ]}
+                          >
+                            Authoritative Catholic Sources (
+                            {effectiveProfile.shortName})
+                          </Text>
+                        </View>
 
-            {/* Local Parish Confession Times Row */}
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Local Parish Confession Times. ${
-                parishSchedules.length > 0
-                  ? `${parishSchedules.length} saved`
-                  : "None saved yet"
-              }`}
-              accessibilityHint="Opens Local Parish Confession Times manager"
-              accessibilityState={{ disabled: false }}
-              onPress={handleOpenParishSchedule}
-              style={({ pressed }) => [
-                styles.navRow,
-                {
-                  backgroundColor: pressed
-                    ? colors.bgSurfaceSubtle
-                    : colors.bgCanvas,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
-              <View style={styles.iconLabelRow}>
-                <MapPin
-                  size={18}
-                  color={colors.accentPrimary}
-                  strokeWidth={2}
-                  accessibilityElementsHidden
-                />
-                <View style={styles.radioTextCol}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Local Parish Confession Times
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    {parishSchedules.length > 0
-                      ? `${parishSchedules.length} weekly ${
-                          parishSchedules.length === 1 ? "slot" : "slots"
-                        } saved on device`
-                      : "Add your parish's weekly confession schedule"}
-                  </Text>
-                </View>
-              </View>
-              <ChevronRight
-                size={18}
-                color={colors.textTertiary}
-                strokeWidth={2}
-              />
-            </Pressable>
-          </View>
-        </Card>
-      </View>
+                        <View style={styles.sourcesList}>
+                          {effectiveProfile.authoritativeSources.map(
+                            (source) => (
+                              <View key={source} style={styles.sourceBulletRow}>
+                                <View
+                                  style={[
+                                    styles.sourceDot,
+                                    { backgroundColor: colors.accentPrimary },
+                                  ]}
+                                />
+                                <Text
+                                  style={[
+                                    type.subhead,
+                                    styles.sourceText,
+                                    { color: colors.textSecondary },
+                                  ]}
+                                >
+                                  {source}
+                                </Text>
+                              </View>
+                            ),
+                          )}
+                        </View>
+                      </View>
 
-      {/* ─── SECTION 3: KID MODE & IPAD FAMILY LOCK ─────────────────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Kid Mode & Family Lock"
-          subtitle="Age-appropriate guidance for First Confession and family devices"
-        />
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            <SwitchRow
-              label="Children / First Confession Mode"
-              description="Simplifies Examinations for ages 7–12 and hides adult 6th and 9th commandment questions."
-              value={settings.kidModeEnabled}
-              onValueChange={handleToggleKidMode}
-            />
-
-            <RowDivider />
-
-            <View style={styles.subGroup}>
-              <View style={styles.inlineRow}>
-                <View style={styles.radioTextCol}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Parent PIN Lock
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textTertiary }]}>
-                    Requires a 4-digit PIN before turning off Kid Mode, changing
-                    Catholic Rite, or erasing data.
-                  </Text>
-                </View>
-                {settings.hasKidModePin ? (
-                  <Badge
-                    label="PIN Active"
-                    tone="success"
-                    icon={
-                      <Lock
-                        size={12}
-                        color={colors.statusSuccess}
-                        strokeWidth={2.2}
-                      />
-                    }
-                  />
+                      <View
+                        style={[
+                          styles.disclaimerBox,
+                          {
+                            backgroundColor: colors.bgSurfaceSubtle,
+                            borderColor: colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Text
+                          style={[
+                            type.sectionHeader,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          Pastoral &amp; Wellness Disclaimer
+                        </Text>
+                        <Text
+                          style={[
+                            type.caption,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          Confessitron is a private Catholic devotional aid for
+                          preparing for the Sacrament of Reconciliation,
+                          following the liturgy, and praying daily. It does not
+                          replace sacramental confession with a Catholic priest,
+                          nor does it provide medical, psychiatric, or crisis
+                          intervention services. If you are in distress, call or
+                          text 988 (US/Canada) or visit findahelpline.com.
+                        </Text>
+                      </View>
+                    </View>
+                  </>
                 ) : null}
               </View>
-
-              {!settings.hasKidModePin ? (
-                <Button
-                  title="Set 4-Digit Parent PIN"
-                  variant="secondary"
-                  size="sm"
-                  icon={
-                    <KeyRound
-                      size={16}
-                      color={colors.textPrimary}
-                      strokeWidth={2.1}
-                    />
-                  }
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setPinError(null);
-                    setPinFlow({
-                      kind: "set_new",
-                      title: "Set Parent PIN",
-                      subtitle:
-                        "Create a 4-digit PIN to protect Kid Mode and family settings.",
-                    });
-                  }}
-                />
-              ) : (
-                <View style={styles.buttonRow}>
-                  <Button
-                    title="Change PIN"
-                    variant="secondary"
-                    size="sm"
-                    style={styles.flexButton}
-                    onPress={() => {
-                      triggerHaptic("selection");
-                      setPinError(null);
-                      setPinFlow({ kind: "verify_for_change" });
-                    }}
-                  />
-                  <Button
-                    title="Remove PIN"
-                    variant="danger"
-                    size="sm"
-                    style={styles.flexButton}
-                    onPress={() => {
-                      triggerHaptic("selection");
-                      setPinError(null);
-                      setPinFlow({ kind: "verify_for_remove" });
-                    }}
-                  />
-                </View>
-              )}
-            </View>
-          </View>
-        </Card>
-      </View>
-
-      {/* ─── SECTION 4: SECURITY & PRIVACY LOCK ─────────────────────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Security & Privacy Lock"
-          subtitle="All reflections and lists stay strictly local on this device"
-        />
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            <SwitchRow
-              label={`App Lock (${biometric.label})`}
-              description="Require biometric or device passcode authentication to open Confessitron."
-              value={settings.appLockEnabled}
-              onValueChange={(next) => void handleToggleAppLock(next)}
-            />
-
-            {settings.appLockEnabled ? (
-              <>
-                <RowDivider />
-                <View style={styles.subGroup}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Auto-Lock Delay
-                  </Text>
-                  <View
-                    accessibilityRole="radiogroup"
-                    accessibilityLabel="Auto-lock delay"
-                    style={styles.segmentedRow}
-                  >
-                    {AUTO_LOCK_DELAY_OPTIONS.map((option) => {
-                      const selected =
-                        settings.appLockGraceSeconds === option.value;
-                      return (
-                        <Pressable
-                          key={option.value}
-                          accessibilityRole="radio"
-                          accessibilityLabel={option.label}
-                          accessibilityState={{ selected }}
-                          onPress={() => {
-                            triggerHaptic("selection");
-                            void updateSettings({
-                              appLockGraceSeconds: option.value,
-                            });
-                          }}
-                          style={({ pressed }) => [
-                            styles.segmentedPill,
-                            {
-                              backgroundColor: selected
-                                ? colors.accentFill
-                                : colors.bgSurfaceSubtle,
-                              borderColor: selected
-                                ? colors.accentFill
-                                : colors.borderSubtle,
-                              opacity: pressed ? 0.78 : 1,
-                            },
-                          ]}
-                        >
-                          <Text
-                            style={[
-                              type.caption,
-                              {
-                                color: selected
-                                  ? colors.onAccentFill
-                                  : colors.textPrimary,
-                                fontWeight: selected ? "700" : "600",
-                              },
-                            ]}
-                          >
-                            {option.label}
-                          </Text>
-                        </Pressable>
-                      );
-                    })}
-                  </View>
-                </View>
-              </>
-            ) : null}
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Hide Screen in App Switcher"
-              description="Masks private confession lists and journal entries when switching apps."
-              value={settings.hideInAppSwitcher}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ hideInAppSwitcher: value });
-              }}
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Prevent Screenshots"
-              description="Blocks screenshots and screen recording while Confessitron is open."
-              value={settings.preventScreenshots}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ preventScreenshots: value });
-              }}
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Discreet Notifications"
-              description={
-                settings.discreetNotifications
-                  ? 'Lock screen shows: "Take a quiet moment for prayer and reflection." Never includes sin details.'
-                  : 'Lock screen uses gentle titles like "Daily Examen" or "Sacrament of Reconciliation". Never includes sin details.'
-              }
-              value={settings.discreetNotifications}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ discreetNotifications: value });
-              }}
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Auto-Clear Sin List After Confession"
-              description="Automatically clears your prepared list once you record a confession (always reversible with Undo)."
-              value={settings.autoClearSinListOnConfession}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ autoClearSinListOnConfession: value });
-              }}
-            />
-          </View>
-        </Card>
-      </View>
-
-      {/* ─── SECTION 5: REMINDERS & NOTIFICATIONS ───────────────────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Reminders & Notifications"
-          subtitle="Opt-in local reminders · never sent through external servers"
-        />
-
-        {/* Denied Notification Permission Warning Card */}
-        {notifPermission === "denied" ? (
-          <Card
-            variant="tintedWarning"
-            padding="md"
-            style={{ borderColor: colors.statusWarning }}
-          >
-            <View style={styles.warningCardStack}>
-              <View style={styles.inlineRow}>
-                <BellOff
-                  size={18}
-                  color={colors.statusWarning}
-                  strokeWidth={2.2}
-                />
-                <Text
-                  style={[
-                    type.bodyStrong,
-                    { color: colors.statusWarning, flex: 1 },
-                  ]}
-                >
-                  Notifications Are Turned Off in Device Settings
-                </Text>
-              </View>
-              <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                Allow notifications for Confessitron in system settings so your
-                confession, Daily Office, and Examen reminders can arrive on
-                time.
-              </Text>
-              <Button
-                title="Open Device Settings"
-                variant="secondary"
-                size="sm"
-                onPress={() => void handleOpenSystemSettings()}
-              />
-            </View>
-          </Card>
-        ) : null}
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            <View style={styles.inlineRow}>
-              <View style={styles.iconLabelRow}>
-                <Bell
-                  size={16}
-                  color={colors.textSecondary}
-                  strokeWidth={2}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                />
-                <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Permission Status
-                </Text>
-              </View>
-              <Badge
-                label={notificationBadge.label}
-                tone={notificationBadge.tone}
-              />
-            </View>
-
-            <RowDivider />
-
-            {/* Confession Cadence Selector */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Confession Cadence
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Confession cadence interval"
-                style={styles.pillWrap}
-              >
-                {CADENCE_OPTIONS.map((option) => {
-                  const selected = settings.confessionCadenceDays === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={`Every ${option.label}`}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({
-                          confessionCadenceDays: option.value,
-                        });
-                      }}
-                      style={({ pressed }) => [
-                        styles.pillOption,
-                        {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.subhead,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "500",
-                          },
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Confession Reminder"
-              description={
-                lastConfessionDate
-                  ? "Sends a gentle nudge when your chosen confession cadence approaches."
-                  : "Set your Last Confession Date above so cadence reminders can be scheduled."
-              }
-              value={settings.confessionReminderEnabled}
-              onValueChange={(next) =>
-                void handleToggleReminder("confessionReminderEnabled", next)
-              }
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Gentle Follow-Up Reminder"
-              description="Sends a quiet, discreet reminder to make time for prayer and reconciliation when grave matter is on your list."
-              value={settings.graveSinReminderEnabled}
-              onValueChange={(next) =>
-                void handleToggleReminder("graveSinReminderEnabled", next)
-              }
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Daily Examen Reminder"
-              description="Daily evening invitation to pause for prayerful review."
-              value={settings.dailyExamenReminder}
-              onValueChange={(next) =>
-                void handleToggleReminder("dailyExamenReminder", next)
-              }
-            />
-
-            {/* Interactive Time Row for Daily Examen Reminder */}
-            <View style={styles.subGroup}>
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Daily Examen Reminder Time: ${formattedExamenTime}`}
-                accessibilityHint="Opens time picker to change your daily examen reminder time"
-                accessibilityState={{
-                  expanded: activeTimePicker === "examen",
-                }}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setActiveTimePicker((prev) =>
-                    prev === "examen" ? null : "examen",
-                  );
-                }}
-                style={({ pressed }) => [
-                  styles.timeRow,
-                  {
-                    backgroundColor: colors.bgCanvas,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.76 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.iconLabelRow}>
-                  <Clock
-                    size={17}
-                    color={colors.accentPrimary}
-                    strokeWidth={2}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  />
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Examen Reminder Time
-                  </Text>
-                </View>
-                <Text style={[type.bodyStrong, { color: colors.accentPrimary }]}>
-                  {formattedExamenTime}
-                </Text>
-              </Pressable>
-
-              {renderInlineTimePicker(
-                "examen",
-                "Daily Examen time",
-                settings.dailyExamenTime.hour,
-                settings.dailyExamenTime.minute,
-                formattedExamenTime,
-              )}
-            </View>
-
-            <RowDivider />
-
-            {/* Daily Office Reminders (Morning & Compline) */}
-            <SwitchRow
-              label="Daily Office Reminders (Morning & Compline)"
-              description="Gentle daily cues for Morning Offering and Night Prayer (Compline)."
-              value={settings.dailyOfficeReminderEnabled}
-              onValueChange={(next) =>
-                void handleToggleReminder("dailyOfficeReminderEnabled", next)
-              }
-            />
-
-            {settings.dailyOfficeReminderEnabled ? (
-              <View style={styles.subGroup}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Morning Offering Time: ${formattedOfficeMorningTime}`}
-                  accessibilityHint="Opens time picker for Morning Offering reminder"
-                  accessibilityState={{
-                    expanded: activeTimePicker === "office_morning",
-                  }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setActiveTimePicker((prev) =>
-                      prev === "office_morning" ? null : "office_morning",
-                    );
-                  }}
-                  style={({ pressed }) => [
-                    styles.timeRow,
-                    {
-                      backgroundColor: colors.bgCanvas,
-                      borderColor: colors.borderSubtle,
-                      opacity: pressed ? 0.76 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.iconLabelRow}>
-                    <Clock
-                      size={17}
-                      color={colors.accentPrimary}
-                      strokeWidth={2}
-                      accessibilityElementsHidden
-                    />
-                    <Text
-                      style={[type.bodyStrong, { color: colors.textPrimary }]}
-                    >
-                      Morning Offering Time
-                    </Text>
-                  </View>
-                  <Text
-                    style={[type.bodyStrong, { color: colors.accentPrimary }]}
-                  >
-                    {formattedOfficeMorningTime}
-                  </Text>
-                </Pressable>
-
-                {renderInlineTimePicker(
-                  "office_morning",
-                  "Morning Offering time",
-                  settings.dailyOfficeMorningTime.hour,
-                  settings.dailyOfficeMorningTime.minute,
-                  formattedOfficeMorningTime,
-                )}
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={`Night Prayer Compline Time: ${formattedOfficeComplineTime}`}
-                  accessibilityHint="Opens time picker for Compline reminder"
-                  accessibilityState={{
-                    expanded: activeTimePicker === "office_compline",
-                  }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setActiveTimePicker((prev) =>
-                      prev === "office_compline" ? null : "office_compline",
-                    );
-                  }}
-                  style={({ pressed }) => [
-                    styles.timeRow,
-                    {
-                      backgroundColor: colors.bgCanvas,
-                      borderColor: colors.borderSubtle,
-                      opacity: pressed ? 0.76 : 1,
-                    },
-                  ]}
-                >
-                  <View style={styles.iconLabelRow}>
-                    <Clock
-                      size={17}
-                      color={colors.accentPrimary}
-                      strokeWidth={2}
-                      accessibilityElementsHidden
-                    />
-                    <Text
-                      style={[type.bodyStrong, { color: colors.textPrimary }]}
-                    >
-                      Night Prayer (Compline) Time
-                    </Text>
-                  </View>
-                  <Text
-                    style={[type.bodyStrong, { color: colors.accentPrimary }]}
-                  >
-                    {formattedOfficeComplineTime}
-                  </Text>
-                </Pressable>
-
-                {renderInlineTimePicker(
-                  "office_compline",
-                  "Compline time",
-                  settings.dailyOfficeComplineTime.hour,
-                  settings.dailyOfficeComplineTime.minute,
-                  formattedOfficeComplineTime,
-                )}
-              </View>
-            ) : null}
-
-            {/* Penance Completion Nudge */}
-            {effectiveProfile.features.showAssignedPenanceTracker ? (
-              <>
-                <RowDivider />
-                <SwitchRow
-                  label="Penance Completion Nudge"
-                  description={`Gentle reminder while ${effectiveProfile.terminology.penanceLabel.toLowerCase()} is still pending.`}
-                  value={settings.penanceReminderEnabled}
-                  onValueChange={(next) =>
-                    void handleToggleReminder("penanceReminderEnabled", next)
-                  }
-                />
-              </>
-            ) : null}
-          </View>
-        </Card>
-      </View>
-
-      {/* ─── SECTION 6: APPEARANCE, ACCESSIBILITY & BOOTH MODE ──────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Appearance, Accessibility & Booth Mode"
-          subtitle="Comfortable typography and low-glare confessional reading"
-        />
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            {/* Theme Segmented Pills */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Theme
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="App color theme"
-                style={styles.pillWrap}
-              >
-                {THEME_OPTIONS.map((option) => {
-                  const selected = settings.themeMode === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.label}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({ themeMode: option.value });
-                      }}
-                      style={({ pressed }) => [
-                        styles.pillOption,
-                        {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.subhead,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "500",
-                          },
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <RowDivider />
-
-            {/* Reading Text Size Pills */}
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Reading Text Size
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Reading text size"
-                style={styles.segmentedRow}
-              >
-                {READING_SCALE_OPTIONS.map((option) => {
-                  const selected = settings.readingScale === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.label}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({ readingScale: option.value });
-                      }}
-                      style={({ pressed }) => [
-                        styles.segmentedPill,
-                        {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.caption,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "600",
-                          },
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Always Use OLED Black in Booth"
-              description="Uses a pure black background in Booth Mode to avoid screen glare in a dim confessional."
-              value={settings.boothAlwaysOled}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ boothAlwaysOled: value });
-              }}
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Auto-Dim Brightness in Booth"
-              description="Softly lowers display brightness in Booth Mode and restores it when you exit."
-              value={settings.boothAutoDim}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ boothAutoDim: value });
-              }}
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Keep Screen Awake in Booth"
-              description="Prevents your device from sleeping while reading your confession list and prayers."
-              value={settings.boothKeepAwake}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ boothKeepAwake: value });
-              }}
-            />
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Haptic Feedback"
-              description="Subtle tactile responses for taps and confirmations."
-              value={settings.hapticsEnabled}
-              onValueChange={(value) => {
-                void updateSettings({ hapticsEnabled: value });
-              }}
-            />
-          </View>
-        </Card>
-      </View>
-
-      {/* ─── SECTION 7: EXAMINATION PREFERENCES ─────────────────────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Examination Preferences"
-          subtitle="Customize how you prepare for confession"
-        />
-
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            <View style={styles.subGroup}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Default View
-              </Text>
-              <View
-                accessibilityRole="radiogroup"
-                accessibilityLabel="Default examination view"
-                style={styles.segmentedRow}
-              >
-                {EXAMEN_VIEW_OPTIONS.map((option) => {
-                  const selected = settings.defaultExamenView === option.value;
-                  return (
-                    <Pressable
-                      key={option.value}
-                      accessibilityRole="radio"
-                      accessibilityLabel={option.label}
-                      accessibilityState={{ selected }}
-                      onPress={() => {
-                        triggerHaptic("selection");
-                        void updateSettings({ defaultExamenView: option.value });
-                      }}
-                      style={({ pressed }) => [
-                        styles.segmentedPill,
-                        {
-                          backgroundColor: selected
-                            ? colors.accentFill
-                            : colors.bgSurfaceSubtle,
-                          borderColor: selected
-                            ? colors.accentFill
-                            : colors.borderSubtle,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.subhead,
-                          {
-                            color: selected
-                              ? colors.onAccentFill
-                              : colors.textPrimary,
-                            fontWeight: selected ? "700" : "500",
-                          },
-                        ]}
-                      >
-                        {option.label}
-                      </Text>
-                    </Pressable>
-                  );
-                })}
-              </View>
-            </View>
-
-            {effectiveProfile.features.showMortalVenialDiscernment ? (
-              <>
-                <RowDivider />
-                <SwitchRow
-                  label="Show Matter-Gravity Hints"
-                  description="Displays traditional grave/light matter guidance during examination. Turn off for a simpler, calmer reflection if you struggle with scrupulosity."
-                  value={settings.showGravityHints}
-                  onValueChange={(value) => {
-                    triggerHaptic("selection");
-                    void updateSettings({ showGravityHints: value });
-                  }}
-                />
-              </>
-            ) : null}
-
-            <RowDivider />
-
-            <SwitchRow
-              label="Auto-Save Examination Drafts"
-              description="Saves your progress automatically so you can pause and finish preparing later."
-              value={settings.autoSaveExamenDraft}
-              onValueChange={(value) => {
-                triggerHaptic("selection");
-                void updateSettings({ autoSaveExamenDraft: value });
-              }}
-            />
-          </View>
-        </Card>
-      </View>
-
-      {/* ─── SECTION 8: DATA, EXPORT, DANGER ZONE & ABOUT ───────────────────── */}
-      <View style={styles.sectionBlock}>
-        <SectionHeader
-          title="Data, Export & About"
-          subtitle="You remain in full control of everything stored on this device"
-        />
-
-        {/* Export Spiritual Journal (.md) */}
-        <Card variant="default" padding="md">
-          <View style={styles.subGroup}>
-            <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-              Export Spiritual Journal (.md)
-            </Text>
-            <Text style={[type.caption, { color: colors.textTertiary }]}>
-              {journalEntries.length === 0
-                ? "No journal entries recorded yet. Exports cleanly formatted Markdown when entries exist."
-                : `Export ${journalEntries.length} ${
-                    journalEntries.length === 1 ? "reflection" : "reflections"
-                  } as readable Markdown. Temporary cache files are deleted right after sharing.`}
-            </Text>
-            <Button
-              title="Export Spiritual Journal (.md)"
-              variant="secondary"
-              size="md"
-              fullWidth
-              loading={isExporting}
-              disabled={journalEntries.length === 0 || isExporting}
-              icon={
-                <Download
-                  size={18}
-                  color={colors.textPrimary}
-                  strokeWidth={2}
-                />
-              }
-              onPress={handleExportJournal}
-            />
-          </View>
-        </Card>
-
-        {/* Collapsible Manage Local Data (Danger Zone) */}
-        <Card variant="default" padding="md">
-          <View style={styles.cardStack}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Manage Local Data"
-              accessibilityHint="Expands options to clear individual lists or erase all local data"
-              accessibilityState={{ expanded: dangerZoneExpanded }}
-              onPress={handleToggleDangerZone}
-              style={({ pressed }) => [
-                styles.disclosureHeader,
-                { opacity: pressed ? 0.72 : 1 },
-              ]}
-            >
-              <View style={styles.iconLabelRow}>
-                <ShieldAlert
-                  size={20}
-                  color={colors.statusDanger}
-                  strokeWidth={2.1}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                />
-                <View style={styles.radioTextCol}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Manage Local Data
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textTertiary }]}>
-                    Clear individual sections or erase all local app data
-                  </Text>
-                </View>
-              </View>
-              {dangerZoneExpanded ? (
-                <ChevronUp size={20} color={colors.textSecondary} strokeWidth={2} />
-              ) : (
-                <ChevronDown
-                  size={20}
-                  color={colors.textSecondary}
-                  strokeWidth={2}
-                />
-              )}
-            </Pressable>
-
-            {dangerZoneExpanded ? (
-              <View style={styles.dangerBody}>
-                <RowDivider />
-
-                <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
-                  Granular Clear
-                </Text>
-
-                <View style={styles.granularStack}>
-                  <Button
-                    title={`Clear Confession List (${sinList.length})`}
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    disabled={sinList.length === 0}
-                    onPress={() =>
-                      handleGranularClear(
-                        "sins",
-                        "Clear Confession List",
-                        "Removes all entries currently on your prepared confession list.",
-                      )
-                    }
-                  />
-                  <Button
-                    title={`Clear Temptation History (${temptationLogs.length})`}
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    disabled={temptationLogs.length === 0}
-                    onPress={() =>
-                      handleGranularClear(
-                        "temptations",
-                        "Clear Temptation History",
-                        "Deletes all logged temptation timestamps and pattern notes.",
-                      )
-                    }
-                  />
-                  <Button
-                    title={
-                      examenDraft
-                        ? "Clear Examen Draft (1 Saved)"
-                        : "Clear Examen Draft (None)"
-                    }
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    disabled={!examenDraft}
-                    onPress={() =>
-                      handleGranularClear(
-                        "draft",
-                        "Clear Examen Draft",
-                        "Discards your paused Examination of Conscience draft.",
-                      )
-                    }
-                  />
-                  <Button
-                    title={`Clear Journal (${journalEntries.length})`}
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    disabled={journalEntries.length === 0}
-                    onPress={() =>
-                      handleGranularClear(
-                        "journal",
-                        "Clear Journal",
-                        "Permanently removes all Spiritual Journal entries from this device.",
-                      )
-                    }
-                  />
-                  <Button
-                    title={`Clear Devotions & Schedules (${devotionsDataCount})`}
-                    variant="secondary"
-                    size="sm"
-                    fullWidth
-                    disabled={devotionsDataCount === 0}
-                    onPress={() =>
-                      handleGranularClear(
-                        "devotions",
-                        "Clear Devotions & Schedules",
-                        "Clears saved prayer companion progress, Eucharistic fast timer, Virtue focus, parish confession times, prayer intentions, novenas, and missal notes.",
-                      )
-                    }
-                  />
-                </View>
-
-                <RowDivider />
-
-                {/* Full Erase All Local Data */}
-                <View
-                  style={[
-                    styles.eraseBox,
-                    {
-                      backgroundColor: colors.bgTintDanger,
-                      borderColor: colors.statusDanger,
-                    },
-                  ]}
-                >
-                  <View style={styles.iconLabelRow}>
-                    <AlertTriangle
-                      size={18}
-                      color={colors.statusDanger}
-                      strokeWidth={2.2}
-                    />
-                    <Text
-                      style={[type.bodyStrong, { color: colors.statusDanger }]}
-                    >
-                      Erase All Local Data
-                    </Text>
-                  </View>
-
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    Permanently deletes your confession list, confession history,
-                    penances, indulgences, spiritual journal, devotions, parish
-                    schedules, Parent PIN, and settings from this device. Type
-                    DELETE below to confirm.
-                  </Text>
-
-                  <TextInput
-                    value={deleteConfirmText}
-                    onChangeText={setDeleteConfirmText}
-                    placeholder="Type DELETE to confirm"
-                    placeholderTextColor={colors.textTertiary}
-                    autoCapitalize="characters"
-                    autoCorrect={false}
-                    importantForAutofill="no"
-                    accessibilityLabel="Type DELETE to confirm erasing all local data"
-                    style={[
-                      type.body,
-                      styles.deleteInput,
-                      {
-                        backgroundColor: colors.bgSurface,
-                        borderColor: colors.borderInteractive,
-                        color: colors.textPrimary,
-                      },
-                    ]}
-                  />
-
-                  <Button
-                    title="Erase All Local Data"
-                    variant="danger"
-                    size="md"
-                    fullWidth
-                    loading={isClearingAll}
-                    disabled={
-                      deleteConfirmText.trim() !== "DELETE" || isClearingAll
-                    }
-                    icon={
-                      <Trash2
-                        size={17}
-                        color={
-                          colors.scheme === "light"
-                            ? colors.onAccentFill
-                            : colors.statusDanger
-                        }
-                        strokeWidth={2.1}
-                      />
-                    }
-                    onPress={() => void handleEraseAllData()}
-                  />
-                </View>
-              </View>
-            ) : null}
-          </View>
-        </Card>
-
-        {/* Scripture & Liturgical Text Attributions Card */}
-        <Card variant="default" padding="lg">
-          <View style={styles.cardStack}>
-            <View style={styles.iconLabelRow}>
-              <ScrollText
-                size={18}
-                color={colors.accentPrimary}
-                strokeWidth={2.1}
-                accessibilityElementsHidden
-                importantForAccessibility="no-hide-descendants"
-              />
-              <Text
-                accessibilityRole="header"
-                style={[type.sectionHeader, { color: colors.textSecondary }]}
-              >
-                Scripture &amp; Liturgical Text Attributions
-              </Text>
-            </View>
-
-            <View style={styles.sourcesList}>
-              {LITURGICAL_ATTRIBUTIONS.map((item) => (
-                <View key={item.title} style={styles.attributionItem}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    {item.title}
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    {item.detail}
-                  </Text>
-                </View>
-              ))}
-            </View>
-
-            <View
-              style={[
-                styles.disclaimerBox,
-                {
-                  backgroundColor: colors.bgSurfaceSubtle,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text style={[type.caption, { color: colors.textSecondary }]}>
-                Copyright Integrity Note: Modern copyrighted parish missal and
-                lectionary translations (such as ICEL 2011 Roman Missal, NABRE,
-                and official modern Divine Worship, Maronite, Syro-Malabar, or
-                Ruthenian 2007 liturgical books) are intentionally NOT
-                bulk-bundled in this app out of respect for Church copyright.
-                Follow along with your parish pew missal or link out to
-                official readings when desired.
-              </Text>
-            </View>
-          </View>
-        </Card>
-
-        {/* About Confessitron & Authoritative Catholic Sources */}
-        <Card variant="default" padding="lg">
-          <View style={styles.aboutStack}>
-            <View style={styles.aboutHeader}>
-              <BrandEmblem size={56} />
-              <Text
-                accessibilityRole="header"
-                style={[type.screenTitle, { color: colors.textPrimary }]}
-              >
-                Confessitron
-              </Text>
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                {versionDisplay}
-              </Text>
-              <Badge
-                label="Local-Only · Private · Zero Data Collected"
-                tone="primary"
-              />
-            </View>
-
-            <RowDivider />
-
-            {/* External Links */}
-            <View style={styles.linksStack}>
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="Privacy Policy, opens in browser"
-                accessibilityState={{ disabled: false }}
-                onPress={() =>
-                  void handleOpenExternalUrl(PRIVACY_POLICY_URL, "Privacy Policy")
-                }
-                style={({ pressed }) => [
-                  styles.linkRow,
-                  {
-                    backgroundColor: pressed
-                      ? colors.bgSurfaceSubtle
-                      : colors.bgCanvas,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <Text style={[type.bodyStrong, { color: colors.accentPrimary }]}>
-                  Privacy Policy
-                </Text>
-                <ExternalLink
-                  size={17}
-                  color={colors.accentPrimary}
-                  strokeWidth={2}
-                />
-              </Pressable>
-
-              <Pressable
-                accessibilityRole="link"
-                accessibilityLabel="Support and FAQ, opens in browser"
-                accessibilityState={{ disabled: false }}
-                onPress={() =>
-                  void handleOpenExternalUrl(SUPPORT_FAQ_URL, "Support & FAQ")
-                }
-                style={({ pressed }) => [
-                  styles.linkRow,
-                  {
-                    backgroundColor: pressed
-                      ? colors.bgSurfaceSubtle
-                      : colors.bgCanvas,
-                    borderColor: colors.borderSubtle,
-                  },
-                ]}
-              >
-                <Text style={[type.bodyStrong, { color: colors.accentPrimary }]}>
-                  Support &amp; FAQ
-                </Text>
-                <ExternalLink
-                  size={17}
-                  color={colors.accentPrimary}
-                  strokeWidth={2}
-                />
-              </Pressable>
-            </View>
-
-            <RowDivider />
-
-            {/* Authoritative Catholic Sources (Dynamically Driven by Active Rite) */}
-            <View style={styles.subGroup}>
-              <View style={styles.iconLabelRow}>
-                <BookOpen
-                  size={16}
-                  color={colors.accentPrimary}
-                  strokeWidth={2.1}
-                  accessibilityElementsHidden
-                  importantForAccessibility="no-hide-descendants"
-                />
-                <Text
-                  accessibilityRole="header"
-                  style={[type.sectionHeader, { color: colors.textSecondary }]}
-                >
-                  Authoritative Catholic Sources ({effectiveProfile.shortName})
-                </Text>
-              </View>
-
-              <View style={styles.sourcesList}>
-                {effectiveProfile.authoritativeSources.map((source) => (
-                  <View key={source} style={styles.sourceBulletRow}>
-                    <View
-                      style={[
-                        styles.sourceDot,
-                        { backgroundColor: colors.accentPrimary },
-                      ]}
-                    />
-                    <Text
-                      style={[
-                        type.subhead,
-                        styles.sourceText,
-                        { color: colors.textSecondary },
-                      ]}
-                    >
-                      {source}
-                    </Text>
-                  </View>
-                ))}
-              </View>
-            </View>
-
-            <RowDivider />
-
-            {/* Pastoral & Wellness Disclaimer */}
-            <View
-              style={[
-                styles.disclaimerBox,
-                {
-                  backgroundColor: colors.bgSurfaceSubtle,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-            >
-              <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
-                Pastoral &amp; Wellness Disclaimer
-              </Text>
-              <Text style={[type.caption, { color: colors.textSecondary }]}>
-                Confessitron is a private Catholic devotional aid for preparing
-                for the Sacrament of Reconciliation, following the liturgy, and
-                praying daily. It does not replace sacramental confession with a
-                Catholic priest, nor does it provide medical, psychiatric, or
-                crisis intervention services. If you are in distress, call or
-                text 988 (US/Canada) or visit findahelpline.com.
-              </Text>
-            </View>
-          </View>
-        </Card>
-      </View>
+            </AccordionCard>
+          ) : null}
         </>
       )}
 
@@ -3626,14 +5228,140 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  sectionBlock: {
+  searchBar: {
+    flexDirection: "row",
+    alignItems: "center",
     gap: spacing.sm,
+    minHeight: 48,
+    borderRadius: radii.lg,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+  },
+  searchInput: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    paddingVertical: 0,
+  },
+  searchClearBtn: {
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
+    marginRight: -spacing.sm,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptySearch: {
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  accordionCard: {
+    padding: 0,
+    overflow: "hidden",
+  },
+  accordionHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.md,
+    minHeight: 68,
+  },
+  accordionIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  accordionTitleCol: {
+    flex: 1,
+    gap: 2,
+  },
+  accordionBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    padding: spacing.md,
   },
   cardStack: {
     gap: spacing.md,
   },
   subGroup: {
     gap: spacing.sm,
+  },
+  subCardBox: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    padding: spacing.md,
+    gap: spacing.sm,
+  },
+  nestedControls: {
+    gap: spacing.sm,
+  },
+  bellList: {
+    gap: spacing.xs,
+  },
+  bellRow: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.sm,
+    gap: spacing.xs,
+  },
+  bellTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  inlineStepperLabelRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  miniStepperBox: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    minHeight: layout.minTouchTarget,
+    overflow: "hidden",
+  },
+  miniStepperBtn: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  miniStepperClock: {
+    minWidth: 74,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
+  bookmarkList: {
+    gap: spacing.xs,
+  },
+  bookmarkRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    paddingVertical: spacing.xs,
+    minHeight: 54,
+  },
+  miniIconBtn: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
   },
   divider: {
     height: 1,
@@ -3806,7 +5534,11 @@ const styles = StyleSheet.create({
   flexButton: {
     flex: 1,
   },
-  warningCardStack: {
+  warningInlineBox: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    padding: spacing.md,
     gap: spacing.sm,
   },
   disclosureHeader: {

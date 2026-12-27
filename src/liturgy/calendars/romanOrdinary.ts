@@ -33,7 +33,9 @@ interface FixedCelebration {
 
 const RANK_LABELS: Record<LiturgicalRank, string> = {
   solemnity: "Solemnity",
+  sunday: "Sunday",
   feast: "Feast",
+  commemoration: "Commemoration",
   memorial: "Obligatory Memorial",
   optional_memorial: "Optional Memorial",
   feria: "Feria",
@@ -100,8 +102,8 @@ const FIXED_SANCTORAL: FixedCelebration[] = [
   {
     month: 1,
     day: 20,
-    title: "St. Fabian & St. Sebastian",
-    subtitle: "Martyrs",
+    title: "St. Fabian, Pope & Martyr; St. Sebastian, Martyr",
+    subtitle: "Optional Memorials",
     rank: "optional_memorial",
     color: "red",
   },
@@ -799,7 +801,7 @@ const FIXED_SANCTORAL: FixedCelebration[] = [
     month: 11,
     day: 2,
     title: "The Commemoration of All the Faithful Departed (All Souls' Day)",
-    rank: "feast",
+    rank: "commemoration",
     color: "violet",
     lectionaryKey: "commemoration_all_souls",
     overridesOrdinarySunday: true,
@@ -1168,10 +1170,10 @@ export function evaluateLatinHolyDay(params: {
     }
     if (feastCode === "ascension") {
       return {
-        isHolyDayOfObligation: dow === 0,
+        isHolyDayOfObligation: dow !== 0,
         holyDayNote:
           dow === 0
-            ? "Celebrated on the 7th Sunday of Easter in most US provinces (Provinces of Boston, Hartford, New York, Omaha, and Philadelphia observe Ascension Thursday as a Holy Day)."
+            ? "Transferred to the 7th Sunday of Easter in most US provinces (Sunday is already the Lord's Day of obligation). The Provinces of Boston, Hartford, New York, Omaha, and Philadelphia observe Ascension Thursday as a Holy Day of Obligation."
             : "Observed as a Holy Day of Obligation in the US Provinces of Boston, Hartford, New York, Omaha, and Philadelphia; transferred to Sunday in other US provinces.",
       };
     }
@@ -1316,7 +1318,7 @@ export function computeRomanOrdinaryDay(
   let seasonName = "Ordinary Time";
   let title = "";
   let subtitle: string | undefined;
-  let rank: LiturgicalRank = isSunday ? "solemnity" : "feria";
+  let rank: LiturgicalRank = isSunday ? "sunday" : "feria";
   let color: LiturgicalColor = "green";
   let lectionaryKey = `weekday_ordinary_${dow || 1}`;
   let kidSummary: string | undefined;
@@ -1341,7 +1343,7 @@ export function computeRomanOrdinaryDay(
     color = "violet";
     const weekNum = Math.floor(diffCalendarDays(date, advent1) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       if (weekNum === 3) {
         color = "rose";
         title = "3rd Sunday of Advent (Gaudete Sunday)";
@@ -1394,7 +1396,7 @@ export function computeRomanOrdinaryDay(
     } else if (diffEaster === -7) {
       title = "Palm Sunday of the Passion of the Lord";
       subtitle = "Beginning of Holy Week";
-      rank = "solemnity";
+      rank = "sunday";
       color = "red";
       lectionaryKey = `palm_sunday_${sundayCycle}`;
       kidSummary =
@@ -1412,7 +1414,7 @@ export function computeRomanOrdinaryDay(
     } else {
       const lentWeek = Math.floor((daysAfterAsh - 4) / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         if (lentWeek === 4) {
           color = "rose";
           title = "4th Sunday of Lent (Laetare Sunday)";
@@ -1478,7 +1480,7 @@ export function computeRomanOrdinaryDay(
     } else if (diffEaster === 7) {
       title = "2nd Sunday of Easter (Divine Mercy Sunday)";
       subtitle = "Octave Day of Easter";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `easter_2_${sundayCycle}`;
       kidSummary =
         "On Divine Mercy Sunday we celebrate Jesus' endless love and forgiveness—Jesus, I trust in You!";
@@ -1493,7 +1495,7 @@ export function computeRomanOrdinaryDay(
     } else {
       const easterWeek = Math.floor(diffEaster / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         title = `${formatOrdinal(easterWeek)} Sunday of Easter`;
         lectionaryKey = `easter_${easterWeek}_${sundayCycle}`;
       } else {
@@ -1550,7 +1552,7 @@ export function computeRomanOrdinaryDay(
       kidSummary =
         "Today we crown Jesus as King of our hearts and the whole universe—a King who rules with love and mercy.";
     } else if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(weekNum)} Sunday in Ordinary Time`;
       const clampedWeek = Math.min(33, Math.max(2, weekNum));
       lectionaryKey = `ordinary_${clampedWeek}_${sundayCycle}`;
@@ -1721,7 +1723,10 @@ export function computeRomanOrdinaryDay(
         (fixed.rank === "solemnity" && !isPrivilegedSeasonSunday) ||
         (fixed.rank === "feast" &&
           !isPrivilegedSeasonSunday &&
-          (!isOrdinarySunday || fixed.overridesOrdinarySunday === true)) || // Feasts of the Lord & All Souls override Ordinary Sundays
+          (!isOrdinarySunday || fixed.overridesOrdinarySunday === true)) || // Feasts of the Lord override Ordinary Sundays
+        (fixed.rank === "commemoration" &&
+          !isPrivilegedSeasonSunday &&
+          fixed.overridesOrdinarySunday === true) || // All Souls' Day overrides Ordinary Time Sundays & weekdays (UNLY Table #3)
         ((fixed.rank === "memorial" || fixed.rank === "optional_memorial") &&
           !isSunday &&
           !isLentWeekday &&

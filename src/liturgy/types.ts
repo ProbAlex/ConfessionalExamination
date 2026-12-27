@@ -10,7 +10,9 @@ export type LiturgicalColor =
 
 export type LiturgicalRank =
   | "solemnity"
+  | "sunday"
   | "feast"
+  | "commemoration"
   | "memorial"
   | "optional_memorial"
   | "feria"

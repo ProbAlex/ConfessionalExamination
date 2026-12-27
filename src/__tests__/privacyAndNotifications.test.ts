@@ -5,6 +5,7 @@ import { Platform } from "react-native";
 
 import { defaultSettings } from "@/services/domain";
 import {
+  ANDROID_BELLS_CHANNEL_ID,
   ANDROID_NOTIFICATION_CHANNEL_ID,
   ensureAndroidNotificationChannel,
   syncAllNotifications,
@@ -159,9 +160,14 @@ describe("Notifications — Privacy, Triggers, Channels & Deduplication", () => 
     setPlatformOS("android");
 
     await ensureAndroidNotificationChannel();
-    expect(mockSetChannel).toHaveBeenCalledTimes(1);
+    expect(mockSetChannel).toHaveBeenCalledTimes(2);
     expect(mockSetChannel).toHaveBeenCalledWith(ANDROID_NOTIFICATION_CHANNEL_ID, {
       name: "Confessitron Reminders",
+      importance: Notifications.AndroidImportance.DEFAULT,
+      lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
+    });
+    expect(mockSetChannel).toHaveBeenCalledWith(ANDROID_BELLS_CHANNEL_ID, {
+      name: "Angelus & Prayer Bells",
       importance: Notifications.AndroidImportance.DEFAULT,
       lockscreenVisibility: Notifications.AndroidNotificationVisibility.PRIVATE,
     });
@@ -172,7 +178,7 @@ describe("Notifications — Privacy, Triggers, Channels & Deduplication", () => 
         penanceReminderEnabled: true,
       }, { hasPendingPenance: true }),
     );
-    expect(mockSetChannel).toHaveBeenCalledTimes(1);
+    expect(mockSetChannel).toHaveBeenCalledTimes(2);
     for (const [req] of mockSchedule.mock.calls) {
       expect(req.trigger.channelId).toBe(ANDROID_NOTIFICATION_CHANNEL_ID);
     }
@@ -329,6 +335,7 @@ describe("Notifications — Privacy, Triggers, Channels & Deduplication", () => 
     const now = new Date();
     const futureFastTarget = new Date(now.getTime() + 60 * 60 * 1000).toISOString();
     const eucharisticFast: EucharisticFastState = {
+      fastStartAt: now.toISOString(),
       startedAt: now.toISOString(),
       durationMinutes: 60,
       targetCommunionAt: futureFastTarget,
@@ -405,10 +412,11 @@ describe("Notifications — Privacy, Triggers, Channels & Deduplication", () => 
         expect(combined).not.toContain("Private note about confessor");
         expect(combined).not.toMatch(/mortal\s*sin|\bmortal\b|grave\s*sin|venial/i);
 
-        // Must ONLY use DAILY or future-guarded DATE triggers (never CALENDAR)
+        // Must ONLY use cross-platform DAILY, WEEKLY, or future-guarded DATE triggers (never iOS-only CALENDAR)
         const triggerType = req.trigger?.type;
         expect([
           Notifications.SchedulableTriggerInputTypes.DAILY,
+          Notifications.SchedulableTriggerInputTypes.WEEKLY,
           Notifications.SchedulableTriggerInputTypes.DATE,
         ]).toContain(triggerType);
         expect(triggerType).not.toBe(Notifications.SchedulableTriggerInputTypes.CALENDAR);

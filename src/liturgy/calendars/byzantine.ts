@@ -38,7 +38,9 @@ const BYZANTINE_RANK_LABELS: Record<LiturgicalRank, string> = {
   polyeleos: "Polyeleos Feast",
   simple: "Simple Commemoration",
   solemnity: "Feast of Feasts",
+  sunday: "Sunday",
   feast: "Major Feast",
+  commemoration: "Commemoration",
   memorial: "Commemoration",
   optional_memorial: "Commemoration",
   feria: "Feria",
@@ -529,20 +531,20 @@ export function computeByzantineDay(
     } else if (diffPascha === -3) {
       title = "Great and Holy Thursday";
       subtitle = "Mystical Supper & Twelve Passion Gospels";
-      rank = "great_feast";
+      rank = "feast";
       color = "red";
       lectionaryKey = "holy_thursday";
     } else if (diffPascha === -2) {
       isGoodFriday = true;
       title = "Great and Holy Friday";
       subtitle = "Burial of Our Lord (Plashchanytsia) — Strict Fast";
-      rank = "great_feast";
+      rank = "feast";
       color = "red";
       lectionaryKey = "good_friday";
     } else if (diffPascha === -1) {
       title = "Great and Holy Saturday";
       subtitle = "Christ Rests in the Tomb & Descends into Hades";
-      rank = "great_feast";
+      rank = "feast";
       color = "white";
       lectionaryKey = "easter_vigil";
     } else {
@@ -636,7 +638,17 @@ export function computeByzantineDay(
   } else {
     // Ordinary time after Pentecost (or before Triodion)
     if (diffPascha > 56) {
-      if (fMonth === 12 && fDay === 25) {
+      if (fMonth === 12 && fDay === 24) {
+        seasonId = "nativity_fast";
+        seasonName = "Nativity Fast (Philip's Fast)";
+        color = "violet";
+        rank = "polyeleos";
+        title = "Paramony (Eve) of the Nativity of Our Lord";
+        subtitle = isJulianFixed
+          ? "Julian Calendar (12/24 O.S.) · Royal Hours & Vesperal Liturgy of St. Basil"
+          : "Royal Hours & Vesperal Liturgy of St. Basil";
+        lectionaryKey = "weekday_advent_6";
+      } else if (fMonth === 12 && fDay === 25) {
         // Preserve Nativity Day (set by early block; Menaion assigns full Great Feast title)
         seasonId = "nativity";
         seasonName = "Nativity of the Lord";
@@ -821,17 +833,35 @@ export function computeByzantineDay(
     }
   }
 
+  // Byzantine Paramony Eve strict fast (Dec 24 / Jan 5) transfers to the preceding Friday
+  // when Dec 24 or Jan 5 falls on Saturday or Sunday.
+  const isWeekdayParamony =
+    ((fMonth === 12 && fDay === 24) || (fMonth === 1 && fDay === 5)) &&
+    dow !== 0 &&
+    dow !== 6;
+  const isTransferredFridayParamony =
+    dow === 5 &&
+    ((fMonth === 12 && (fDay === 22 || fDay === 23)) ||
+      (fMonth === 1 && (fDay === 3 || fDay === 4)));
+  const isByzantineParamonyEve = isWeekdayParamony || isTransferredFridayParamony;
+  const byzantineParamonyKind: "nativity" | "theophany" =
+    fMonth === 1 ? "theophany" : "nativity";
+
   const fasting = resolveFastingRule({
     date,
     riteId: "byzantine_catholic",
     calendarConfig: config,
     seasonId,
-    isSolemnityOrGreatFeast: rank === "great_feast" || rank === "solemnity",
+    isSolemnityOrGreatFeast:
+      (rank === "great_feast" || rank === "solemnity") &&
+      !(diffPascha >= -6 && diffPascha <= -1),
     isGoodFriday,
     isByzantineFastPeriod,
     isByzantineFastFreeWeek,
     isByzantineCheesefareWeek,
     isByzantineCleanMonday,
+    isByzantineParamonyEve,
+    byzantineParamonyKind,
   });
 
   return {

@@ -118,7 +118,8 @@ const MARONITE_FEASTS: MaroniteFixedFeast[] = [
     month: 7,
     day: 24,
     title: "St. Charbel Makhlouf, Priest and Hermit",
-    subtitle: "Miracle-Worker of Annaya (Maronite Solemnity)",
+    subtitle:
+      "Miracle-Worker of Annaya (Maronite Solemnity; Eparchies also celebrate on the 3rd Sunday of July)",
     rank: "solemnity",
     color: "white",
     kidSummary:
@@ -199,7 +200,9 @@ const WEEKDAY_NAMES = [
 
 const RANK_LABELS: Record<LiturgicalRank, string> = {
   solemnity: "Solemnity",
+  sunday: "Sunday",
   feast: "Feast",
+  commemoration: "Commemoration",
   memorial: "Memorial",
   optional_memorial: "Commemoration",
   feria: "Weekday",
@@ -261,7 +264,7 @@ export function computeMaroniteDay(
   let seasonName = "Season of Pentecost";
   let title = "";
   let subtitle: string | undefined;
-  let rank: LiturgicalRank = isSunday ? "solemnity" : "feria";
+  let rank: LiturgicalRank = isSunday ? "sunday" : "feria";
   let color: LiturgicalColor = "green";
   let lectionaryKey = `weekday_ordinary_${dow || 1}`;
   let isHolyDayOfObligation = false;
@@ -276,7 +279,7 @@ export function computeMaroniteDay(
     seasonId = "glorious_birth";
     seasonName = "Season of the Glorious Birth";
     color = "white";
-    rank = isSunday ? "solemnity" : "feria";
+    rank = isSunday ? "sunday" : "feria";
     title = isSunday
       ? "Sunday after the Glorious Birth"
       : `${WEEKDAY_NAMES[dow]} of the Season of the Glorious Birth`;
@@ -297,7 +300,7 @@ export function computeMaroniteDay(
       "Genealogy Sunday (Before the Birth)",
     ];
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title =
         suboroSundayTitles[suboroWeek - 1] ??
         `${formatOrdinal(suboroWeek)} Sunday of Announcements`;
@@ -315,11 +318,11 @@ export function computeMaroniteDay(
     if (diffCalendarDays(date, consecrationSunday) === 0) {
       title = "Sunday of the Consecration of the Church";
       subtitle = "Beginning of the Maronite Liturgical Year";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = "feast_lateran_basilica";
     } else if (diffCalendarDays(date, renewalSunday) === 0) {
       title = "Sunday of the Renewal of the Church";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `ordinary_32_${sundayCycle}`;
     } else {
       rank = "feria";
@@ -330,7 +333,7 @@ export function computeMaroniteDay(
     seasonId = "glorious_birth";
     seasonName = "Season of the Glorious Birth";
     color = "white";
-    rank = isSunday ? "solemnity" : "feria";
+    rank = isSunday ? "sunday" : "feria";
     title = isSunday
       ? "Sunday of the Finding in the Temple"
       : `${WEEKDAY_NAMES[dow]} before Epiphany`;
@@ -344,7 +347,7 @@ export function computeMaroniteDay(
     const weeksAfterEpiph =
       Math.floor(diffCalendarDays(date, epiphany) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       const daysBeforeCana = diffCalendarDays(canaSunday, date);
       if (daysBeforeCana === 21) {
         title = "Sunday of the Priests";
@@ -370,7 +373,7 @@ export function computeMaroniteDay(
     if (diffCalendarDays(date, canaSunday) === 0) {
       title = "Cana Sunday (Entrance into Great Lent)";
       subtitle = "Miracle of the Wedding at Cana";
-      rank = "solemnity";
+      rank = "sunday";
       color = "white";
       lectionaryKey = "ordinary_2_C";
     } else if (diffCalendarDays(date, ashMonday) === 0) {
@@ -383,27 +386,27 @@ export function computeMaroniteDay(
         "In the Maronite Church, Great Lent begins on Ash Monday! We receive ashes and start walking toward Easter with Jesus.";
     } else if (diffEaster === -42) {
       title = "Sunday of the Leper";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `lent_1_${sundayCycle}`;
     } else if (diffEaster === -35) {
       title = "Sunday of the Hemorrhaging Woman";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `lent_2_${sundayCycle}`;
     } else if (diffEaster === -28) {
       title = "Sunday of the Prodigal Son";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = "lent_4_C";
     } else if (diffEaster === -21) {
       title = "Sunday of the Paralytic";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `lent_3_${sundayCycle}`;
     } else if (diffEaster === -14) {
       title = "Sunday of the Healing of the Blind Man (Bartimaeus)";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = "lent_4_A";
     } else if (diffEaster === -7) {
       title = "Hosanna Sunday (Palm Sunday)";
-      rank = "solemnity";
+      rank = "sunday";
       color = "red";
       lectionaryKey = `palm_sunday_${sundayCycle}`;
     } else if (diffEaster === -3) {
@@ -453,12 +456,12 @@ export function computeMaroniteDay(
       lectionaryKey = `solemnity_ascension_${sundayCycle}`;
     } else if (diffEaster === 7) {
       title = "New Sunday (2nd Sunday of the Resurrection)";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `easter_2_${sundayCycle}`;
     } else {
       const resWeek = Math.floor(diffEaster / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         title = `${formatOrdinal(resWeek)} Sunday of the Resurrection`;
         lectionaryKey = `easter_${resWeek}_${sundayCycle}`;
       } else {
@@ -484,7 +487,7 @@ export function computeMaroniteDay(
     } else {
       const pentWeek = Math.floor((diffEaster - 49) / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         title = `${formatOrdinal(pentWeek)} Sunday of Pentecost`;
         const ordWeek = Math.min(24, Math.max(9, pentWeek + 8));
         lectionaryKey = `ordinary_${ordWeek}_${sundayCycle}`;
@@ -500,7 +503,7 @@ export function computeMaroniteDay(
     color = "red";
     const crossWeek = Math.floor(diffCalendarDays(date, sept14) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(crossWeek)} Sunday after the Holy Cross`;
       const ordWeek = Math.min(31, Math.max(24, crossWeek + 23));
       lectionaryKey = `ordinary_${ordWeek}_${sundayCycle}`;

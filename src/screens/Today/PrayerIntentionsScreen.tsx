@@ -1,19 +1,28 @@
 import React, { useEffect, useMemo, useState } from "react";
 import {
+  LayoutAnimation,
+  Platform,
   Pressable,
   StyleSheet,
   Switch,
   Text,
   TextInput,
+  UIManager,
   View,
 } from "react-native";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
   Bell,
   BookOpen,
   Check,
+  ChevronDown,
+  ChevronUp,
+  Clock,
   Flame,
   Heart,
+  Minus,
   Plus,
   Sparkles,
   Trash2,
@@ -28,15 +37,43 @@ import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
 import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import { NOVENA_PRESETS, type NovenaPreset } from "@/liturgy/devotions";
-import type { TodayStackParamList } from "@/navigation/types";
+import type { MainTabParamList, TodayStackParamList } from "@/navigation/types";
+import { formatSlotTime12h, getLocalDateKey } from "@/services/domain";
 import { requestNotificationPermissionsOnOptIn } from "@/services/notifications";
 import { layout, radii, spacing, useTheme } from "@/theme";
-import type { NovenaRecord } from "@/types";
+import type { NovenaRecord, ReminderTime } from "@/types";
 
-type Props = NativeStackScreenProps<TodayStackParamList, "PrayerIntentions">;
+if (
+  Platform.OS === "android" &&
+  typeof UIManager.setLayoutAnimationEnabledExperimental === "function"
+) {
+  UIManager.setLayoutAnimationEnabledExperimental(true);
+}
+
+type Props = CompositeScreenProps<
+  NativeStackScreenProps<TodayStackParamList, "PrayerIntentions">,
+  BottomTabScreenProps<MainTabParamList, "TodayTab">
+>;
 
 type TabKey = "intentions" | "novenas";
 type IntentionFilter = "all" | "living" | "deceased";
+
+const NOVENA_TIME_PRESETS: ReadonlyArray<{ label: string; time: ReminderTime }> = [
+  { label: "7:00 AM", time: { hour: 7, minute: 0 } },
+  { label: "9:00 AM", time: { hour: 9, minute: 0 } },
+  { label: "12:00 PM", time: { hour: 12, minute: 0 } },
+  { label: "3:00 PM", time: { hour: 15, minute: 0 } },
+  { label: "8:00 PM", time: { hour: 20, minute: 0 } },
+];
+
+function stepReminderTime(time: ReminderTime, deltaMinutes: number): ReminderTime {
+  const total =
+    (time.hour * 60 + time.minute + deltaMinutes + 24 * 60) % (24 * 60);
+  return {
+    hour: Math.floor(total / 60),
+    minute: total % 60,
+  };
+}
 
 function findNovenaPreset(presetId: string): NovenaPreset {
   return (
@@ -56,7 +93,9 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     deletePrayerIntentionWithUndo,
     startNovena,
     markNovenaDayComplete,
+    toggleNovenaDay,
     toggleNovenaReminder,
+    updateNovenaReminderTime,
     deleteNovenaWithUndo,
     triggerHaptic,
     showToast,
@@ -73,7 +112,10 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     }
   }, [route.params?.initialTab]);
 
-  // Intentions form state
+  // Intentions form state — auto-expanded ONLY when list is empty
+  const [addFormExpanded, setAddFormExpanded] = useState(
+    prayerIntentions.length === 0,
+  );
   const [intentionName, setIntentionName] = useState("");
   const [intentionCategory, setIntentionCategory] = useState<
     "living" | "deceased"
@@ -82,13 +124,27 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
   const [intentionFilter, setIntentionFilter] = useState<IntentionFilter>("all");
   const [isAddingIntention, setIsAddingIntention] = useState(false);
 
+  // Auto-expand if user removes their last saved intention
+  useEffect(() => {
+    if (prayerIntentions.length === 0) {
+      setAddFormExpanded(true);
+    }
+  }, [prayerIntentions.length]);
+
   // Novena picker state
   const [selectedPresetId, setSelectedPresetId] = useState<string>(
     NOVENA_PRESETS[0]?.id ?? "divine_mercy",
   );
   const [customNovenaTitle, setCustomNovenaTitle] = useState("");
   const [novenaIntention, setNovenaIntention] = useState("");
+  const [startWithReminder, setStartWithReminder] = useState(false);
+  const [startReminderTime, setStartReminderTime] = useState<ReminderTime>({
+    hour: 9,
+    minute: 0,
+  });
   const [isStartingNovena, setIsStartingNovena] = useState(false);
+
+  const todayKey = getLocalDateKey();
 
   const livingIntentions = useMemo(
     () => prayerIntentions.filter((item) => item.category === "living"),
@@ -108,6 +164,24 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     () => findNovenaPreset(selectedPresetId),
     [selectedPresetId],
   );
+
+  const toggleAddForm = () => {
+    if (Platform.OS !== "web") {
+      LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+    }
+    triggerHaptic("selection");
+    setAddFormExpanded((prev) => !prev);
+  };
+
+  const handlePrayRosary = () => {
+    triggerHaptic("selection");
+    navigation.navigate("PrayTab", {
+      screen: "PrayerCompanion",
+      params: {
+        initialMode: settings.kidModeEnabled ? "kid_decade" : "rosary",
+      },
+    });
+  };
 
   const handleAddIntention = async () => {
     const trimmed = intentionName.trim();
@@ -135,6 +209,21 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     }
   };
 
+  const handleToggleStartReminder = async (nextEnabled: boolean) => {
+    if (nextEnabled) {
+      const granted = await requestNotificationPermissionsOnOptIn();
+      if (!granted) {
+        triggerHaptic("warning");
+        showToast(
+          "Enable notifications in device settings to receive daily novena cues",
+        );
+        return;
+      }
+    }
+    triggerHaptic("selection");
+    setStartWithReminder(nextEnabled);
+  };
+
   const handleStartNovena = async () => {
     const resolvedTitle = selectedPreset.isCustom
       ? customNovenaTitle.trim()
@@ -149,7 +238,8 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
         selectedPreset.id,
         resolvedTitle,
         novenaIntention.trim() || undefined,
-        false,
+        startWithReminder,
+        startReminderTime,
       );
       triggerHaptic("success");
       showToast(`Started ${resolvedTitle}`);
@@ -169,6 +259,17 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
       completedCount >= 9
         ? "Novena complete — Deo gratias!"
         : `Day ${dayToMark} marked prayed`,
+    );
+  };
+
+  const handleToggleNovenaDot = async (novena: NovenaRecord, dayNum: number) => {
+    const wasDone = novena.completedDays.includes(dayNum);
+    triggerHaptic(wasDone ? "selection" : "success");
+    await toggleNovenaDay(novena.id, dayNum);
+    showToast(
+      wasDone
+        ? `Day ${dayNum} unmarked`
+        : `Day ${dayNum} marked prayed`,
     );
   };
 
@@ -194,6 +295,14 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
         ? "Gentle daily novena reminder enabled"
         : "Novena reminder turned off",
     );
+  };
+
+  const handleUpdateNovenaTime = async (
+    novena: NovenaRecord,
+    nextTime: ReminderTime,
+  ) => {
+    triggerHaptic("selection");
+    await updateNovenaReminderTime(novena.id, nextTime);
   };
 
   const canSubmitNovena = selectedPreset.isCustom
@@ -279,176 +388,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
 
       {activeTab === "intentions" ? (
         <>
-          {/* Add Prayer Intention Form */}
-          <Card variant="default" padding="md">
-            <View style={styles.formBody}>
-              <SectionHeader
-                title="Add Prayer Intention"
-                subtitle="Hold the living and the faithful departed in your daily prayers"
-              />
-
-              {/* Category Toggle: Living | Deceased */}
-              <View style={styles.categoryRow}>
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityLabel="Living intention"
-                  accessibilityState={{ selected: intentionCategory === "living" }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setIntentionCategory("living");
-                  }}
-                  style={({ pressed }) => [
-                    styles.categoryPill,
-                    {
-                      backgroundColor:
-                        intentionCategory === "living"
-                          ? colors.accentFill
-                          : colors.bgSurfaceSubtle,
-                      borderColor:
-                        intentionCategory === "living"
-                          ? colors.accentFill
-                          : colors.borderInteractive,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  <Heart
-                    size={16}
-                    color={
-                      intentionCategory === "living"
-                        ? colors.onAccentFill
-                        : colors.accentPrimary
-                    }
-                    strokeWidth={2.1}
-                  />
-                  <Text
-                    style={[
-                      type.subhead,
-                      {
-                        color:
-                          intentionCategory === "living"
-                            ? colors.onAccentFill
-                            : colors.textPrimary,
-                        fontWeight: "600",
-                      },
-                    ]}
-                  >
-                    Living
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="radio"
-                  accessibilityLabel="Deceased — Faithful Departed"
-                  accessibilityState={{
-                    selected: intentionCategory === "deceased",
-                  }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setIntentionCategory("deceased");
-                  }}
-                  style={({ pressed }) => [
-                    styles.categoryPill,
-                    {
-                      backgroundColor:
-                        intentionCategory === "deceased"
-                          ? colors.accentFill
-                          : colors.bgSurfaceSubtle,
-                      borderColor:
-                        intentionCategory === "deceased"
-                          ? colors.accentFill
-                          : colors.borderInteractive,
-                      opacity: pressed ? 0.8 : 1,
-                    },
-                  ]}
-                >
-                  <Flame
-                    size={16}
-                    color={
-                      intentionCategory === "deceased"
-                        ? colors.onAccentFill
-                        : colors.statusGold
-                    }
-                    strokeWidth={2.1}
-                  />
-                  <Text
-                    style={[
-                      type.subhead,
-                      {
-                        color:
-                          intentionCategory === "deceased"
-                            ? colors.onAccentFill
-                            : colors.textPrimary,
-                        fontWeight: "600",
-                      },
-                    ]}
-                  >
-                    Deceased
-                  </Text>
-                </Pressable>
-              </View>
-
-              <TextInput
-                value={intentionName}
-                onChangeText={setIntentionName}
-                placeholder={
-                  intentionCategory === "deceased"
-                    ? "Name of loved one (e.g., Grandma Mary)"
-                    : "Person or intention (e.g., Family peace, Fr. Thomas)"
-                }
-                placeholderTextColor={colors.textTertiary}
-                autoCorrect={false}
-                importantForAutofill="no"
-                accessibilityLabel="Prayer intention name"
-                style={[
-                  type.body,
-                  styles.textInput,
-                  {
-                    backgroundColor: colors.bgSurfaceSubtle,
-                    borderColor: colors.borderInteractive,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
-
-              <TextInput
-                value={intentionNote}
-                onChangeText={setIntentionNote}
-                placeholder="Optional brief note (e.g., healing, discernment, death anniversary)"
-                placeholderTextColor={colors.textTertiary}
-                autoCorrect={false}
-                importantForAutofill="no"
-                accessibilityLabel="Optional intention note"
-                style={[
-                  type.body,
-                  styles.textInput,
-                  {
-                    backgroundColor: colors.bgSurfaceSubtle,
-                    borderColor: colors.borderInteractive,
-                    color: colors.textPrimary,
-                  },
-                ]}
-              />
-
-              <Button
-                title={
-                  intentionCategory === "deceased"
-                    ? "Add to Faithful Departed"
-                    : "Add Prayer Intention"
-                }
-                variant="primary"
-                fullWidth
-                disabled={intentionName.trim().length === 0 || isAddingIntention}
-                loading={isAddingIntention}
-                onPress={() => {
-                  void handleAddIntention();
-                }}
-                icon={<Plus size={18} color={colors.onAccentFill} strokeWidth={2.2} />}
-              />
-            </View>
-          </Card>
-
-          {/* Filter Pills */}
+          {/* Filter Pills ABOVE saved list */}
           {prayerIntentions.length > 0 ? (
             <View style={styles.filterRow}>
               {(
@@ -503,6 +443,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
             </View>
           ) : null}
 
+          {/* Saved Intentions List FIRST (above collapsible form) */}
           {prayerIntentions.length === 0 ? (
             <EmptyState
               icon={<Users size={26} color={colors.accentPrimary} strokeWidth={1.9} />}
@@ -522,48 +463,73 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                   <View style={styles.listGap}>
                     {livingIntentions.map((item) => (
                       <Card key={item.id} variant="default" padding="md">
-                        <View style={styles.intentionRow}>
-                          <View style={styles.flexCol}>
-                            <Text
-                              style={[type.bodyStrong, { color: colors.textPrimary }]}
-                            >
-                              {item.name}
-                            </Text>
-                            {item.note ? (
+                        <View style={styles.intentionCardBody}>
+                          <View style={styles.intentionRow}>
+                            <View style={styles.flexCol}>
                               <Text
                                 style={[
-                                  type.subhead,
-                                  { color: colors.textSecondary },
+                                  type.bodyStrong,
+                                  { color: colors.textPrimary },
                                 ]}
                               >
-                                {item.note}
+                                {item.name}
                               </Text>
-                            ) : null}
+                              {item.note ? (
+                                <Text
+                                  style={[
+                                    type.subhead,
+                                    { color: colors.textSecondary },
+                                  ]}
+                                >
+                                  {item.note}
+                                </Text>
+                              ) : null}
+                            </View>
+
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={`Delete intention for ${item.name}`}
+                              onPress={() => {
+                                triggerHaptic("light");
+                                void deletePrayerIntentionWithUndo(item.id);
+                              }}
+                              style={({ pressed }) => [
+                                styles.deleteBtn,
+                                {
+                                  backgroundColor: pressed
+                                    ? colors.bgTintDanger
+                                    : "transparent",
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Trash2
+                                size={18}
+                                color={colors.textSecondary}
+                                strokeWidth={2}
+                              />
+                            </Pressable>
                           </View>
 
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Delete intention for ${item.name}`}
-                            onPress={() => {
-                              triggerHaptic("light");
-                              void deletePrayerIntentionWithUndo(item.id);
-                            }}
-                            style={({ pressed }) => [
-                              styles.deleteBtn,
-                              {
-                                backgroundColor: pressed
-                                  ? colors.bgTintDanger
-                                  : "transparent",
-                                opacity: pressed ? 0.78 : 1,
-                              },
-                            ]}
-                          >
-                            <Trash2
-                              size={18}
-                              color={colors.textSecondary}
-                              strokeWidth={2}
+                          <View style={styles.cardActionRow}>
+                            <Button
+                              title={
+                                settings.kidModeEnabled
+                                  ? "Pray a Decade"
+                                  : "Pray Rosary"
+                              }
+                              variant="secondary"
+                              size="sm"
+                              onPress={handlePrayRosary}
+                              icon={
+                                <Heart
+                                  size={15}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2.2}
+                                />
+                              }
                             />
-                          </Pressable>
+                          </View>
                         </View>
                       </Card>
                     ))}
@@ -582,7 +548,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                   <View style={styles.listGap}>
                     {deceasedIntentions.map((item) => (
                       <Card key={item.id} variant="tintedGold" padding="md">
-                        <View style={styles.deceasedCardBody}>
+                        <View style={styles.intentionCardBody}>
                           <View style={styles.intentionRow}>
                             <View style={styles.flexCol}>
                               <View style={styles.deceasedTitleRow}>
@@ -638,27 +604,47 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                             </Pressable>
                           </View>
 
-                          {showOfferIndulgenceAction ? (
+                          <View style={styles.cardActionRow}>
                             <Button
-                              title="Offer Indulgence"
+                              title={
+                                settings.kidModeEnabled
+                                  ? "Pray a Decade"
+                                  : "Pray Rosary"
+                              }
                               variant="secondary"
                               size="sm"
-                              onPress={() => {
-                                triggerHaptic("selection");
-                                navigation.navigate("Indulgences", {
-                                  prefillAppliedTo: "deceased_soul",
-                                  prefillBeneficiaryName: item.name,
-                                });
-                              }}
+                              onPress={handlePrayRosary}
                               icon={
-                                <Sparkles
+                                <Heart
                                   size={15}
-                                  color={colors.statusGold}
+                                  color={colors.accentPrimary}
                                   strokeWidth={2.2}
                                 />
                               }
                             />
-                          ) : null}
+
+                            {showOfferIndulgenceAction ? (
+                              <Button
+                                title="Offer Indulgence"
+                                variant="secondary"
+                                size="sm"
+                                onPress={() => {
+                                  triggerHaptic("selection");
+                                  navigation.navigate("Indulgences", {
+                                    prefillAppliedTo: "deceased_soul",
+                                    prefillBeneficiaryName: item.name,
+                                  });
+                                }}
+                                icon={
+                                  <Sparkles
+                                    size={15}
+                                    color={colors.statusGold}
+                                    strokeWidth={2.2}
+                                  />
+                                }
+                              />
+                            ) : null}
+                          </View>
                         </View>
                       </Card>
                     ))}
@@ -667,6 +653,231 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
               ) : null}
             </>
           )}
+
+          {/* Collapsible Add Prayer Intention Card */}
+          <Card variant="default" padding="md">
+            <View style={styles.formBody}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add Prayer Intention"
+                accessibilityState={{ expanded: addFormExpanded }}
+                onPress={toggleAddForm}
+                style={({ pressed }) => [
+                  styles.collapsibleHeader,
+                  { opacity: pressed ? 0.76 : 1 },
+                ]}
+              >
+                <View style={styles.collapsibleTitleRow}>
+                  <View
+                    style={[
+                      styles.addIconPill,
+                      { backgroundColor: colors.bgTintPrimary },
+                    ]}
+                  >
+                    <Plus
+                      size={18}
+                      color={colors.accentPrimary}
+                      strokeWidth={2.4}
+                    />
+                  </View>
+                  <View style={styles.flexCol}>
+                    <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                      Add Prayer Intention
+                    </Text>
+                    <Text style={[type.caption, { color: colors.textSecondary }]}>
+                      Hold the living and the faithful departed in your daily prayers
+                    </Text>
+                  </View>
+                </View>
+                {addFormExpanded ? (
+                  <ChevronUp
+                    size={20}
+                    color={colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                ) : (
+                  <ChevronDown
+                    size={20}
+                    color={colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                )}
+              </Pressable>
+
+              {addFormExpanded ? (
+                <View style={styles.formBody}>
+                  {/* Category Toggle: Living | Deceased */}
+                  <View style={styles.categoryRow}>
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityLabel="Living intention"
+                      accessibilityState={{
+                        selected: intentionCategory === "living",
+                      }}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setIntentionCategory("living");
+                      }}
+                      style={({ pressed }) => [
+                        styles.categoryPill,
+                        {
+                          backgroundColor:
+                            intentionCategory === "living"
+                              ? colors.accentFill
+                              : colors.bgSurfaceSubtle,
+                          borderColor:
+                            intentionCategory === "living"
+                              ? colors.accentFill
+                              : colors.borderInteractive,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <Heart
+                        size={16}
+                        color={
+                          intentionCategory === "living"
+                            ? colors.onAccentFill
+                            : colors.accentPrimary
+                        }
+                        strokeWidth={2.1}
+                      />
+                      <Text
+                        style={[
+                          type.subhead,
+                          {
+                            color:
+                              intentionCategory === "living"
+                                ? colors.onAccentFill
+                                : colors.textPrimary,
+                            fontWeight: "600",
+                          },
+                        ]}
+                      >
+                        Living
+                      </Text>
+                    </Pressable>
+
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityLabel="Deceased — Faithful Departed"
+                      accessibilityState={{
+                        selected: intentionCategory === "deceased",
+                      }}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setIntentionCategory("deceased");
+                      }}
+                      style={({ pressed }) => [
+                        styles.categoryPill,
+                        {
+                          backgroundColor:
+                            intentionCategory === "deceased"
+                              ? colors.accentFill
+                              : colors.bgSurfaceSubtle,
+                          borderColor:
+                            intentionCategory === "deceased"
+                              ? colors.accentFill
+                              : colors.borderInteractive,
+                          opacity: pressed ? 0.8 : 1,
+                        },
+                      ]}
+                    >
+                      <Flame
+                        size={16}
+                        color={
+                          intentionCategory === "deceased"
+                            ? colors.onAccentFill
+                            : colors.statusGold
+                        }
+                        strokeWidth={2.1}
+                      />
+                      <Text
+                        style={[
+                          type.subhead,
+                          {
+                            color:
+                              intentionCategory === "deceased"
+                                ? colors.onAccentFill
+                                : colors.textPrimary,
+                            fontWeight: "600",
+                          },
+                        ]}
+                      >
+                        Deceased
+                      </Text>
+                    </Pressable>
+                  </View>
+
+                  <TextInput
+                    value={intentionName}
+                    onChangeText={setIntentionName}
+                    placeholder={
+                      intentionCategory === "deceased"
+                        ? "Name of loved one (e.g., Grandma Mary)"
+                        : "Person or intention (e.g., Family peace, Fr. Thomas)"
+                    }
+                    placeholderTextColor={colors.textTertiary}
+                    autoCorrect={false}
+                    importantForAutofill="no"
+                    accessibilityLabel="Prayer intention name"
+                    style={[
+                      type.body,
+                      styles.textInput,
+                      {
+                        backgroundColor: colors.bgSurfaceSubtle,
+                        borderColor: colors.borderInteractive,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                  />
+
+                  <TextInput
+                    value={intentionNote}
+                    onChangeText={setIntentionNote}
+                    placeholder="Optional brief note (e.g., healing, discernment, death anniversary)"
+                    placeholderTextColor={colors.textTertiary}
+                    autoCorrect={false}
+                    importantForAutofill="no"
+                    accessibilityLabel="Optional intention note"
+                    style={[
+                      type.body,
+                      styles.textInput,
+                      {
+                        backgroundColor: colors.bgSurfaceSubtle,
+                        borderColor: colors.borderInteractive,
+                        color: colors.textPrimary,
+                      },
+                    ]}
+                  />
+
+                  <Button
+                    title={
+                      intentionCategory === "deceased"
+                        ? "Add to Faithful Departed"
+                        : "Add Prayer Intention"
+                    }
+                    variant="primary"
+                    fullWidth
+                    disabled={
+                      intentionName.trim().length === 0 || isAddingIntention
+                    }
+                    loading={isAddingIntention}
+                    onPress={() => {
+                      void handleAddIntention();
+                    }}
+                    icon={
+                      <Plus
+                        size={18}
+                        color={colors.onAccentFill}
+                        strokeWidth={2.2}
+                      />
+                    }
+                  />
+                </View>
+              ) : null}
+            </View>
+          </Card>
         </>
       ) : (
         <>
@@ -711,8 +922,13 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                     1,
                     Math.min(9, novena.currentDay),
                   );
+                  const prayedToday = novena.lastPrayedDate === todayKey;
                   const dayPrompt =
                     preset.days[activeDayNumber - 1] ?? preset.days[0];
+                  const reminderTime: ReminderTime = novena.reminderTime ?? {
+                    hour: 9,
+                    minute: 0,
+                  };
 
                   return (
                     <Card key={novena.id} variant="default" padding="md">
@@ -729,6 +945,8 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                               >
                                 {novena.title}
                               </Text>
+                            </View>
+                            <View style={styles.novenaBadgeRow}>
                               <Badge
                                 label={
                                   isFinished
@@ -737,6 +955,19 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                                 }
                                 tone={isFinished ? "success" : "gold"}
                               />
+                              {prayedToday ? (
+                                <Badge
+                                  label="Prayed today"
+                                  tone="success"
+                                  icon={
+                                    <Check
+                                      size={12}
+                                      color={colors.statusSuccess}
+                                      strokeWidth={2.5}
+                                    />
+                                  }
+                                />
+                              ) : null}
                             </View>
                             {novena.intention ? (
                               <Text
@@ -775,59 +1006,83 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                           </Pressable>
                         </View>
 
-                        {/* Calm Day 1–9 Progress Dots */}
-                        <View
-                          accessible
-                          accessibilityLabel={`${novena.completedDays.length} of 9 days prayed`}
-                          style={styles.dotsRow}
-                        >
-                          {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((dayNum) => {
-                            const done = novena.completedDays.includes(dayNum);
-                            const isCurrent =
-                              !isFinished && dayNum === activeDayNumber;
-                            return (
-                              <View
-                                key={dayNum}
-                                style={[
-                                  styles.dayDot,
-                                  {
-                                    backgroundColor: done
-                                      ? colors.accentFill
-                                      : isCurrent
-                                        ? colors.bgTintGold
-                                        : colors.bgSurfaceSubtle,
-                                    borderColor: done
-                                      ? colors.accentFill
-                                      : isCurrent
-                                        ? colors.statusGold
-                                        : colors.borderSubtle,
-                                  },
-                                ]}
-                              >
-                                {done ? (
-                                  <Check
-                                    size={13}
-                                    color={colors.onAccentFill}
-                                    strokeWidth={2.6}
-                                  />
-                                ) : (
-                                  <Text
+                        {/* Tappable Day 1–9 Progress Dots */}
+                        <View style={styles.dotsWrapper}>
+                          <View style={styles.dotsRow}>
+                            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((dayNum) => {
+                              const done = novena.completedDays.includes(dayNum);
+                              const isCurrent =
+                                !isFinished && dayNum === activeDayNumber;
+                              return (
+                                <Pressable
+                                  key={dayNum}
+                                  accessibilityRole="button"
+                                  accessibilityLabel={
+                                    done
+                                      ? `Day ${dayNum}, prayed. Tap to undo.`
+                                      : `Day ${dayNum}, not yet prayed. Tap to mark complete.`
+                                  }
+                                  accessibilityState={{ selected: done }}
+                                  hitSlop={4}
+                                  onPress={() => {
+                                    void handleToggleNovenaDot(novena, dayNum);
+                                  }}
+                                  style={({ pressed }) => [
+                                    styles.dayDotBtn,
+                                    { opacity: pressed ? 0.7 : 1 },
+                                  ]}
+                                >
+                                  <View
                                     style={[
-                                      type.caption,
+                                      styles.dayDot,
                                       {
-                                        color: isCurrent
-                                          ? colors.statusGold
-                                          : colors.textTertiary,
-                                        fontWeight: "700",
+                                        backgroundColor: done
+                                          ? colors.accentFill
+                                          : isCurrent
+                                            ? colors.bgTintGold
+                                            : colors.bgSurfaceSubtle,
+                                        borderColor: done
+                                          ? colors.accentFill
+                                          : isCurrent
+                                            ? colors.statusGold
+                                            : colors.borderSubtle,
                                       },
                                     ]}
                                   >
-                                    {dayNum}
-                                  </Text>
-                                )}
-                              </View>
-                            );
-                          })}
+                                    {done ? (
+                                      <Check
+                                        size={13}
+                                        color={colors.onAccentFill}
+                                        strokeWidth={2.6}
+                                      />
+                                    ) : (
+                                      <Text
+                                        style={[
+                                          type.caption,
+                                          {
+                                            color: isCurrent
+                                              ? colors.statusGold
+                                              : colors.textTertiary,
+                                            fontWeight: "700",
+                                          },
+                                        ]}
+                                      >
+                                        {dayNum}
+                                      </Text>
+                                    )}
+                                  </View>
+                                </Pressable>
+                              );
+                            })}
+                          </View>
+                          <Text
+                            style={[
+                              type.caption,
+                              { color: colors.textTertiary },
+                            ]}
+                          >
+                            Tap any day (1–9) to mark prayed or undo
+                          </Text>
                         </View>
 
                         {/* Today's Daily Prompt */}
@@ -926,49 +1181,166 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                           </View>
                         )}
 
-                        {/* Optional Gentle Daily Reminder Switch */}
+                        {/* Optional Gentle Daily Reminder Switch & Editable Time */}
                         {!isFinished ? (
                           <View
                             style={[
-                              styles.reminderRow,
+                              styles.reminderBlock,
                               { borderTopColor: colors.borderSubtle },
                             ]}
                           >
-                            <View style={styles.reminderLabelGroup}>
-                              <Bell
-                                size={16}
-                                color={
-                                  novena.reminderEnabled
-                                    ? colors.accentPrimary
-                                    : colors.textTertiary
-                                }
-                                strokeWidth={2}
+                            <View style={styles.reminderRow}>
+                              <View style={styles.reminderLabelGroup}>
+                                <Bell
+                                  size={16}
+                                  color={
+                                    novena.reminderEnabled
+                                      ? colors.accentPrimary
+                                      : colors.textTertiary
+                                  }
+                                  strokeWidth={2}
+                                />
+                                <Text
+                                  style={[
+                                    type.subhead,
+                                    styles.flexCol,
+                                    { color: colors.textPrimary },
+                                  ]}
+                                >
+                                  Gentle daily prayer reminder
+                                </Text>
+                              </View>
+                              <Switch
+                                accessibilityLabel={`Gentle daily reminder for ${novena.title}`}
+                                value={novena.reminderEnabled}
+                                onValueChange={(nextValue) => {
+                                  void handleToggleNovenaReminder(
+                                    novena,
+                                    nextValue,
+                                  );
+                                }}
+                                trackColor={{
+                                  false: colors.borderSubtle,
+                                  true: colors.accentFill,
+                                }}
+                                thumbColor={colors.bgSurface}
                               />
-                              <Text
-                                style={[
-                                  type.subhead,
-                                  styles.flexCol,
-                                  { color: colors.textPrimary },
-                                ]}
-                              >
-                                Gentle daily prayer reminder
-                              </Text>
                             </View>
-                            <Switch
-                              accessibilityLabel={`Gentle daily reminder for ${novena.title}`}
-                              value={novena.reminderEnabled}
-                              onValueChange={(nextValue) => {
-                                void handleToggleNovenaReminder(
-                                  novena,
-                                  nextValue,
-                                );
-                              }}
-                              trackColor={{
-                                false: colors.borderSubtle,
-                                true: colors.accentFill,
-                              }}
-                              thumbColor={colors.bgSurface}
-                            />
+
+                            {novena.reminderEnabled ? (
+                              <View style={styles.reminderTimeControls}>
+                                <View
+                                  style={[
+                                    styles.stepperBox,
+                                    {
+                                      backgroundColor: colors.bgSurfaceSubtle,
+                                      borderColor: colors.borderSubtle,
+                                    },
+                                  ]}
+                                >
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="15 minutes earlier"
+                                    onPress={() => {
+                                      void handleUpdateNovenaTime(
+                                        novena,
+                                        stepReminderTime(reminderTime, -15),
+                                      );
+                                    }}
+                                    style={styles.stepperBtn}
+                                  >
+                                    <Minus
+                                      size={16}
+                                      color={colors.textPrimary}
+                                      strokeWidth={2.2}
+                                    />
+                                  </Pressable>
+                                  <View style={styles.timeReadoutRow}>
+                                    <Clock
+                                      size={15}
+                                      color={colors.accentPrimary}
+                                      strokeWidth={2.2}
+                                    />
+                                    <Text
+                                      style={[
+                                        type.bodyStrong,
+                                        styles.tabularText,
+                                        { color: colors.textPrimary },
+                                      ]}
+                                    >
+                                      {formatSlotTime12h(
+                                        reminderTime.hour,
+                                        reminderTime.minute,
+                                      )}
+                                    </Text>
+                                  </View>
+                                  <Pressable
+                                    accessibilityRole="button"
+                                    accessibilityLabel="15 minutes later"
+                                    onPress={() => {
+                                      void handleUpdateNovenaTime(
+                                        novena,
+                                        stepReminderTime(reminderTime, 15),
+                                      );
+                                    }}
+                                    style={styles.stepperBtn}
+                                  >
+                                    <Plus
+                                      size={16}
+                                      color={colors.textPrimary}
+                                      strokeWidth={2.2}
+                                    />
+                                  </Pressable>
+                                </View>
+
+                                <View style={styles.presetChipRow}>
+                                  {NOVENA_TIME_PRESETS.map((tp) => {
+                                    const active =
+                                      tp.time.hour === reminderTime.hour &&
+                                      tp.time.minute === reminderTime.minute;
+                                    return (
+                                      <Pressable
+                                        key={tp.label}
+                                        accessibilityRole="button"
+                                        accessibilityState={{ selected: active }}
+                                        onPress={() => {
+                                          void handleUpdateNovenaTime(
+                                            novena,
+                                            tp.time,
+                                          );
+                                        }}
+                                        style={({ pressed }) => [
+                                          styles.timePresetChip,
+                                          {
+                                            backgroundColor: active
+                                              ? colors.bgTintPrimary
+                                              : colors.bgSurfaceSubtle,
+                                            borderColor: active
+                                              ? colors.accentPrimary
+                                              : colors.borderSubtle,
+                                            opacity: pressed ? 0.78 : 1,
+                                          },
+                                        ]}
+                                      >
+                                        <Text
+                                          style={[
+                                            type.caption,
+                                            {
+                                              color: active
+                                                ? colors.accentPrimary
+                                                : colors.textSecondary,
+                                              fontWeight: active ? "700" : "500",
+                                            },
+                                          ]}
+                                        >
+                                          {tp.label}
+                                        </Text>
+                                      </Pressable>
+                                    );
+                                  })}
+                                </View>
+                              </View>
+                            ) : null}
                           </View>
                         ) : null}
                       </View>
@@ -1078,6 +1450,165 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                 ]}
               />
 
+              {/* Optional Daily Reminder Toggle & Time Picker inside Start Novena */}
+              <View
+                style={[
+                  styles.inlineReminderBox,
+                  {
+                    backgroundColor: colors.bgSurfaceSubtle,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
+              >
+                <View style={styles.reminderRow}>
+                  <View style={styles.reminderLabelGroup}>
+                    <Bell
+                      size={16}
+                      color={
+                        startWithReminder
+                          ? colors.accentPrimary
+                          : colors.textTertiary
+                      }
+                      strokeWidth={2}
+                    />
+                    <Text
+                      style={[
+                        type.bodyStrong,
+                        styles.flexCol,
+                        { color: colors.textPrimary },
+                      ]}
+                    >
+                      Daily Novena Reminder
+                    </Text>
+                  </View>
+                  <Switch
+                    accessibilityLabel="Enable daily reminder when starting this novena"
+                    value={startWithReminder}
+                    onValueChange={(val) => {
+                      void handleToggleStartReminder(val);
+                    }}
+                    trackColor={{
+                      false: colors.borderInteractive,
+                      true: colors.accentFill,
+                    }}
+                    thumbColor={colors.bgSurface}
+                  />
+                </View>
+
+                {startWithReminder ? (
+                  <View style={styles.reminderTimeControls}>
+                    <View
+                      style={[
+                        styles.stepperBox,
+                        {
+                          backgroundColor: colors.bgSurface,
+                          borderColor: colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="15 minutes earlier"
+                        onPress={() => {
+                          triggerHaptic("selection");
+                          setStartReminderTime((prev) =>
+                            stepReminderTime(prev, -15),
+                          );
+                        }}
+                        style={styles.stepperBtn}
+                      >
+                        <Minus
+                          size={16}
+                          color={colors.textPrimary}
+                          strokeWidth={2.2}
+                        />
+                      </Pressable>
+                      <View style={styles.timeReadoutRow}>
+                        <Clock
+                          size={15}
+                          color={colors.accentPrimary}
+                          strokeWidth={2.2}
+                        />
+                        <Text
+                          style={[
+                            type.bodyStrong,
+                            styles.tabularText,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          {formatSlotTime12h(
+                            startReminderTime.hour,
+                            startReminderTime.minute,
+                          )}
+                        </Text>
+                      </View>
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel="15 minutes later"
+                        onPress={() => {
+                          triggerHaptic("selection");
+                          setStartReminderTime((prev) =>
+                            stepReminderTime(prev, 15),
+                          );
+                        }}
+                        style={styles.stepperBtn}
+                      >
+                        <Plus
+                          size={16}
+                          color={colors.textPrimary}
+                          strokeWidth={2.2}
+                        />
+                      </Pressable>
+                    </View>
+
+                    <View style={styles.presetChipRow}>
+                      {NOVENA_TIME_PRESETS.map((tp) => {
+                        const active =
+                          tp.time.hour === startReminderTime.hour &&
+                          tp.time.minute === startReminderTime.minute;
+                        return (
+                          <Pressable
+                            key={tp.label}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setStartReminderTime(tp.time);
+                            }}
+                            style={({ pressed }) => [
+                              styles.timePresetChip,
+                              {
+                                backgroundColor: active
+                                  ? colors.bgTintPrimary
+                                  : colors.bgSurface,
+                                borderColor: active
+                                  ? colors.accentPrimary
+                                  : colors.borderSubtle,
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.caption,
+                                {
+                                  color: active
+                                    ? colors.accentPrimary
+                                    : colors.textSecondary,
+                                  fontWeight: active ? "700" : "500",
+                                },
+                              ]}
+                            >
+                              {tp.label}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
+                  </View>
+                ) : null}
+              </View>
+
               <Button
                 title="Start 9-Day Novena"
                 variant="primary"
@@ -1124,6 +1655,26 @@ const styles = StyleSheet.create({
   formBody: {
     gap: spacing.md,
   },
+  collapsibleHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    minHeight: layout.minTouchTarget,
+    gap: spacing.sm,
+  },
+  collapsibleTitleRow: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  addIconPill: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
   categoryRow: {
     flexDirection: "row",
     gap: spacing.sm,
@@ -1168,18 +1719,23 @@ const styles = StyleSheet.create({
   listGap: {
     gap: spacing.sm,
   },
+  intentionCardBody: {
+    gap: spacing.md,
+  },
   intentionRow: {
     flexDirection: "row",
     alignItems: "flex-start",
     justifyContent: "space-between",
     gap: spacing.sm,
   },
+  cardActionRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
   flexCol: {
     flex: 1,
     gap: 2,
-  },
-  deceasedCardBody: {
-    gap: spacing.md,
   },
   deceasedTitleRow: {
     flexDirection: "row",
@@ -1211,19 +1767,32 @@ const styles = StyleSheet.create({
   novenaTitleRow: {
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
+    gap: spacing.xs,
+  },
+  novenaBadgeRow: {
+    flexDirection: "row",
     flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginTop: 4,
+  },
+  dotsWrapper: {
     gap: spacing.xs,
   },
   dotsRow: {
     flexDirection: "row",
     justifyContent: "space-between",
-    gap: spacing.xs,
+    gap: 2,
+  },
+  dayDotBtn: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    alignItems: "center",
+    justifyContent: "center",
   },
   dayDot: {
-    flex: 1,
-    maxWidth: 36,
-    aspectRatio: 1,
+    width: 32,
+    height: 32,
     borderRadius: radii.pill,
     borderWidth: 1.5,
     alignItems: "center",
@@ -1252,18 +1821,70 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     borderWidth: 1,
   },
+  reminderBlock: {
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+  },
   reminderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
   },
   reminderLabelGroup: {
     flex: 1,
     flexDirection: "row",
     alignItems: "center",
+    gap: spacing.sm,
+  },
+  reminderTimeControls: {
+    gap: spacing.xs,
+  },
+  stepperBox: {
+    minHeight: 48,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    overflow: "hidden",
+  },
+  stepperBtn: {
+    width: layout.minTouchTarget,
+    height: 48,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  timeReadoutRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  tabularText: {
+    fontVariant: ["tabular-nums"],
+  },
+  presetChipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  timePresetChip: {
+    minHeight: 38,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  inlineReminderBox: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    padding: spacing.md,
     gap: spacing.sm,
   },
   presetList: {
