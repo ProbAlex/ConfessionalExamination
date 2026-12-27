@@ -11,6 +11,8 @@ import type {
   JournalEntry,
   JournalMode,
   ParishConfessionSlot,
+  ParishSlotKind,
+  PrayerCompanionMode,
   ReminderTime,
   SettingsState,
   SinEntry,
@@ -73,6 +75,23 @@ export const defaultSettings: SettingsState = {
   dailyOfficeReminderEnabled: false,
   dailyOfficeMorningTime: { hour: 7, minute: 30 },
   dailyOfficeComplineTime: { hour: 21, minute: 30 },
+  angelusBells: {
+    enabled: false,
+    morning: { enabled: true, time: { hour: 6, minute: 0 } },
+    noon: { enabled: true, time: { hour: 12, minute: 0 } },
+    evening: { enabled: true, time: { hour: 18, minute: 0 } },
+  },
+  fastingReminderEnabled: false,
+  fastingReminderEveEnabled: true,
+  fastingReminderTime: { hour: 7, minute: 30 },
+  includeVoluntaryFastingReminders: false,
+  holyDayReminderEnabled: false,
+  holyDayReminderEveEnabled: true,
+  holyDayReminderTime: { hour: 7, minute: 30 },
+  firstFridayReminderEnabled: false,
+  firstSaturdayReminderEnabled: false,
+  sundayVigilReminderEnabled: false,
+  sundayMorningReminderEnabled: false,
   themeMode: "system",
   boothAlwaysOled: true,
   boothAutoDim: false,
@@ -242,11 +261,13 @@ export interface NextParishConfessionSlot {
 }
 
 /**
- * Computes the next upcoming local parish confession window from the user's saved weekly slots.
+ * Computes the next upcoming local parish confession or Mass window from the user's saved weekly slots.
+ * Defaults to "confession" slots so confession heroes never display Mass times unless requested.
  */
 export function computeNextParishConfessionSlot(
   slots: ParishConfessionSlot[],
   now: Date = new Date(),
+  kindFilter: ParishSlotKind | "all" = "confession",
 ): NextParishConfessionSlot | null {
   if (!Array.isArray(slots) || slots.length === 0) {
     return null;
@@ -255,6 +276,10 @@ export function computeNextParishConfessionSlot(
   let best: { slot: ParishConfessionSlot; nextDate: Date } | null = null;
 
   for (const slot of slots) {
+    const effectiveKind: ParishSlotKind = slot.kind ?? "confession";
+    if (kindFilter !== "all" && effectiveKind !== kindFilter) {
+      continue;
+    }
     if (
       !Number.isFinite(slot.dayOfWeek) ||
       slot.dayOfWeek < 0 ||
@@ -300,6 +325,116 @@ export function computeNextParishConfessionSlot(
     nextDate: best.nextDate,
     summaryLabel: `${parishPrefix}${dayLabel} ${timeLabel}`,
   };
+}
+
+export type PenancePrayTarget =
+  | { screen: "PrayerCompanion"; params: { mode: PrayerCompanionMode } }
+  | { screen: "StationsOfTheCross" }
+  | { screen: "DailyOffice"; params?: { initialHour?: "lauds" | "compline" | "angelus" } }
+  | { screen: "Prayers"; params?: { initialCategory?: string } };
+
+/**
+ * Shared smart router for "Pray Now" buttons on assigned penances across TodayScreen and ConfessScreen.
+ */
+export function resolvePenancePrayTarget(
+  description: string,
+  isKidMode = false,
+): PenancePrayTarget | null {
+  const lower = description.toLowerCase();
+  if (isKidMode) {
+    if (
+      lower.includes("rosary") ||
+      lower.includes("decade") ||
+      lower.includes("hail mary") ||
+      lower.includes("our father")
+    ) {
+      return { screen: "PrayerCompanion", params: { mode: "kid_decade" } };
+    }
+    return { screen: "Prayers" };
+  }
+
+  if (lower.includes("station") || lower.includes("way of the cross") || lower.includes("via crucis")) {
+    return { screen: "StationsOfTheCross" };
+  }
+  if (lower.includes("divine mercy")) {
+    return { screen: "PrayerCompanion", params: { mode: "divine_mercy" } };
+  }
+  if (lower.includes("st. michael") || lower.includes("saint michael") || lower.includes("michael")) {
+    return { screen: "PrayerCompanion", params: { mode: "st_michael" } };
+  }
+  if (lower.includes("seven sorrows") || lower.includes("7 sorrows") || lower.includes("dolors")) {
+    return { screen: "PrayerCompanion", params: { mode: "seven_sorrows" } };
+  }
+  if (lower.includes("precious blood")) {
+    return { screen: "PrayerCompanion", params: { mode: "precious_blood" } };
+  }
+  if (lower.includes("five wounds") || lower.includes("5 wounds")) {
+    return { screen: "PrayerCompanion", params: { mode: "five_wounds" } };
+  }
+  if (lower.includes("sacred heart")) {
+    return { screen: "PrayerCompanion", params: { mode: "sacred_heart" } };
+  }
+  if (lower.includes("holy face")) {
+    return { screen: "PrayerCompanion", params: { mode: "holy_face" } };
+  }
+  if (lower.includes("holy spirit") || lower.includes("veni creator")) {
+    return { screen: "PrayerCompanion", params: { mode: "holy_spirit" } };
+  }
+  if (lower.includes("holy name")) {
+    return { screen: "PrayerCompanion", params: { mode: "holy_name" } };
+  }
+  if (lower.includes("st. joseph") || lower.includes("saint joseph")) {
+    return { screen: "PrayerCompanion", params: { mode: "st_joseph" } };
+  }
+  if (lower.includes("infant of prague")) {
+    return { screen: "PrayerCompanion", params: { mode: "infant_of_prague" } };
+  }
+  if (lower.includes("st. jude") || lower.includes("saint jude")) {
+    return { screen: "PrayerCompanion", params: { mode: "st_jude" } };
+  }
+  if (lower.includes("st. anthony") || lower.includes("saint anthony")) {
+    return { screen: "PrayerCompanion", params: { mode: "st_anthony" } };
+  }
+  if (lower.includes("therese") || lower.includes("thérèse") || lower.includes("little flower")) {
+    return { screen: "PrayerCompanion", params: { mode: "st_therese" } };
+  }
+  if (lower.includes("holy souls") || lower.includes("purgatory") || lower.includes("st. gertrude")) {
+    return { screen: "PrayerCompanion", params: { mode: "holy_souls" } };
+  }
+  if (lower.includes("franciscan crown") || lower.includes("seven joys")) {
+    return { screen: "PrayerCompanion", params: { mode: "franciscan_crown" } };
+  }
+  if (lower.includes("chotki") || lower.includes("jesus prayer") || lower.includes("komboskini")) {
+    return { screen: "PrayerCompanion", params: { mode: "chotki" } };
+  }
+  if (lower.includes("rosary") || lower.includes("decade")) {
+    return { screen: "PrayerCompanion", params: { mode: "rosary" } };
+  }
+  if (lower.includes("angelus") || lower.includes("regina caeli")) {
+    return { screen: "DailyOffice", params: { initialHour: "angelus" } };
+  }
+  if (lower.includes("compline") || lower.includes("night prayer")) {
+    return { screen: "DailyOffice", params: { initialHour: "compline" } };
+  }
+  if (lower.includes("lauds") || lower.includes("morning prayer") || lower.includes("vespers") || lower.includes("psalm")) {
+    return { screen: "DailyOffice", params: { initialHour: "lauds" } };
+  }
+  if (lower.includes("litany")) {
+    return { screen: "Prayers", params: { initialCategory: "litany" } };
+  }
+  if (
+    lower.includes("hail mary") ||
+    lower.includes("our father") ||
+    lower.includes("glory be") ||
+    lower.includes("creed") ||
+    lower.includes("contrition") ||
+    lower.includes("memorare") ||
+    lower.includes("salve") ||
+    lower.includes("pray")
+  ) {
+    return { screen: "Prayers" };
+  }
+  return null;
 }
 
 /**

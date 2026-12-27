@@ -18,6 +18,7 @@ import { StatusBar } from "expo-status-bar";
 import { SafeAreaView } from "react-native-safe-area-context";
 import {
   BookOpen,
+  Bookmark,
   Check,
   ChevronDown,
   ChevronLeft,
@@ -37,6 +38,7 @@ import {
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
+import { DevotionScheduleModal } from "@/components/DevotionScheduleModal";
 import { useAppStore } from "@/context/AppStoreContext";
 import { useSanctuaryMode, type UseSanctuaryModeResult } from "@/hooks/useSanctuaryMode";
 import {
@@ -651,6 +653,7 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
     customMissalNotes,
     saveCustomMissalNote,
     updateSettings,
+    isDevotionBookmarked,
     triggerHaptic,
     showToast,
   } = useAppStore();
@@ -662,6 +665,9 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
     settings.showLeoninePrayers1962,
   );
   const [activeSectionId, setActiveSectionId] = useState<string>("");
+  const [bookmarkModalOpen, setBookmarkModalOpen] = useState<boolean>(false);
+
+  const isLiturgyBookmarked = isDevotionBookmarked("liturgy", "liturgy");
 
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sectionOffsetsRef = useRef<Record<string, number>>({});
@@ -908,6 +914,39 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
                 color={sanctuary.isOled ? colors.accentPrimary : colors.textSecondary}
               />
             </Pressable>
+
+            {!settings.kidModeEnabled ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={
+                  isLiturgyBookmarked
+                    ? "Edit saved Mass and Liturgy reminder"
+                    : "Bookmark Mass and Liturgy follow-along"
+                }
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setBookmarkModalOpen(true);
+                }}
+                style={({ pressed }) => [
+                  styles.toolButton,
+                  {
+                    backgroundColor: isLiturgyBookmarked
+                      ? colors.bgTintGold
+                      : colors.bgSurface,
+                    borderColor: isLiturgyBookmarked
+                      ? colors.statusGold
+                      : colors.borderSubtle,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Bookmark
+                  size={18}
+                  color={isLiturgyBookmarked ? colors.statusGold : colors.textSecondary}
+                  fill={isLiturgyBookmarked ? colors.statusGold : "none"}
+                />
+              </Pressable>
+            ) : null}
           </View>
         </View>
 
@@ -1115,6 +1154,17 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
           </Card>
         </ScrollView>
       </KeyboardAvoidingView>
+
+      {!settings.kidModeEnabled ? (
+        <DevotionScheduleModal
+          visible={bookmarkModalOpen}
+          onClose={() => setBookmarkModalOpen(false)}
+          kind="liturgy"
+          targetId="liturgy"
+          title={order.title}
+          subtitle={`${effectiveProfile.rite.shortName} · Follow Mass & Readings`}
+        />
+      ) : null}
     </SafeAreaView>
   );
 }

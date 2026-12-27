@@ -1,11 +1,16 @@
 import React, { useEffect, useMemo, useState } from "react";
 import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
+import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { format } from "date-fns";
+import { format, subDays } from "date-fns";
 import {
   BookOpen,
+  Calendar,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Info,
@@ -20,10 +25,16 @@ import { EmptyState } from "@/components/EmptyState";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
 import { useAppStore } from "@/context/AppStoreContext";
-import type { TodayStackParamList } from "@/navigation/types";
+import type {
+  MainTabParamList,
+  RootStackParamList,
+  TodayStackParamList,
+} from "@/navigation/types";
 import {
   computeIndulgenceWindow,
   getLocalDateKey,
+  INDULGENCE_WINDOW_DAYS,
+  isWithinIndulgenceWindow,
   parseLocalDateOrIso,
   resolveIndulgenceStatus,
 } from "@/services/domain";
@@ -31,14 +42,21 @@ import { layout, radii, spacing, useTheme } from "@/theme";
 import { DAILY_INDULGENCE_WORKS, getPrayerById } from "@/traditions";
 import type { IndulgenceRecord } from "@/types";
 
-type Props = NativeStackScreenProps<TodayStackParamList, "Indulgences">;
+type Props = CompositeScreenProps<
+  NativeStackScreenProps<TodayStackParamList, "Indulgences">,
+  CompositeScreenProps<
+    BottomTabScreenProps<MainTabParamList, "TodayTab">,
+    NativeStackScreenProps<RootStackParamList>
+  >
+>;
 
-export function IndulgencesScreen({ route }: Props) {
+export function IndulgencesScreen({ navigation, route }: Props) {
   const { colors, type } = useTheme();
   const {
     lastConfessionDate,
     indulgenceRecords,
     prayerIntentions,
+    settings,
     addIndulgenceRecord,
     deleteIndulgenceRecordWithUndo,
     triggerHaptic,
@@ -51,9 +69,11 @@ export function IndulgencesScreen({ route }: Props) {
   const [customWorkTitle, setCustomWorkTitle] = useState("");
   const [appliedTo, setAppliedTo] = useState<"self" | "deceased_soul">("self");
   const [beneficiaryName, setBeneficiaryName] = useState("");
-  const [eucharistReceived, setEucharistReceived] = useState(true);
-  const [prayerForPopeSaid, setPrayerForPopeSaid] = useState(true);
-  const [fullDetachment, setFullDetachment] = useState(true);
+  const [daysAgo, setDaysAgo] = useState(0);
+  // Norm 20 §4: default unchecked so the penitent consciously verifies each condition.
+  const [eucharistReceived, setEucharistReceived] = useState(false);
+  const [prayerForPopeSaid, setPrayerForPopeSaid] = useState(false);
+  const [fullDetachment, setFullDetachment] = useState(false);
   const [showPopePrayers, setShowPopePrayers] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
@@ -104,29 +124,112 @@ export function IndulgencesScreen({ route }: Props) {
     ? customWorkTitle.trim()
     : (selectedWork?.title ?? "");
 
-  const todayKey = getLocalDateKey();
+  const selectedDate = useMemo(() => subDays(new Date(), daysAgo), [daysAgo]);
+  const selectedDateKey = useMemo(
+    () => getLocalDateKey(selectedDate),
+    [selectedDate],
+  );
+  const selectedDateLabel = useMemo(() => {
+    const formatted = format(selectedDate, "EEE, MMM d");
+    if (daysAgo === 0) {
+      return `Today · ${formatted}`;
+    }
+    if (daysAgo === 1) {
+      return `Yesterday · ${formatted}`;
+    }
+    return `${formatted} (${daysAgo} days ago)`;
+  }, [daysAgo, selectedDate]);
+
+  const plenaryEarnedOnSelectedDate = useMemo(
+    () =>
+      indulgenceRecords.some(
+        (record) => record.date === selectedDateKey && record.status === "plenary",
+      ),
+    [indulgenceRecords, selectedDateKey],
+  );
+
+  const hasLinkedConfessionForSelectedDate = useMemo(
+    () =>
+      Boolean(
+        lastConfessionDate &&
+          isWithinIndulgenceWindow(selectedDateKey, lastConfessionDate),
+      ),
+    [lastConfessionDate, selectedDateKey],
+  );
 
   const previewStatus = useMemo<IndulgenceRecord["status"]>(
     () =>
       resolveIndulgenceStatus({
-        date: todayKey,
+        date: selectedDateKey,
         eucharistReceived,
         prayerForPopeSaid,
         fullDetachment,
-        hasLinkedConfession: windowState.hasRecentConfession,
+        hasLinkedConfession: hasLinkedConfessionForSelectedDate,
         existingRecords: indulgenceRecords,
       }),
     [
-      todayKey,
+      selectedDateKey,
       eucharistReceived,
       prayerForPopeSaid,
       fullDetachment,
-      windowState.hasRecentConfession,
+      hasLinkedConfessionForSelectedDate,
       indulgenceRecords,
     ],
   );
 
   const canSubmit = resolvedTitle.length > 0 && !isSaving;
+
+  const handleOpenWorkPrayer = (workId: string) => {
+    triggerHaptic("selection");
+    switch (workId) {
+      case "group_rosary":
+        navigation.navigate("PrayTab", {
+          screen: "PrayerCompanion",
+          params: {
+            initialMode: settings.kidModeEnabled ? "kid_decade" : "rosary",
+          },
+        });
+        return;
+      case "stations_of_cross":
+        navigation.navigate("PrayTab", {
+          screen: "StationsOfTheCross",
+        });
+        return;
+      case "sacred_scripture":
+        navigation.navigate("PrayTab", {
+          screen: "LectioDivina",
+        });
+        return;
+      case "eucharistic_adoration":
+        navigation.navigate("PrayTab", {
+          screen: "Prayers",
+          params: { initialCategory: "before_after_mass" },
+        });
+        return;
+      case "first_friday_sacred_heart":
+        if (!settings.kidModeEnabled) {
+          navigation.navigate("PrayTab", {
+            screen: "PrayerCompanion",
+            params: { initialMode: "sacred_heart" },
+          });
+        }
+        return;
+      default:
+        return;
+    }
+  };
+
+  const canPrayNowForWork = (workId: string): boolean => {
+    if (
+      workId === "group_rosary" ||
+      workId === "stations_of_cross" ||
+      workId === "sacred_scripture" ||
+      workId === "eucharistic_adoration"
+    ) {
+      return true;
+    }
+    return workId === "first_friday_sacred_heart" && !settings.kidModeEnabled;
+  };
 
   const handleSave = async () => {
     if (!canSubmit) {
@@ -136,7 +239,7 @@ export function IndulgencesScreen({ route }: Props) {
     setIsSaving(true);
     try {
       const created = await addIndulgenceRecord({
-        date: todayKey,
+        date: selectedDateKey,
         workTitle: resolvedTitle,
         appliedTo,
         beneficiaryName:
@@ -159,6 +262,11 @@ export function IndulgencesScreen({ route }: Props) {
         setCustomWorkTitle("");
       }
       setBeneficiaryName("");
+      setDaysAgo(0);
+      // Reset Norm 20 §4 conditions so the next entry is verified intentionally.
+      setEucharistReceived(false);
+      setPrayerForPopeSaid(false);
+      setFullDetachment(false);
     } finally {
       setIsSaving(false);
     }
@@ -286,7 +394,7 @@ export function IndulgencesScreen({ route }: Props) {
             subtitle="Enchiridion Indulgentiarum (1999), Norms 3, 18 & 20"
           />
 
-          {windowState.plenaryEarnedToday ? (
+          {plenaryEarnedOnSelectedDate ? (
             <View
               accessibilityLiveRegion="polite"
               style={[
@@ -310,12 +418,168 @@ export function IndulgencesScreen({ route }: Props) {
                   { color: colors.statusWarning },
                 ]}
               >
-                Today's plenary indulgence has already been recorded. Under Norm 18 §1,
-                at most one plenary indulgence may be acquired per day — additional
-                devout works today earn a Partial Indulgence.
+                {daysAgo === 0
+                  ? "Today's plenary indulgence has already been recorded."
+                  : `A plenary indulgence has already been recorded for ${format(selectedDate, "MMM d")}.`}{" "}
+                Under Norm 18 §1, at most one plenary indulgence may be acquired per
+                day — additional devout works on that day earn a Partial Indulgence.
               </Text>
             </View>
           ) : null}
+
+          {/* Work Date Selector (Today up to 20 days back, never future) */}
+          <View style={styles.fieldGroup}>
+            <View style={styles.dateHeaderRow}>
+              <Calendar
+                size={16}
+                color={colors.accentPrimary}
+                strokeWidth={2.1}
+              />
+              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                Date of Devout Work
+              </Text>
+            </View>
+
+            <View style={styles.dateQuickChips}>
+              {(
+                [
+                  { label: "Today", value: 0 },
+                  { label: "Yesterday", value: 1 },
+                ] as const
+              ).map((chip) => {
+                const active = daysAgo === chip.value;
+                return (
+                  <Pressable
+                    key={chip.label}
+                    accessibilityRole="radio"
+                    accessibilityLabel={chip.label}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      triggerHaptic("selection");
+                      setDaysAgo(chip.value);
+                    }}
+                    style={({ pressed }) => [
+                      styles.dateQuickChip,
+                      {
+                        backgroundColor: active
+                          ? colors.accentFill
+                          : colors.bgSurfaceSubtle,
+                        borderColor: active
+                          ? colors.accentFill
+                          : colors.borderInteractive,
+                        opacity: pressed ? 0.8 : 1,
+                      },
+                    ]}
+                  >
+                    <Text
+                      style={[
+                        type.subhead,
+                        {
+                          color: active
+                            ? colors.onAccentFill
+                            : colors.textPrimary,
+                          fontWeight: "600",
+                        },
+                      ]}
+                    >
+                      {chip.label}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </View>
+
+            <View
+              style={[
+                styles.dateStepperRow,
+                {
+                  backgroundColor: colors.bgSurfaceSubtle,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Previous day"
+                accessibilityState={{
+                  disabled: daysAgo >= INDULGENCE_WINDOW_DAYS,
+                }}
+                disabled={daysAgo >= INDULGENCE_WINDOW_DAYS}
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setDaysAgo((prev) =>
+                    Math.min(INDULGENCE_WINDOW_DAYS, prev + 1),
+                  );
+                }}
+                style={({ pressed }) => [
+                  styles.dateStepButton,
+                  {
+                    backgroundColor: colors.bgSurface,
+                    borderColor: colors.borderInteractive,
+                    opacity:
+                      daysAgo >= INDULGENCE_WINDOW_DAYS
+                        ? 0.4
+                        : pressed
+                          ? 0.78
+                          : 1,
+                  },
+                ]}
+              >
+                <ChevronLeft
+                  size={16}
+                  color={colors.textPrimary}
+                  strokeWidth={2.2}
+                />
+                <Text style={[type.caption, { color: colors.textPrimary, fontWeight: "700" }]}>
+                  -1 day
+                </Text>
+              </Pressable>
+
+              <Text
+                accessibilityLiveRegion="polite"
+                numberOfLines={1}
+                style={[
+                  type.subhead,
+                  styles.dateSelectedLabel,
+                  { color: colors.textPrimary, fontWeight: "600" },
+                ]}
+              >
+                {selectedDateLabel}
+              </Text>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Next day"
+                accessibilityState={{ disabled: daysAgo <= 0 }}
+                disabled={daysAgo <= 0}
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setDaysAgo((prev) => Math.max(0, prev - 1));
+                }}
+                style={({ pressed }) => [
+                  styles.dateStepButton,
+                  {
+                    backgroundColor: colors.bgSurface,
+                    borderColor: colors.borderInteractive,
+                    opacity: daysAgo <= 0 ? 0.4 : pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text style={[type.caption, { color: colors.textPrimary, fontWeight: "700" }]}>
+                  +1 day
+                </Text>
+                <ChevronRight
+                  size={16}
+                  color={colors.textPrimary}
+                  strokeWidth={2.2}
+                />
+              </Pressable>
+            </View>
+
+            <Text style={[type.caption, { color: colors.textTertiary }]}>
+              Choose Today or any day within the past {INDULGENCE_WINDOW_DAYS} days (Norm 20 §3).
+            </Text>
+          </View>
 
           {/* Work Selector */}
           <View style={styles.fieldGroup}>
@@ -326,18 +590,12 @@ export function IndulgencesScreen({ route }: Props) {
             <View style={styles.workList}>
               {DAILY_INDULGENCE_WORKS.map((work) => {
                 const isSelected = selectedWorkId === work.id;
+                const hasPrayNow = canPrayNowForWork(work.id);
                 return (
-                  <Pressable
+                  <View
                     key={work.id}
-                    accessibilityRole="radio"
-                    accessibilityLabel={`${work.title}. ${work.description}`}
-                    accessibilityState={{ selected: isSelected }}
-                    onPress={() => {
-                      triggerHaptic("selection");
-                      setSelectedWorkId(work.id);
-                    }}
-                    style={({ pressed }) => [
-                      styles.workOption,
+                    style={[
+                      styles.workOptionContainer,
                       {
                         backgroundColor: isSelected
                           ? colors.bgTintPrimary
@@ -345,33 +603,96 @@ export function IndulgencesScreen({ route }: Props) {
                         borderColor: isSelected
                           ? colors.accentPrimary
                           : colors.borderSubtle,
-                        opacity: pressed ? 0.8 : 1,
                       },
                     ]}
                   >
-                    <View style={styles.workHeaderRow}>
-                      <Text
+                    <Pressable
+                      accessibilityRole="radio"
+                      accessibilityLabel={`${work.title}. ${work.description}`}
+                      accessibilityState={{ selected: isSelected }}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setSelectedWorkId(work.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.workOption,
+                        { opacity: pressed ? 0.8 : 1 },
+                      ]}
+                    >
+                      <View style={styles.workHeaderRow}>
+                        <Text
+                          style={[
+                            isSelected ? type.bodyStrong : type.body,
+                            styles.flexCol,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          {work.title}
+                        </Text>
+                        {work.typicalDuration ? (
+                          <Text
+                            style={[
+                              type.caption,
+                              { color: colors.accentPrimary },
+                            ]}
+                          >
+                            {work.typicalDuration}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <Text style={[type.caption, { color: colors.textSecondary }]}>
+                        {work.description}
+                      </Text>
+                      <Text style={[type.caption, { color: colors.textTertiary }]}>
+                        {work.enchiridionRef}
+                      </Text>
+                    </Pressable>
+
+                    {hasPrayNow ? (
+                      <View
                         style={[
-                          isSelected ? type.bodyStrong : type.body,
-                          styles.flexCol,
-                          { color: colors.textPrimary },
+                          styles.workActionBar,
+                          { borderTopColor: colors.borderSubtle },
                         ]}
                       >
-                        {work.title}
-                      </Text>
-                      {work.typicalDuration ? (
-                        <Text style={[type.caption, { color: colors.accentPrimary }]}>
-                          {work.typicalDuration}
-                        </Text>
-                      ) : null}
-                    </View>
-                    <Text style={[type.caption, { color: colors.textSecondary }]}>
-                      {work.description}
-                    </Text>
-                    <Text style={[type.caption, { color: colors.textTertiary }]}>
-                      {work.enchiridionRef}
-                    </Text>
-                  </Pressable>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Pray Now: ${work.title}`}
+                          onPress={() => handleOpenWorkPrayer(work.id)}
+                          style={({ pressed }) => [
+                            styles.prayNowChip,
+                            {
+                              backgroundColor: colors.bgSurface,
+                              borderColor: colors.accentPrimary,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <BookOpen
+                            size={14}
+                            color={colors.accentPrimary}
+                            strokeWidth={2.2}
+                          />
+                          <Text
+                            style={[
+                              type.caption,
+                              {
+                                color: colors.accentPrimary,
+                                fontWeight: "700",
+                              },
+                            ]}
+                          >
+                            Pray Now
+                          </Text>
+                          <ChevronRight
+                            size={14}
+                            color={colors.accentPrimary}
+                            strokeWidth={2.2}
+                          />
+                        </Pressable>
+                      </View>
+                    ) : null}
+                  </View>
                 );
               })}
             </View>
@@ -920,16 +1241,82 @@ const styles = StyleSheet.create({
   fieldGroup: {
     gap: spacing.sm,
   },
+  dateHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  dateQuickChips: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  dateQuickChip: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1.5,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+  },
+  dateStepperRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    padding: spacing.xs,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  dateStepButton: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.sm,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexShrink: 0,
+  },
+  dateSelectedLabel: {
+    flex: 1,
+    textAlign: "center",
+    fontVariant: ["tabular-nums"],
+  },
   workList: {
     gap: spacing.sm,
+  },
+  workOptionContainer: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1.5,
+    overflow: "hidden",
   },
   workOption: {
     minHeight: layout.minTouchTarget,
     padding: spacing.md,
-    borderRadius: radii.md,
-    borderCurve: "continuous",
-    borderWidth: 1.5,
     gap: spacing.xs,
+  },
+  workActionBar: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    flexDirection: "row",
+    justifyContent: "flex-start",
+  },
+  prayNowChip: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
   },
   workHeaderRow: {
     flexDirection: "row",

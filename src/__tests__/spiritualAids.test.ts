@@ -210,6 +210,7 @@ describe("Eucharistic Fast Timer, Parish Confession Slots & 8-Mode Markdown Jour
     const start = new Date("2026-06-07T09:00:00.000Z");
     const target = new Date("2026-06-07T10:00:00.000Z");
     const fast: EucharisticFastState = {
+      fastStartAt: start.toISOString(),
       startedAt: start.toISOString(),
       durationMinutes: 60,
       targetCommunionAt: target.toISOString(),
@@ -350,6 +351,7 @@ describe("All 8 Notification Groups & Complete clearAllStorage() Wipe", () => {
       hasUnresolvedGraveSin: true,
       hasPendingPenance: true,
       eucharisticFast: {
+        fastStartAt: now.toISOString(),
         startedAt: now.toISOString(),
         durationMinutes: 60,
         targetCommunionAt: new Date(now.getTime() + 60 * 60 * 1000).toISOString(),
@@ -392,6 +394,7 @@ describe("All 8 Notification Groups & Complete clearAllStorage() Wipe", () => {
       expect(combined).not.toMatch(/confession|penance|mortal|venial|novena|eucharistic/i);
       expect([
         Notifications.SchedulableTriggerInputTypes.DAILY,
+        Notifications.SchedulableTriggerInputTypes.WEEKLY,
         Notifications.SchedulableTriggerInputTypes.DATE,
       ]).toContain(req.trigger.type);
       if (req.trigger.type === Notifications.SchedulableTriggerInputTypes.DATE) {

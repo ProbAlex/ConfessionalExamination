@@ -1,16 +1,20 @@
 import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { differenceInCalendarDays, format, startOfYear } from "date-fns";
 import {
   Activity,
+  BookHeart,
   BookOpen,
+  Bookmark,
   Calendar,
+  CalendarDays,
   Check,
   CheckCircle2,
   ChevronRight,
+  CircleDot,
   Clock,
   Compass,
   Heart,
@@ -23,7 +27,9 @@ import {
   Sparkles,
   Sun,
   Sunrise,
+  Sunset,
   Timer,
+  UtensilsCrossed,
 } from "lucide-react-native";
 
 import { Badge, type BadgeTone } from "@/components/Badge";
@@ -32,7 +38,11 @@ import { Card } from "@/components/Card";
 import { QuickLogSinModal } from "@/components/QuickLogSinModal";
 import { Screen } from "@/components/Screen";
 import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
-import { useLiturgicalDay, type LiturgicalColor } from "@/liturgy";
+import {
+  computeEucharisticFastStatus,
+  useLiturgicalDay,
+  type LiturgicalColor,
+} from "@/liturgy";
 import type {
   MainTabParamList,
   RootStackParamList,
@@ -43,10 +53,16 @@ import {
   computeIndulgenceWindow,
   computeNextParishConfessionSlot,
   parseLocalDateOrIso,
+  resolvePenancePrayTarget,
+  type PenancePrayTarget,
 } from "@/services/domain";
 import { layout, radii, spacing, useTheme } from "@/theme";
 import { DAILY_EXAMEN_PROMPTS } from "@/traditions";
-import type { PrayerCompanionMode } from "@/types";
+import type {
+  BookmarkedDevotion,
+  CanonicalHourId,
+  PrayerCompanionMode,
+} from "@/types";
 
 type TodayScreenProps = CompositeScreenProps<
   NativeStackScreenProps<TodayStackParamList, "TodayHome">,
@@ -76,36 +92,6 @@ function getLiturgicalSwatchColor(
   }
 }
 
-type PenancePrayerAction =
-  | { kind: "companion"; mode: PrayerCompanionMode }
-  | { kind: "prayers" };
-
-function resolvePenancePrayerAction(
-  description: string,
-  isKidMode: boolean,
-): PenancePrayerAction | null {
-  const lower = description.toLowerCase();
-  if (lower.includes("chotki")) {
-    return { kind: "companion", mode: "chotki" };
-  }
-  if (lower.includes("mercy")) {
-    return { kind: "companion", mode: "divine_mercy" };
-  }
-  if (lower.includes("michael") && lower.includes("chaplet")) {
-    return { kind: "companion", mode: "st_michael" };
-  }
-  if (lower.includes("chaplet")) {
-    return { kind: "companion", mode: "divine_mercy" };
-  }
-  if (lower.includes("rosary") || lower.includes("decade")) {
-    return { kind: "companion", mode: isKidMode ? "kid_decade" : "rosary" };
-  }
-  if (lower.includes("psalm")) {
-    return { kind: "prayers" };
-  }
-  return null;
-}
-
 export function TodayScreen({ navigation }: TodayScreenProps) {
   const { colors, type } = useTheme();
   const effectiveProfile = useEffectiveProfile();
@@ -117,6 +103,7 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
     indulgenceRecords,
     eucharisticFast,
     parishSchedules,
+    bookmarkedDevotions,
     settings,
     hasUnresolvedGraveSin,
     togglePenanceComplete,
@@ -127,17 +114,19 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
   const [quickLogOpen, setQuickLogOpen] = useState(false);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  // Tick every 30s only when an active Eucharistic Fast countdown is running
+  // Tick every 30s when an active Eucharistic Fast is running (or every 60s for hour cues)
   useEffect(() => {
-    if (!eucharisticFast) {
-      return;
-    }
     setNowMs(Date.now());
-    const interval = setInterval(() => {
-      setNowMs(Date.now());
-    }, 30_000);
+    const interval = setInterval(
+      () => {
+        setNowMs(Date.now());
+      },
+      eucharisticFast ? 30_000 : 60_000,
+    );
     return () => clearInterval(interval);
   }, [eucharisticFast]);
+
+  const nowDate = useMemo(() => new Date(nowMs), [nowMs]);
 
   const elapsed = useMemo(
     () =>
@@ -160,10 +149,15 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
 
   const nextParishSlot = useMemo(
     () =>
-      !settings.kidModeEnabled && parishSchedules.length > 0
-        ? computeNextParishConfessionSlot(parishSchedules)
+      !settings.kidModeEnabled
+        ? computeNextParishConfessionSlot(parishSchedules, nowDate, "confession")
         : null,
-    [parishSchedules, settings.kidModeEnabled],
+    [parishSchedules, nowDate, settings.kidModeEnabled],
+  );
+
+  const fastStatus = useMemo(
+    () => computeEucharisticFastStatus(eucharisticFast, nowDate),
+    [eucharisticFast, nowDate],
   );
 
   const dailyPromptInfo = useMemo(() => {
@@ -187,66 +181,72 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
   }, [effectiveProfile.spirituality, settings.kidModeEnabled]);
 
   const timeOfDayCue = useMemo(() => {
-    const hour = new Date(nowMs).getHours();
+    const hour = nowDate.getHours();
     if (hour < 11) {
       return {
-        hourKey: "morning" as const,
-        label: "Morning Offering & Today's Gospel",
-        actionTitle: "Morning Offering",
-        secondaryLectio: true,
+        hourKey: "lauds" as CanonicalHourId,
+        label: "Morning Prayer (Lauds)",
         icon: <Sunrise size={16} color={colors.statusGold} strokeWidth={2.2} />,
       };
     }
-    if (hour < 18) {
-      const middayTitle = day.isEastertide ? "Regina Caeli" : "The Angelus";
+    if (hour < 16) {
       return {
-        hourKey: "midday" as const,
-        label: day.isEastertide
-          ? "Midday Prayer · Regina Caeli (Eastertide)"
-          : "Midday Prayer · The Angelus",
-        actionTitle: middayTitle,
-        secondaryLectio: false,
+        hourKey: (hour < 14 ? "sext" : "none") as CanonicalHourId,
+        label: "Daytime Hour (Sext / None)",
         icon: <Sun size={16} color={colors.statusGold} strokeWidth={2.2} />,
       };
     }
+    if (hour < 20) {
+      return {
+        hourKey: "vespers" as CanonicalHourId,
+        label: "Evening Prayer (Vespers)",
+        icon: <Sunset size={16} color={colors.statusWarning} strokeWidth={2.2} />,
+      };
+    }
     return {
-      hourKey: "compline" as const,
-      label: "Night Prayer (Compline) & Daily Examen",
-      actionTitle: "Night Prayer",
-      secondaryLectio: false,
+      hourKey: "compline" as CanonicalHourId,
+      label: "Night Prayer (Compline)",
       icon: <Moon size={16} color={colors.accentPrimary} strokeWidth={2.1} />,
     };
-  }, [colors.accentPrimary, colors.statusGold, day.isEastertide, nowMs]);
+  }, [colors.accentPrimary, colors.statusGold, colors.statusWarning, nowDate]);
 
   const fastCountdownSummary = useMemo(() => {
-    if (!eucharisticFast) {
+    if (!eucharisticFast || !fastStatus.active) {
       return null;
     }
-    const targetDate = parseLocalDateOrIso(eucharisticFast.targetCommunionAt);
-    if (!targetDate) {
-      return null;
-    }
-    const remainingMs = targetDate.getTime() - nowMs;
-    if (remainingMs <= 0) {
+    if (fastStatus.phase === "complete") {
       return {
+        badge: "Complete",
         isComplete: true,
+        tone: "success" as BadgeTone,
         subtitle: "Fast complete · Ready for Holy Communion",
       };
     }
-    const totalMinutes = Math.ceil(remainingMs / 60_000);
-    const hrs = Math.floor(totalMinutes / 60);
-    const mins = totalMinutes % 60;
-    const durationLabel =
-      hrs > 0
-        ? mins > 0
-          ? `${hrs}h ${mins}m remaining`
-          : `${hrs}h remaining`
-        : `${mins}m remaining`;
+    if (fastStatus.phase === "before_fast") {
+      const startDate = new Date(
+        eucharisticFast.fastStartAt || eucharisticFast.startedAt,
+      );
+      return {
+        badge: `Begins ${format(startDate, "h:mm a")}`,
+        isComplete: false,
+        tone: "gold" as BadgeTone,
+        subtitle: `${fastStatus.headline} · Begin at ${format(startDate, "h:mm a")}`,
+      };
+    }
+    const targetDate = parseLocalDateOrIso(eucharisticFast.targetCommunionAt);
+    const hrs = Math.floor(fastStatus.remainingMinutes / 60);
+    const mins = fastStatus.remainingMinutes % 60;
+    const shortBadge =
+      hrs > 0 ? `${hrs}h ${mins}m left` : `${Math.max(1, mins)}m left`;
     return {
+      badge: shortBadge,
       isComplete: false,
-      subtitle: `${durationLabel} · until ${format(targetDate, "h:mm a")}`,
+      tone: "primary" as BadgeTone,
+      subtitle: targetDate
+        ? `${fastStatus.headline} · until ${format(targetDate, "h:mm a")}`
+        : fastStatus.headline,
     };
-  }, [eucharisticFast, nowMs]);
+  }, [eucharisticFast, fastStatus]);
 
   const showEucharisticBanner =
     hasUnresolvedGraveSin &&
@@ -266,9 +266,6 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
 
   const showContextualCard =
     pendingPenances.length > 0 || showFastRow || showIndulgenceSummaryCard;
-
-  const showFastingChip =
-    !settings.kidModeEnabled && day.fasting.level !== "none";
 
   const heroHeadline = useMemo(() => {
     if (!elapsed.hasConfession) {
@@ -331,17 +328,73 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
     showToast("Penance marked complete");
   };
 
-  const handlePenancePrayNow = (action: PenancePrayerAction) => {
+  const handlePenancePrayNow = (target: PenancePrayTarget) => {
     triggerHaptic("selection");
-    if (action.kind === "companion") {
-      navigation.navigate("PrayTab", {
-        screen: "PrayerCompanion",
-        params: { initialMode: action.mode },
-      });
-    } else {
-      navigation.navigate("PrayTab", {
-        screen: "Prayers",
-      });
+    switch (target.screen) {
+      case "PrayerCompanion":
+        navigation.navigate("PrayTab", {
+          screen: "PrayerCompanion",
+          params: { initialMode: target.params.mode },
+        });
+        break;
+      case "StationsOfTheCross":
+        navigation.navigate("PrayTab", {
+          screen: "StationsOfTheCross",
+        });
+        break;
+      case "DailyOffice":
+        navigation.navigate("PrayTab", {
+          screen: "DailyOffice",
+          params: target.params,
+        });
+        break;
+      case "Prayers":
+        navigation.navigate("PrayTab", {
+          screen: "Prayers",
+          params: target.params,
+        });
+        break;
+    }
+  };
+
+  const handleOpenBookmark = (item: BookmarkedDevotion) => {
+    triggerHaptic("selection");
+    switch (item.kind) {
+      case "chaplet":
+        navigation.navigate("PrayTab", {
+          screen: "PrayerCompanion",
+          params: { initialMode: item.targetId as PrayerCompanionMode },
+        });
+        break;
+      case "prayer":
+        navigation.navigate("PrayTab", {
+          screen: "Prayers",
+          params: { initialPrayerId: item.targetId },
+        });
+        break;
+      case "hour":
+        navigation.navigate("PrayTab", {
+          screen: "DailyOffice",
+          params: { initialHour: item.targetId as CanonicalHourId },
+        });
+        break;
+      case "stations":
+        navigation.navigate("PrayTab", {
+          screen: "StationsOfTheCross",
+        });
+        break;
+      case "lectio":
+        navigation.navigate("PrayTab", {
+          screen: "LectioDivina",
+          params: { dateKey: day.dateKey },
+        });
+        break;
+      case "liturgy":
+        navigation.navigate("PrayTab", {
+          screen: "LiturgyFollowAlong",
+          params: { dateKey: day.dateKey },
+        });
+        break;
     }
   };
 
@@ -357,8 +410,129 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
         } pending confession`
       : "Confess within ~20 days of an indulgenced work";
 
-  const showIndulgenceInLinks =
-    isIndulgenceFeatureEligible && !showIndulgenceSummaryCard;
+  const liturgicalAccent = getLiturgicalSwatchColor(day.color, colors.scheme);
+  const followMassLabel =
+    effectiveProfile.canonicalCode === "cceo_1990"
+      ? effectiveProfile.rite.eucharisticLiturgyName
+      : "Follow Mass";
+
+  const quickAccessTiles: ReadonlyArray<{
+    id: string;
+    title: string;
+    subtitle: string;
+    badge?: string;
+    badgeTone?: BadgeTone;
+    icon: React.ReactNode;
+    iconBg: string;
+    onPress: () => void;
+  }> = [
+    {
+      id: "calendar",
+      title: "Liturgical Calendar",
+      subtitle: "Feasts & seasons",
+      icon: <CalendarDays size={20} color={colors.accentPrimary} strokeWidth={2.1} />,
+      iconBg: colors.bgTintPrimary,
+      onPress: () => {
+        triggerHaptic("selection");
+        navigation.navigate("PrayTab", {
+          screen: "LiturgicalCalendar",
+          params: { initialDateKey: day.dateKey },
+        });
+      },
+    },
+    {
+      id: "chaplets",
+      title: "Chaplets & Rosary",
+      subtitle: "18 guided chaplets",
+      icon: <CircleDot size={20} color={colors.accentPrimary} strokeWidth={2.1} />,
+      iconBg: colors.bgTintPrimary,
+      onPress: () => {
+        triggerHaptic("selection");
+        navigation.navigate("PrayTab", {
+          screen: "PrayerCompanion",
+          params: { openDirectory: true },
+        });
+      },
+    },
+    {
+      id: "fasting",
+      title: "Fasting & Mass Fast",
+      subtitle: fastCountdownSummary ? fastCountdownSummary.badge : "Plan backward",
+      badge: fastCountdownSummary ? fastCountdownSummary.badge : undefined,
+      badgeTone: fastCountdownSummary?.tone,
+      icon: fastCountdownSummary ? (
+        <Timer
+          size={20}
+          color={
+            fastCountdownSummary.isComplete
+              ? colors.statusSuccess
+              : colors.accentPrimary
+          }
+          strokeWidth={2.1}
+        />
+      ) : (
+        <UtensilsCrossed size={19} color={colors.statusWarning} strokeWidth={2.1} />
+      ),
+      iconBg: fastCountdownSummary
+        ? fastCountdownSummary.isComplete
+          ? colors.bgTintSuccess
+          : colors.bgTintPrimary
+        : colors.bgTintWarning,
+      onPress: () => {
+        triggerHaptic("selection");
+        navigation.navigate("PrayTab", {
+          screen: "FastingCompanion",
+        });
+      },
+    },
+    isIndulgenceFeatureEligible
+      ? {
+          id: "indulgences",
+          title: "Plenary Indulgences",
+          subtitle: "20-day window",
+          icon: <Sparkles size={20} color={colors.statusGold} strokeWidth={2.1} />,
+          iconBg: colors.bgTintGold,
+          onPress: () => {
+            triggerHaptic("selection");
+            navigation.navigate("Indulgences");
+          },
+        }
+      : {
+          id: "hours",
+          title: "Hours & Angelus",
+          subtitle: "Lauds to Compline",
+          icon: <Sunrise size={20} color={colors.statusGold} strokeWidth={2.1} />,
+          iconBg: colors.bgTintGold,
+          onPress: () => {
+            triggerHaptic("selection");
+            navigation.navigate("PrayTab", {
+              screen: "DailyOffice",
+            });
+          },
+        },
+    {
+      id: "patterns",
+      title: "Virtue & Patterns",
+      subtitle: "Particular Examen",
+      icon: <Activity size={20} color={colors.accentPrimary} strokeWidth={2.1} />,
+      iconBg: colors.bgSurfaceSubtle,
+      onPress: () => {
+        triggerHaptic("selection");
+        navigation.navigate("Patterns");
+      },
+    },
+    {
+      id: "intentions",
+      title: "Intentions & Novenas",
+      subtitle: "Living & Holy Souls",
+      icon: <Heart size={20} color={colors.statusDanger} strokeWidth={2.1} />,
+      iconBg: colors.bgTintDanger,
+      onPress: () => {
+        triggerHaptic("selection");
+        navigation.navigate("PrayerIntentions");
+      },
+    },
+  ];
 
   return (
     <Screen edges={["top", "left", "right"]} contentPaddingBottom={spacing.xxl}>
@@ -401,63 +575,136 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
         </Pressable>
       </View>
 
-      {/* Compact Tappable Liturgical Day Strip */}
-      <Pressable
-        accessibilityRole="button"
-        accessibilityLabel={`Today's liturgy: ${day.title}, ${day.seasonName}${
-          showFastingChip ? `. ${day.fasting.label}` : ""
-        }. Opens Liturgy & Devotions.`}
-        onPress={() => {
-          triggerHaptic("selection");
-          navigation.navigate("PrayTab", {
-            screen: "PrayHub",
-            params: { initialSegment: "liturgy" },
-          });
-        }}
-        style={({ pressed }) => [
-          styles.liturgicalStrip,
-          {
-            backgroundColor: pressed ? colors.bgSurfaceSubtle : colors.bgSurface,
-            borderColor: colors.borderSubtle,
-            opacity: pressed ? 0.82 : 1,
-          },
-        ]}
-      >
-        <View
-          style={[
-            styles.liturgicalDot,
-            {
-              backgroundColor: getLiturgicalSwatchColor(day.color, colors.scheme),
-              borderColor: colors.borderInteractive,
-            },
-          ]}
-        />
-        <View style={styles.liturgicalTextCol}>
-          <Text
-            numberOfLines={1}
-            style={[type.subhead, { color: colors.textPrimary, fontWeight: "600" }]}
-          >
-            {day.title}
-          </Text>
-          <Text
-            numberOfLines={1}
-            style={[type.caption, { color: colors.textSecondary }]}
-          >
-            {day.seasonName}
-          </Text>
-        </View>
-
-        {showFastingChip ? (
-          <Badge
-            label={day.fasting.label}
-            tone={day.fasting.isBindingObligation ? "warning" : "neutral"}
+      {/* Today's Liturgical Day & Calendar Card */}
+      {settings.kidModeEnabled ? (
+        <Card
+          padding="md"
+          style={styles.liturgicalCard}
+          onPress={() => {
+            triggerHaptic("selection");
+            navigation.navigate("PrayTab", {
+              screen: "LiturgicalCalendar",
+              params: { initialDateKey: day.dateKey },
+            });
+          }}
+          accessibilityLabel={`Today's feast: ${day.title}. Open Church Calendar.`}
+        >
+          <View
+            style={[
+              styles.liturgicalAccentBar,
+              { backgroundColor: liturgicalAccent },
+            ]}
           />
-        ) : null}
+          <View style={styles.liturgicalCardBody}>
+            <Text style={[type.badge, { color: colors.textSecondary }]}>
+              {day.seasonName.toUpperCase()}
+            </Text>
+            <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+              {day.title}
+            </Text>
+            <View style={styles.kidCalendarLink}>
+              <CalendarDays size={16} color={colors.accentPrimary} />
+              <Text style={[type.subhead, { color: colors.accentPrimary, fontWeight: "700" }]}>
+                See Church Calendar
+              </Text>
+            </View>
+          </View>
+        </Card>
+      ) : (
+        <Card padding="lg" style={styles.liturgicalCard}>
+          <View
+            style={[
+              styles.liturgicalAccentBar,
+              { backgroundColor: liturgicalAccent },
+            ]}
+          />
+          <View style={styles.liturgicalCardBody}>
+            <View style={styles.liturgicalMetaRow}>
+              <View style={styles.liturgicalTextCol}>
+                <Text
+                  numberOfLines={2}
+                  style={[type.cardTitle, { color: colors.textPrimary }]}
+                >
+                  {day.title}
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[type.caption, { color: colors.textSecondary }]}
+                >
+                  {day.seasonName} · {format(nowDate, "EEEE, MMM d")}
+                </Text>
+              </View>
 
-        <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
-      </Pressable>
+              {day.fasting.level !== "none" ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Fasting rule: ${day.fasting.label}. Open Fasting Companion.`}
+                  onPress={() => {
+                    triggerHaptic("selection");
+                    navigation.navigate("PrayTab", {
+                      screen: "FastingCompanion",
+                    });
+                  }}
+                  style={({ pressed }) => [
+                    styles.fastingPillTap,
+                    { opacity: pressed ? 0.72 : 1 },
+                  ]}
+                >
+                  <Badge
+                    label={day.fasting.label}
+                    tone={day.fasting.isBindingObligation ? "warning" : "neutral"}
+                  />
+                </Pressable>
+              ) : null}
+            </View>
 
-      {/* Card 1: Confession Cadence Hero Card */}
+            <View style={styles.liturgicalButtonsRow}>
+              <Button
+                title="Liturgical Calendar"
+                variant="secondary"
+                size="sm"
+                style={styles.flexButton}
+                icon={
+                  <CalendarDays
+                    size={16}
+                    color={colors.textPrimary}
+                    strokeWidth={2.1}
+                  />
+                }
+                onPress={() => {
+                  triggerHaptic("selection");
+                  navigation.navigate("PrayTab", {
+                    screen: "LiturgicalCalendar",
+                    params: { initialDateKey: day.dateKey },
+                  });
+                }}
+              />
+              <Button
+                title={followMassLabel}
+                variant="primary"
+                size="sm"
+                style={styles.flexButton}
+                icon={
+                  <BookOpen
+                    size={16}
+                    color={colors.onAccentFill}
+                    strokeWidth={2.1}
+                  />
+                }
+                onPress={() => {
+                  triggerHaptic("selection");
+                  navigation.navigate("PrayTab", {
+                    screen: "LiturgyFollowAlong",
+                    params: { dateKey: day.dateKey },
+                  });
+                }}
+              />
+            </View>
+          </View>
+        </Card>
+      )}
+
+      {/* Confession Cadence Hero Card */}
       <Card variant="default" padding="lg">
         <View style={styles.heroBody}>
           <Badge
@@ -536,10 +783,15 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
             />
           )}
 
-          {nextParishSlot ? (
+          {/* Parish Confession link row — ALWAYS shown for adults */}
+          {!settings.kidModeEnabled ? (
             <Pressable
               accessibilityRole="button"
-              accessibilityLabel={`Next Parish Confession: ${nextParishSlot.summaryLabel}. Manage parish schedule.`}
+              accessibilityLabel={
+                nextParishSlot
+                  ? `Next Parish Confession: ${nextParishSlot.summaryLabel}. Manage parish schedule.`
+                  : "Add your parish Confession and Mass times."
+              }
               onPress={() => {
                 triggerHaptic("selection");
                 navigation.navigate("ParishSchedule");
@@ -552,7 +804,7 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
                 },
               ]}
             >
-              <Calendar size={14} color={colors.accentPrimary} strokeWidth={2.1} />
+              <Calendar size={15} color={colors.accentPrimary} strokeWidth={2.1} />
               <Text
                 numberOfLines={1}
                 style={[
@@ -561,10 +813,18 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
                   { color: colors.textSecondary },
                 ]}
               >
-                Next Parish Confession:{" "}
-                <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>
-                  {nextParishSlot.summaryLabel}
-                </Text>
+                {nextParishSlot ? (
+                  <>
+                    Next:{" "}
+                    <Text style={{ color: colors.textPrimary, fontWeight: "700" }}>
+                      {nextParishSlot.summaryLabel}
+                    </Text>
+                  </>
+                ) : (
+                  <Text style={{ color: colors.accentPrimary, fontWeight: "600" }}>
+                    Add your parish Confession &amp; Mass times
+                  </Text>
+                )}
               </Text>
               <ChevronRight size={15} color={colors.textTertiary} strokeWidth={2} />
             </Pressable>
@@ -631,7 +891,7 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
         </Card>
       ) : null}
 
-      {/* Card 2: Contextual Active Card (Penances, Eucharistic Fast, Indulgences) */}
+      {/* Contextual Active Card (Penances, Eucharistic Fast, Indulgences) */}
       {showContextualCard ? (
         <Card variant="default" padding="md">
           <View style={styles.contextualBody}>
@@ -653,7 +913,7 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
 
                 <View style={styles.penanceList}>
                   {pendingPenances.map((penance) => {
-                    const prayAction = resolvePenancePrayerAction(
+                    const prayTarget = resolvePenancePrayTarget(
                       penance.description,
                       settings.kidModeEnabled,
                     );
@@ -712,11 +972,11 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
                           </View>
                         </Pressable>
 
-                        {prayAction ? (
+                        {prayTarget ? (
                           <Pressable
                             accessibilityRole="button"
                             accessibilityLabel={`Pray now for penance: ${penance.description}`}
-                            onPress={() => handlePenancePrayNow(prayAction)}
+                            onPress={() => handlePenancePrayNow(prayTarget)}
                             style={({ pressed }) => [
                               styles.prayNowPill,
                               {
@@ -756,8 +1016,7 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
                 onPress={() => {
                   triggerHaptic("selection");
                   navigation.navigate("PrayTab", {
-                    screen: "PrayHub",
-                    params: { initialSegment: "liturgy" },
+                    screen: "FastingCompanion",
                   });
                 }}
                 style={({ pressed }) => [
@@ -856,83 +1115,155 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
         </Card>
       ) : null}
 
-      {/* Card 3: Time-of-Day Rhythm & Reflection Card */}
-      <Card variant="subtle" padding="md">
-        <View style={styles.reflectionBody}>
-          {/* Time-of-Day Catholic Hour Cue */}
-          {!settings.kidModeEnabled ? (
-            <View style={styles.hourCueContainer}>
+      {/* Time-of-Day Prayer Cue + Angelus + Lectio Divina Chips (Adults) */}
+      {!settings.kidModeEnabled ? (
+        <View style={styles.cueSection}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${timeOfDayCue.label}. Open Daily Office.`}
+            onPress={() => {
+              triggerHaptic("selection");
+              navigation.navigate("PrayTab", {
+                screen: "DailyOffice",
+                params: { initialHour: timeOfDayCue.hourKey },
+              });
+            }}
+            style={({ pressed }) => [
+              styles.hourCueRow,
+              {
+                backgroundColor: colors.bgSurface,
+                borderColor: colors.borderSubtle,
+                opacity: pressed ? 0.78 : 1,
+              },
+            ]}
+          >
+            {timeOfDayCue.icon}
+            <Text
+              numberOfLines={1}
+              style={[
+                type.subhead,
+                styles.flexCol,
+                { color: colors.textPrimary, fontWeight: "600" },
+              ]}
+            >
+              {timeOfDayCue.label}
+            </Text>
+            <ChevronRight size={16} color={colors.textTertiary} strokeWidth={2} />
+          </Pressable>
+
+          <View style={styles.cueChipsRow}>
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Pray ${
+                day.isEastertide ? "Regina Caeli" : "The Angelus"
+              }`}
+              onPress={() => {
+                triggerHaptic("selection");
+                navigation.navigate("PrayTab", {
+                  screen: "DailyOffice",
+                  params: { initialHour: "angelus" },
+                });
+              }}
+              style={({ pressed }) => [
+                styles.cueChip,
+                {
+                  backgroundColor: colors.bgTintGold,
+                  borderColor: colors.borderSubtle,
+                  opacity: pressed ? 0.76 : 1,
+                },
+              ]}
+            >
+              <Sun size={14} color={colors.statusGold} strokeWidth={2.2} />
+              <Text
+                style={[
+                  type.caption,
+                  { color: colors.textPrimary, fontWeight: "700" },
+                ]}
+              >
+                {day.isEastertide ? "Regina Caeli" : "The Angelus"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Open today's Gospel in Lectio Divina"
+              onPress={() => {
+                triggerHaptic("selection");
+                navigation.navigate("PrayTab", {
+                  screen: "LectioDivina",
+                  params: { dateKey: day.dateKey },
+                });
+              }}
+              style={({ pressed }) => [
+                styles.cueChip,
+                {
+                  backgroundColor: colors.bgTintSuccess,
+                  borderColor: colors.borderSubtle,
+                  opacity: pressed ? 0.76 : 1,
+                },
+              ]}
+            >
+              <BookHeart size={14} color={colors.statusSuccess} strokeWidth={2.2} />
+              <Text
+                style={[
+                  type.caption,
+                  { color: colors.textPrimary, fontWeight: "700" },
+                ]}
+              >
+                Lectio Divina
+              </Text>
+            </Pressable>
+          </View>
+        </View>
+      ) : null}
+
+      {/* My Saved Devotions Quick Row (Adults with Bookmarks) */}
+      {!settings.kidModeEnabled && bookmarkedDevotions.length > 0 ? (
+        <View style={styles.bookmarkRowSection}>
+          <View style={styles.bookmarkHeader}>
+            <Bookmark size={14} color={colors.accentPrimary} strokeWidth={2.2} />
+            <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
+              My Saved Devotions
+            </Text>
+          </View>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.bookmarkScroll}
+          >
+            {bookmarkedDevotions.map((item) => (
               <Pressable
+                key={item.id}
                 accessibilityRole="button"
-                accessibilityLabel={`${timeOfDayCue.label}. Open Daily Office.`}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  navigation.navigate("PrayTab", {
-                    screen: "DailyOffice",
-                    params: { initialHour: timeOfDayCue.hourKey },
-                  });
-                }}
+                accessibilityLabel={`Open saved devotion: ${item.title}`}
+                onPress={() => handleOpenBookmark(item)}
                 style={({ pressed }) => [
-                  styles.hourCueRow,
+                  styles.bookmarkChip,
                   {
                     backgroundColor: colors.bgSurface,
                     borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.78 : 1,
+                    opacity: pressed ? 0.75 : 1,
                   },
                 ]}
               >
-                {timeOfDayCue.icon}
                 <Text
                   numberOfLines={1}
                   style={[
                     type.subhead,
-                    styles.flexCol,
                     { color: colors.textPrimary, fontWeight: "600" },
                   ]}
                 >
-                  {timeOfDayCue.label}
+                  {item.title}
                 </Text>
-                <ChevronRight
-                  size={16}
-                  color={colors.textTertiary}
-                  strokeWidth={2}
-                />
               </Pressable>
+            ))}
+          </ScrollView>
+        </View>
+      ) : null}
 
-              {timeOfDayCue.secondaryLectio ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Pray Lectio Divina with Today's Gospel"
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    navigation.navigate("PrayTab", {
-                      screen: "LectioDivina",
-                      params: { dateKey: day.dateKey },
-                    });
-                  }}
-                  style={({ pressed }) => [
-                    styles.lectioMiniLink,
-                    { opacity: pressed ? 0.72 : 1 },
-                  ]}
-                >
-                  <BookOpen
-                    size={14}
-                    color={colors.accentPrimary}
-                    strokeWidth={2.1}
-                  />
-                  <Text
-                    style={[
-                      type.caption,
-                      { color: colors.accentPrimary, fontWeight: "700" },
-                    ]}
-                  >
-                    Open Today's Gospel in Lectio Divina
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
-          ) : null}
-
+      {/* Daily Reflection Card + Need Peace? + Quick Log / Examen */}
+      <Card variant="subtle" padding="md">
+        <View style={styles.reflectionBody}>
           <View style={styles.reflectionHeaderRow}>
             <View style={styles.reflectionLabelRow}>
               <Sun size={15} color={colors.statusGold} strokeWidth={2.2} />
@@ -943,7 +1274,6 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
               </Text>
             </View>
 
-            {/* Subtle "Need Peace?" Pill opening Calm Anchor */}
             <Pressable
               accessibilityRole="button"
               accessibilityLabel={
@@ -1016,7 +1346,7 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
         </View>
       </Card>
 
-      {/* Compact Links Group (Strictly <=3 rows for Adult; Single warm shortcut card for Kid Mode) */}
+      {/* Quick Access Grid (Adults: Calm 2×3 Grid | Kid Mode: Single warm shortcut card) */}
       {settings.kidModeEnabled ? (
         <Card
           variant="tintedGold"
@@ -1053,129 +1383,53 @@ export function TodayScreen({ navigation }: TodayScreenProps) {
           </View>
         </Card>
       ) : (
-        <View
-          style={[
-            styles.linksGroup,
-            {
-              backgroundColor: colors.bgSurface,
-              borderColor: colors.borderSubtle,
-            },
-          ]}
-        >
-          {/* Row 1: Virtue Focus & Patterns */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Virtue Focus and Patterns"
-            onPress={() => {
-              triggerHaptic("selection");
-              navigation.navigate("Patterns");
-            }}
-            style={({ pressed }) => [
-              styles.linkRow,
-              {
-                backgroundColor: pressed ? colors.bgSurfaceSubtle : "transparent",
-              },
-            ]}
-          >
-            <Activity size={19} color={colors.accentPrimary} strokeWidth={2} />
-            <View style={styles.flexCol}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Virtue Focus &amp; Patterns
-              </Text>
-              <Text style={[type.caption, { color: colors.textSecondary }]}>
-                Particular Examen, private notes, and temptation hours
-              </Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} strokeWidth={2} />
-          </Pressable>
-
-          {/* Row 2: Prayer Intentions & Novenas */}
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel="Prayer Intentions and Novenas"
-            onPress={() => {
-              triggerHaptic("selection");
-              navigation.navigate("PrayerIntentions");
-            }}
-            style={({ pressed }) => [
-              styles.linkRow,
-              styles.linkRowBorder,
-              {
-                borderTopColor: colors.borderSubtle,
-                backgroundColor: pressed ? colors.bgSurfaceSubtle : "transparent",
-              },
-            ]}
-          >
-            <Heart size={19} color={colors.accentPrimary} strokeWidth={2} />
-            <View style={styles.flexCol}>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                Prayer Intentions &amp; Novenas
-              </Text>
-              <Text style={[type.caption, { color: colors.textSecondary }]}>
-                Living, Holy Souls in Purgatory, and 9-day novenas
-              </Text>
-            </View>
-            <ChevronRight size={18} color={colors.textTertiary} strokeWidth={2} />
-          </Pressable>
-
-          {/* Row 3: Plenary Indulgences (if eligible & not in Card 2) OR Parish Confession Times */}
-          {showIndulgenceInLinks ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Plenary Indulgences"
-              onPress={() => {
-                triggerHaptic("selection");
-                navigation.navigate("Indulgences");
-              }}
-              style={({ pressed }) => [
-                styles.linkRow,
-                styles.linkRowBorder,
-                {
-                  borderTopColor: colors.borderSubtle,
-                  backgroundColor: pressed ? colors.bgSurfaceSubtle : "transparent",
-                },
-              ]}
-            >
-              <Sparkles size={19} color={colors.statusGold} strokeWidth={2} />
-              <View style={styles.flexCol}>
-                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                  Plenary Indulgences
-                </Text>
-                <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  Track daily works and the ~20-day confession window
-                </Text>
+        <View style={styles.quickGridSection}>
+          <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
+            Quick Access
+          </Text>
+          <View style={styles.quickGrid}>
+            {quickAccessTiles.map((tile) => (
+              <View key={tile.id} style={styles.quickGridCell}>
+                <Card
+                  padding="md"
+                  style={styles.quickGridTile}
+                  onPress={tile.onPress}
+                  accessibilityLabel={`${tile.title}. ${tile.subtitle}`}
+                >
+                  <View style={styles.quickTileTop}>
+                    <View
+                      style={[
+                        styles.quickTileIcon,
+                        { backgroundColor: tile.iconBg },
+                      ]}
+                    >
+                      {tile.icon}
+                    </View>
+                    {tile.badge ? (
+                      <Badge
+                        label={tile.badge}
+                        tone={tile.badgeTone ?? "neutral"}
+                      />
+                    ) : null}
+                  </View>
+                  <View style={styles.quickTileText}>
+                    <Text
+                      numberOfLines={2}
+                      style={[type.bodyStrong, { color: colors.textPrimary }]}
+                    >
+                      {tile.title}
+                    </Text>
+                    <Text
+                      numberOfLines={1}
+                      style={[type.caption, { color: colors.textSecondary }]}
+                    >
+                      {tile.subtitle}
+                    </Text>
+                  </View>
+                </Card>
               </View>
-              <ChevronRight size={18} color={colors.textTertiary} strokeWidth={2} />
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Parish Confession Times"
-              onPress={() => {
-                triggerHaptic("selection");
-                navigation.navigate("ParishSchedule");
-              }}
-              style={({ pressed }) => [
-                styles.linkRow,
-                styles.linkRowBorder,
-                {
-                  borderTopColor: colors.borderSubtle,
-                  backgroundColor: pressed ? colors.bgSurfaceSubtle : "transparent",
-                },
-              ]}
-            >
-              <Calendar size={19} color={colors.accentPrimary} strokeWidth={2} />
-              <View style={styles.flexCol}>
-                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                  Parish Confession Times
-                </Text>
-                <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  Local-only weekly schedule and discreet reminders
-                </Text>
-              </View>
-              <ChevronRight size={18} color={colors.textTertiary} strokeWidth={2} />
-            </Pressable>
-          )}
+            ))}
+          </View>
         </View>
       )}
 
@@ -1210,27 +1464,45 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
-  liturgicalStrip: {
-    minHeight: layout.minTouchTarget,
+  liturgicalCard: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.sm,
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
-    borderRadius: radii.md,
-    borderCurve: "continuous",
-    borderWidth: 1,
+    overflow: "hidden",
+    padding: 0,
   },
-  liturgicalDot: {
-    width: 12,
-    height: 12,
-    borderRadius: 6,
-    borderWidth: 1,
-    flexShrink: 0,
+  liturgicalAccentBar: {
+    width: 6,
+    alignSelf: "stretch",
+  },
+  liturgicalCardBody: {
+    flex: 1,
+    padding: spacing.lg,
+    gap: spacing.md,
+  },
+  liturgicalMetaRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
   },
   liturgicalTextCol: {
     flex: 1,
-    gap: 1,
+    gap: 2,
+  },
+  fastingPillTap: {
+    minHeight: layout.minTouchTarget,
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  liturgicalButtonsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  kidCalendarLink: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    marginTop: spacing.xs,
   },
   heroBody: {
     gap: spacing.md,
@@ -1279,7 +1551,7 @@ const styles = StyleSheet.create({
   },
   flexButton: {
     flex: 1,
-    minWidth: 140,
+    minWidth: 130,
   },
   contextualBody: {
     gap: spacing.md,
@@ -1353,11 +1625,8 @@ const styles = StyleSheet.create({
     justifyContent: "center",
     flexShrink: 0,
   },
-  reflectionBody: {
-    gap: spacing.md,
-  },
-  hourCueContainer: {
-    gap: spacing.xs,
+  cueSection: {
+    gap: spacing.sm,
   },
   hourCueRow: {
     minHeight: layout.minTouchTarget,
@@ -1370,12 +1639,45 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     borderWidth: 1,
   },
-  lectioMiniLink: {
+  cueChipsRow: {
+    flexDirection: "row",
+    gap: spacing.sm,
+  },
+  cueChip: {
+    flex: 1,
     minHeight: layout.minTouchTarget,
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: spacing.xs,
-    paddingHorizontal: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  bookmarkRowSection: {
+    gap: spacing.xs,
+  },
+  bookmarkHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  bookmarkScroll: {
+    gap: spacing.xs,
+    paddingVertical: 2,
+  },
+  bookmarkChip: {
+    minHeight: layout.minTouchTarget,
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    maxWidth: 200,
+  },
+  reflectionBody: {
+    gap: spacing.md,
   },
   reflectionHeaderRow: {
     flexDirection: "row",
@@ -1410,21 +1712,38 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.md,
   },
-  linksGroup: {
-    borderRadius: radii.lg,
-    borderCurve: "continuous",
-    borderWidth: 1,
-    overflow: "hidden",
+  quickGridSection: {
+    gap: spacing.sm,
   },
-  linkRow: {
-    minHeight: 58,
+  quickGrid: {
     flexDirection: "row",
-    alignItems: "center",
-    gap: spacing.md,
-    paddingHorizontal: spacing.lg,
-    paddingVertical: spacing.md,
+    flexWrap: "wrap",
+    marginHorizontal: -(spacing.sm / 2),
   },
-  linkRowBorder: {
-    borderTopWidth: StyleSheet.hairlineWidth,
+  quickGridCell: {
+    width: "50%",
+    padding: spacing.sm / 2,
+  },
+  quickGridTile: {
+    minHeight: 118,
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  quickTileTop: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.xs,
+  },
+  quickTileIcon: {
+    width: 38,
+    height: 38,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  quickTileText: {
+    gap: 2,
   },
 });

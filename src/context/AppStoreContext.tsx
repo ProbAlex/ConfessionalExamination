@@ -7,9 +7,10 @@ import React, {
   useRef,
   useState,
 } from "react";
-import { Platform } from "react-native";
+import { AppState, Platform } from "react-native";
 import * as Haptics from "expo-haptics";
 
+import { buildBackwardEucharisticFast } from "@/liturgy/fasting";
 import {
   createId,
   defaultSettings,
@@ -43,18 +44,24 @@ import {
 import type {
   AppDataSnapshot,
   AssignedPenance,
+  BookmarkedDevotion,
   ConfessionRecord,
   CustomMissalNote,
+  DevotionBookmarkKind,
+  DevotionSchedule,
   EucharisticFastState,
   ExamenDraft,
   GraveSinAlertEvent,
   IndulgenceRecord,
   JournalEntry,
+  LectioDraft,
   LiturgicalRiteId,
   NovenaRecord,
   ParishConfessionSlot,
   PersistedPrayerSession,
+  PrayerCompanionMode,
   PrayerIntention,
+  ReminderTime,
   SettingsState,
   SinEntry,
   TemptationLog,
@@ -117,6 +124,23 @@ export type NewParishSlotInput = Omit<ParishConfessionSlot, "id"> & {
   id?: string;
 };
 
+export interface PlanBackwardEucharisticFastInput {
+  targetCommunionAt: Date;
+  durationMinutes: number;
+  plannedMassAt?: Date;
+  notifyBeforeFastStarts?: boolean;
+  notifyOnFastStart?: boolean;
+  notifyOnComplete?: boolean;
+}
+
+export interface UpsertBookmarkedDevotionInput {
+  kind: DevotionBookmarkKind;
+  targetId: string;
+  title: string;
+  subtitle?: string;
+  schedule?: DevotionSchedule;
+}
+
 export interface AppStoreContextValue {
   snapshot: AppDataSnapshot;
   effectiveProfile: EffectiveTraditionProfile;
@@ -131,6 +155,10 @@ export interface AppStoreContextValue {
   habitualSinsNote: string;
   temptationLogs: TemptationLog[];
   prayerSession: PersistedPrayerSession | null;
+  prayerSessionsByMode: Partial<Record<PrayerCompanionMode, PersistedPrayerSession>>;
+  bookmarkedDevotions: BookmarkedDevotion[];
+  stationsIndex: number;
+  lectioDraft: LectioDraft | null;
   eucharisticFast: EucharisticFastState | null;
   virtueFocus: VirtueFocusState | null;
   parishSchedules: ParishConfessionSlot[];
@@ -170,9 +198,41 @@ export interface AppStoreContextValue {
   clearExamenDraft: () => Promise<void>;
 
   savePrayerSession: (session: PersistedPrayerSession) => Promise<void>;
-  clearPrayerSession: () => Promise<void>;
+  clearPrayerSession: (mode?: PrayerCompanionMode) => Promise<void>;
 
-  startEucharisticFast: (durationMinutes: number, notifyOnComplete?: boolean) => Promise<EucharisticFastState>;
+  toggleBookmarkDevotion: (
+    input: UpsertBookmarkedDevotionInput,
+  ) => Promise<{ bookmarked: boolean; item?: BookmarkedDevotion }>;
+  saveBookmarkedDevotion: (
+    input: UpsertBookmarkedDevotionInput,
+  ) => Promise<BookmarkedDevotion>;
+  updateBookmarkSchedule: (
+    id: string,
+    schedule: DevotionSchedule | undefined,
+  ) => Promise<void>;
+  removeBookmarkWithUndo: (id: string) => Promise<void>;
+  isDevotionBookmarked: (kind: DevotionBookmarkKind, targetId: string) => boolean;
+  getBookmarkedDevotion: (
+    kind: DevotionBookmarkKind,
+    targetId: string,
+  ) => BookmarkedDevotion | undefined;
+
+  setStationsIndex: (index: number) => Promise<void>;
+  saveLectioDraft: (draft: LectioDraft) => Promise<void>;
+  clearLectioDraft: () => Promise<void>;
+
+  startEucharisticFast: (
+    durationMinutes: number,
+    notifyOnComplete?: boolean,
+  ) => Promise<EucharisticFastState>;
+  planBackwardEucharisticFast: (
+    input: PlanBackwardEucharisticFastInput,
+  ) => Promise<EucharisticFastState>;
+  updateEucharisticFastAlerts: (patch: {
+    notifyBeforeFastStarts?: boolean;
+    notifyOnFastStart?: boolean;
+    notifyOnComplete?: boolean;
+  }) => Promise<void>;
   clearEucharisticFast: () => Promise<void>;
 
   setActiveVirtue: (virtueId: string, intentionNote?: string) => Promise<void>;
@@ -190,9 +250,17 @@ export interface AppStoreContextValue {
   ) => Promise<PrayerIntention>;
   deletePrayerIntentionWithUndo: (id: string) => Promise<void>;
 
-  startNovena: (presetId: string, title: string, intention?: string, reminderEnabled?: boolean) => Promise<NovenaRecord>;
+  startNovena: (
+    presetId: string,
+    title: string,
+    intention?: string,
+    reminderEnabled?: boolean,
+    reminderTime?: ReminderTime,
+  ) => Promise<NovenaRecord>;
   markNovenaDayComplete: (id: string, dayNumber?: number) => Promise<void>;
+  toggleNovenaDay: (id: string, dayNumber: number) => Promise<void>;
   toggleNovenaReminder: (id: string, enabled: boolean) => Promise<void>;
+  updateNovenaReminderTime: (id: string, time: ReminderTime) => Promise<void>;
   deleteNovenaWithUndo: (id: string) => Promise<void>;
 
   saveCustomMissalNote: (riteId: LiturgicalRiteId, sectionId: string, text: string) => Promise<void>;
@@ -221,6 +289,10 @@ const createEmptySnapshot = (): AppDataSnapshot => ({
   habitualSinsNote: "",
   temptationLogs: [],
   prayerSession: null,
+  prayerSessionsByMode: {},
+  bookmarkedDevotions: [],
+  stationsIndex: 0,
+  lectioDraft: null,
   eucharisticFast: null,
   virtueFocus: null,
   parishSchedules: [],
@@ -233,10 +305,30 @@ const createEmptySnapshot = (): AppDataSnapshot => ({
     dailyExamenTime: { ...defaultSettings.dailyExamenTime },
     dailyOfficeMorningTime: { ...defaultSettings.dailyOfficeMorningTime },
     dailyOfficeComplineTime: { ...defaultSettings.dailyOfficeComplineTime },
+    angelusBells: {
+      enabled: defaultSettings.angelusBells.enabled,
+      morning: {
+        enabled: defaultSettings.angelusBells.morning.enabled,
+        time: { ...defaultSettings.angelusBells.morning.time },
+      },
+      noon: {
+        enabled: defaultSettings.angelusBells.noon.enabled,
+        time: { ...defaultSettings.angelusBells.noon.time },
+      },
+      evening: {
+        enabled: defaultSettings.angelusBells.evening.enabled,
+        time: { ...defaultSettings.angelusBells.evening.time },
+      },
+    },
+    fastingReminderTime: { ...defaultSettings.fastingReminderTime },
+    holyDayReminderTime: { ...defaultSettings.holyDayReminderTime },
   },
 });
 
 const NOTIFICATION_SETTING_KEYS: Array<keyof SettingsState> = [
+  "riteId",
+  "calendarConfig",
+  "kidModeEnabled",
   "confessionReminderEnabled",
   "confessionCadenceDays",
   "graveSinReminderEnabled",
@@ -246,6 +338,18 @@ const NOTIFICATION_SETTING_KEYS: Array<keyof SettingsState> = [
   "dailyOfficeReminderEnabled",
   "dailyOfficeMorningTime",
   "dailyOfficeComplineTime",
+  "angelusBells",
+  "fastingReminderEnabled",
+  "fastingReminderEveEnabled",
+  "fastingReminderTime",
+  "includeVoluntaryFastingReminders",
+  "holyDayReminderEnabled",
+  "holyDayReminderEveEnabled",
+  "holyDayReminderTime",
+  "firstFridayReminderEnabled",
+  "firstSaturdayReminderEnabled",
+  "sundayVigilReminderEnabled",
+  "sundayMorningReminderEnabled",
   "discreetNotifications",
 ];
 
@@ -270,22 +374,46 @@ function reinsertById<T extends { id: string }>(
 }
 
 function computeNotificationFlags(data: AppDataSnapshot) {
-  const hasUnresolvedGraveSin =
-    data.graveSinEvents.some((event) => !event.resolved) ||
-    data.sinList.some((sin) => isGraveSeverity(sin.severity));
-  const hasPendingPenance = data.penances.some((penance) => !penance.completed);
-  const hasActiveNovenaReminder = data.novenas.some(
+  const unresolvedGraveEvents = data.graveSinEvents.filter((event) => !event.resolved);
+  const graveSins = data.sinList.filter((sin) => isGraveSeverity(sin.severity));
+  const hasUnresolvedGraveSin = unresolvedGraveEvents.length > 0 || graveSins.length > 0;
+
+  const graveTimestamps = [
+    ...unresolvedGraveEvents.map((e) => e.timestamp),
+    ...graveSins.map((s) => s.timestamp),
+  ].filter(Boolean);
+  const earliestUnresolvedGraveAt =
+    graveTimestamps.length > 0
+      ? graveTimestamps.reduce((a, b) => (a < b ? a : b))
+      : null;
+
+  const pendingPenances = data.penances.filter((penance) => !penance.completed);
+  const hasPendingPenance = pendingPenances.length > 0;
+  const earliestPendingPenanceAt =
+    pendingPenances.length > 0
+      ? pendingPenances
+          .map((p) => p.confessionDate)
+          .filter(Boolean)
+          .reduce((a, b) => (a < b ? a : b), pendingPenances[0].confessionDate)
+      : null;
+
+  const activeNovenaWithReminder = data.novenas.find(
     (novena) => novena.reminderEnabled && !novena.completedAt,
   );
+  const hasActiveNovenaReminder = Boolean(activeNovenaWithReminder);
 
   return {
     settings: data.settings,
     lastConfessionDate: data.lastConfessionDate,
     hasUnresolvedGraveSin,
     hasPendingPenance,
+    earliestUnresolvedGraveAt,
+    earliestPendingPenanceAt,
     eucharisticFast: data.eucharisticFast,
     parishSchedules: data.parishSchedules,
     hasActiveNovenaReminder,
+    novenaReminderTime: activeNovenaWithReminder?.reminderTime,
+    bookmarkedDevotions: data.bookmarkedDevotions,
   };
 }
 
@@ -303,6 +431,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const latestHabitualNoteRef = useRef<string>("");
   const prayerSessionWriteQueueRef = useRef<Promise<void>>(Promise.resolve());
   const latestPrayerSessionRef = useRef<PersistedPrayerSession | null>(null);
+  const latestPrayerSessionsByModeRef = useRef<
+    Partial<Record<PrayerCompanionMode, PersistedPrayerSession>>
+  >({});
+  const lastSyncedDateKeyRef = useRef<string>(getLocalDateKey());
 
   const commitState = useCallback(
     (updater: (prev: AppDataSnapshot) => AppDataSnapshot): AppDataSnapshot => {
@@ -399,6 +531,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           habitualSinsNote,
           temptationLogs,
           prayerSession,
+          prayerSessionsByMode,
+          bookmarkedDevotions,
+          stationsIndex,
+          lectioDraft,
           eucharisticFast,
           virtueFocus,
           parishSchedules,
@@ -419,6 +555,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           storage.get<string>(storageKeys.habitualSins, ""),
           storage.get<TemptationLog[]>(storageKeys.temptationLogs, []),
           storage.get<PersistedPrayerSession | null>(storageKeys.prayerSession, null),
+          storage.get<Partial<Record<PrayerCompanionMode, PersistedPrayerSession>>>(
+            storageKeys.prayerSessionsByMode,
+            {},
+          ),
+          storage.get<BookmarkedDevotion[]>(storageKeys.bookmarkedDevotions, []),
+          storage.get<number>(storageKeys.stationsIndex, 0),
+          storage.get<LectioDraft | null>(storageKeys.lectioDraft, null),
           storage.get<EucharisticFastState | null>(storageKeys.eucharisticFast, null),
           storage.get<VirtueFocusState | null>(storageKeys.virtueFocus, null),
           storage.get<ParishConfessionSlot[]>(storageKeys.parishSchedules, []),
@@ -438,6 +581,25 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           hasKidModePin: pinConfigured,
         };
 
+        const safePrayerSession =
+          prayerSession && typeof prayerSession === "object" ? prayerSession : null;
+        const safeByMode: Partial<Record<PrayerCompanionMode, PersistedPrayerSession>> =
+          prayerSessionsByMode && typeof prayerSessionsByMode === "object"
+            ? { ...prayerSessionsByMode }
+            : {};
+        if (safePrayerSession && !safeByMode[safePrayerSession.mode]) {
+          safeByMode[safePrayerSession.mode] = safePrayerSession;
+        }
+
+        const safeEucharisticFast: EucharisticFastState | null =
+          eucharisticFast && typeof eucharisticFast === "object"
+            ? {
+                ...eucharisticFast,
+                fastStartAt: eucharisticFast.fastStartAt || eucharisticFast.startedAt,
+                startedAt: eucharisticFast.startedAt || eucharisticFast.fastStartAt,
+              }
+            : null;
+
         const hydrated: AppDataSnapshot = {
           lastConfessionDate,
           sinList: Array.isArray(sinList) ? sinList : [],
@@ -451,9 +613,18 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           examenDraft,
           habitualSinsNote: typeof habitualSinsNote === "string" ? habitualSinsNote : "",
           temptationLogs: Array.isArray(temptationLogs) ? temptationLogs : [],
-          prayerSession: prayerSession && typeof prayerSession === "object" ? prayerSession : null,
-          eucharisticFast:
-            eucharisticFast && typeof eucharisticFast === "object" ? eucharisticFast : null,
+          prayerSession: safePrayerSession,
+          prayerSessionsByMode: safeByMode,
+          bookmarkedDevotions: Array.isArray(bookmarkedDevotions)
+            ? bookmarkedDevotions
+            : [],
+          stationsIndex:
+            typeof stationsIndex === "number" && Number.isFinite(stationsIndex)
+              ? Math.max(0, Math.min(13, Math.floor(stationsIndex)))
+              : 0,
+          lectioDraft:
+            lectioDraft && typeof lectioDraft === "object" ? lectioDraft : null,
+          eucharisticFast: safeEucharisticFast,
           virtueFocus: virtueFocus && typeof virtueFocus === "object" ? virtueFocus : null,
           parishSchedules: Array.isArray(parishSchedules) ? parishSchedules : [],
           prayerIntentions: Array.isArray(prayerIntentions) ? prayerIntentions : [],
@@ -464,6 +635,8 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
         latestHabitualNoteRef.current = hydrated.habitualSinsNote;
         latestPrayerSessionRef.current = hydrated.prayerSession;
+        latestPrayerSessionsByModeRef.current = hydrated.prayerSessionsByMode;
+        lastSyncedDateKeyRef.current = getLocalDateKey();
         stateRef.current = hydrated;
         setSnapshot(hydrated);
         setIsHydrated(true);
@@ -488,6 +661,24 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       }
     };
   }, []);
+
+  // Re-sync rolling calendar-driven notifications (Fasting, Holy Days, Angelus Easter transition, Monthly bookmarks)
+  // whenever the app returns to foreground on a new local calendar day.
+  useEffect(() => {
+    if (!isHydrated || Platform.OS === "web") {
+      return;
+    }
+    const sub = AppState.addEventListener("change", (nextState) => {
+      if (nextState === "active") {
+        const todayKey = getLocalDateKey();
+        if (todayKey !== lastSyncedDateKeyRef.current) {
+          lastSyncedDateKeyRef.current = todayKey;
+          void syncAllNotifications(computeNotificationFlags(stateRef.current));
+        }
+      }
+    });
+    return () => sub.remove();
+  }, [isHydrated]);
 
   // ─── Confession List (Sins) ────────────────────────────────────────────────
 
@@ -1273,28 +1464,38 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     await storage.remove(storageKeys.examenDraft);
   }, [commitState]);
 
-  // ─── Prayer Companion Session Persistence ──────────────────────────────────
+  // ─── Prayer Companion Session Persistence (Per-Chaplet + Active) ───────────
 
   const savePrayerSession = useCallback(
     async (session: PersistedPrayerSession): Promise<void> => {
       const generation = wipeGenerationRef.current;
       latestPrayerSessionRef.current = session;
+      const nextByMode: Partial<Record<PrayerCompanionMode, PersistedPrayerSession>> = {
+        ...latestPrayerSessionsByModeRef.current,
+        [session.mode]: session,
+      };
+      latestPrayerSessionsByModeRef.current = nextByMode;
+
       commitState((prev) => ({
         ...prev,
         prayerSession: session,
+        prayerSessionsByMode: nextByMode,
       }));
 
       const nextWrite = prayerSessionWriteQueueRef.current
         .catch(() => undefined)
-        .then(() => {
+        .then(async () => {
           if (wipeGenerationRef.current !== generation) {
             return;
           }
           const latest = latestPrayerSessionRef.current;
-          if (!latest) {
-            return storage.remove(storageKeys.prayerSession);
-          }
-          return storage.set(storageKeys.prayerSession, latest);
+          const latestMap = latestPrayerSessionsByModeRef.current;
+          await Promise.all([
+            latest
+              ? storage.set(storageKeys.prayerSession, latest)
+              : storage.remove(storageKeys.prayerSession),
+            storage.set(storageKeys.prayerSessionsByMode, latestMap),
+          ]);
         });
       prayerSessionWriteQueueRef.current = nextWrite;
       await nextWrite;
@@ -1302,33 +1503,209 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [commitState],
   );
 
-  const clearPrayerSession = useCallback(async (): Promise<void> => {
-    const generation = wipeGenerationRef.current;
-    latestPrayerSessionRef.current = null;
+  const clearPrayerSession = useCallback(
+    async (mode?: PrayerCompanionMode): Promise<void> => {
+      const generation = wipeGenerationRef.current;
+      const targetMode = mode ?? latestPrayerSessionRef.current?.mode;
+      const nextByMode = { ...latestPrayerSessionsByModeRef.current };
+      if (targetMode) {
+        delete nextByMode[targetMode];
+      } else {
+        for (const key of Object.keys(nextByMode) as PrayerCompanionMode[]) {
+          delete nextByMode[key];
+        }
+      }
+      latestPrayerSessionsByModeRef.current = nextByMode;
+
+      if (!mode || latestPrayerSessionRef.current?.mode === mode) {
+        latestPrayerSessionRef.current = null;
+      }
+
+      commitState((prev) => ({
+        ...prev,
+        prayerSession:
+          !mode || prev.prayerSession?.mode === mode ? null : prev.prayerSession,
+        prayerSessionsByMode: nextByMode,
+      }));
+
+      const nextWrite = prayerSessionWriteQueueRef.current
+        .catch(() => undefined)
+        .then(async () => {
+          if (wipeGenerationRef.current !== generation) {
+            return;
+          }
+          await Promise.all([
+            latestPrayerSessionRef.current
+              ? storage.set(storageKeys.prayerSession, latestPrayerSessionRef.current)
+              : storage.remove(storageKeys.prayerSession),
+            storage.set(storageKeys.prayerSessionsByMode, latestPrayerSessionsByModeRef.current),
+          ]);
+        });
+      prayerSessionWriteQueueRef.current = nextWrite;
+      await nextWrite;
+    },
+    [commitState],
+  );
+
+  // ─── Bookmarked Devotions & Flexible Reminder Schedules ────────────────────
+
+  const isDevotionBookmarked = useCallback(
+    (kind: DevotionBookmarkKind, targetId: string): boolean =>
+      stateRef.current.bookmarkedDevotions.some(
+        (b) => b.kind === kind && b.targetId === targetId,
+      ),
+    [],
+  );
+
+  const getBookmarkedDevotion = useCallback(
+    (kind: DevotionBookmarkKind, targetId: string): BookmarkedDevotion | undefined =>
+      stateRef.current.bookmarkedDevotions.find(
+        (b) => b.kind === kind && b.targetId === targetId,
+      ),
+    [],
+  );
+
+  const saveBookmarkedDevotion = useCallback(
+    async (input: UpsertBookmarkedDevotionInput): Promise<BookmarkedDevotion> => {
+      const existing = stateRef.current.bookmarkedDevotions.find(
+        (b) => b.kind === input.kind && b.targetId === input.targetId,
+      );
+      const item: BookmarkedDevotion = existing
+        ? {
+            ...existing,
+            title: input.title.trim(),
+            subtitle: input.subtitle?.trim() || existing.subtitle,
+            schedule: input.schedule !== undefined ? input.schedule : existing.schedule,
+          }
+        : {
+            id: createId("bmk"),
+            kind: input.kind,
+            targetId: input.targetId,
+            title: input.title.trim(),
+            subtitle: input.subtitle?.trim() || undefined,
+            createdAt: new Date().toISOString(),
+            schedule: input.schedule,
+          };
+
+      const next = commitState((prev) => ({
+        ...prev,
+        bookmarkedDevotions: existing
+          ? prev.bookmarkedDevotions.map((b) => (b.id === existing.id ? item : b))
+          : [item, ...prev.bookmarkedDevotions],
+      }));
+
+      await storage.set(storageKeys.bookmarkedDevotions, next.bookmarkedDevotions);
+      await syncAllNotifications(computeNotificationFlags(next));
+      return item;
+    },
+    [commitState],
+  );
+
+  const toggleBookmarkDevotion = useCallback(
+    async (
+      input: UpsertBookmarkedDevotionInput,
+    ): Promise<{ bookmarked: boolean; item?: BookmarkedDevotion }> => {
+      const existing = stateRef.current.bookmarkedDevotions.find(
+        (b) => b.kind === input.kind && b.targetId === input.targetId,
+      );
+      if (existing) {
+        const next = commitState((prev) => ({
+          ...prev,
+          bookmarkedDevotions: prev.bookmarkedDevotions.filter(
+            (b) => b.id !== existing.id,
+          ),
+        }));
+        await storage.set(storageKeys.bookmarkedDevotions, next.bookmarkedDevotions);
+        await syncAllNotifications(computeNotificationFlags(next));
+        return { bookmarked: false };
+      }
+      const created = await saveBookmarkedDevotion(input);
+      return { bookmarked: true, item: created };
+    },
+    [commitState, saveBookmarkedDevotion],
+  );
+
+  const updateBookmarkSchedule = useCallback(
+    async (id: string, schedule: DevotionSchedule | undefined): Promise<void> => {
+      const next = commitState((prev) => ({
+        ...prev,
+        bookmarkedDevotions: prev.bookmarkedDevotions.map((b) =>
+          b.id === id ? { ...b, schedule } : b,
+        ),
+      }));
+      await storage.set(storageKeys.bookmarkedDevotions, next.bookmarkedDevotions);
+      await syncAllNotifications(computeNotificationFlags(next));
+    },
+    [commitState],
+  );
+
+  const removeBookmarkWithUndo = useCallback(
+    async (id: string): Promise<void> => {
+      const prevBookmarks = stateRef.current.bookmarkedDevotions;
+      const removedIndex = prevBookmarks.findIndex((b) => b.id === id);
+      if (removedIndex === -1) {
+        return;
+      }
+      const removed = prevBookmarks[removedIndex];
+
+      const next = commitState((prev) => ({
+        ...prev,
+        bookmarkedDevotions: prev.bookmarkedDevotions.filter((b) => b.id !== id),
+      }));
+      await storage.set(storageKeys.bookmarkedDevotions, next.bookmarkedDevotions);
+      await syncAllNotifications(computeNotificationFlags(next));
+
+      showToast("Removed from saved devotions", () => {
+        const restored = commitState((curr) => ({
+          ...curr,
+          bookmarkedDevotions: reinsertById(
+            curr.bookmarkedDevotions,
+            removed,
+            removedIndex,
+          ),
+        }));
+        void storage
+          .set(storageKeys.bookmarkedDevotions, restored.bookmarkedDevotions)
+          .then(() => syncAllNotifications(computeNotificationFlags(restored)));
+      });
+    },
+    [commitState, showToast],
+  );
+
+  // ─── Stations & Lectio Divina Draft Persistence ────────────────────────────
+
+  const setStationsIndex = useCallback(
+    async (index: number): Promise<void> => {
+      const clamped = Math.max(0, Math.min(13, Math.floor(index)));
+      commitState((prev) => ({
+        ...prev,
+        stationsIndex: clamped,
+      }));
+      await storage.set(storageKeys.stationsIndex, clamped);
+    },
+    [commitState],
+  );
+
+  const saveLectioDraft = useCallback(
+    async (draft: LectioDraft): Promise<void> => {
+      commitState((prev) => ({
+        ...prev,
+        lectioDraft: draft,
+      }));
+      await storage.set(storageKeys.lectioDraft, draft);
+    },
+    [commitState],
+  );
+
+  const clearLectioDraft = useCallback(async (): Promise<void> => {
     commitState((prev) => ({
       ...prev,
-      prayerSession: null,
+      lectioDraft: null,
     }));
-
-    const nextWrite = prayerSessionWriteQueueRef.current
-      .catch(() => undefined)
-      .then(() => {
-        if (wipeGenerationRef.current !== generation) {
-          return;
-        }
-        if (latestPrayerSessionRef.current) {
-          return storage.set(
-            storageKeys.prayerSession,
-            latestPrayerSessionRef.current,
-          );
-        }
-        return storage.remove(storageKeys.prayerSession);
-      });
-    prayerSessionWriteQueueRef.current = nextWrite;
-    await nextWrite;
+    await storage.remove(storageKeys.lectioDraft);
   }, [commitState]);
 
-  // ─── Eucharistic Fast Timer (Wall-Clock Based) ─────────────────────────────
+  // ─── Eucharistic Fast Planner (Backwards from Mass + Start Now) ────────────
 
   const startEucharisticFast = useCallback(
     async (
@@ -1337,11 +1714,16 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     ): Promise<EucharisticFastState> => {
       const safeDuration = Math.max(15, Math.min(720, Math.round(durationMinutes)));
       const now = new Date();
+      const nowIso = now.toISOString();
       const target = new Date(now.getTime() + safeDuration * 60 * 1000);
       const fast: EucharisticFastState = {
-        startedAt: now.toISOString(),
+        mode: "start_now",
+        fastStartAt: nowIso,
+        startedAt: nowIso,
         durationMinutes: safeDuration,
         targetCommunionAt: target.toISOString(),
+        notifyBeforeFastStarts: false,
+        notifyOnFastStart: false,
         notifyOnComplete,
       };
 
@@ -1352,6 +1734,63 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       await storage.set(storageKeys.eucharisticFast, fast);
       await syncAllNotifications(computeNotificationFlags(next));
       return fast;
+    },
+    [commitState],
+  );
+
+  const planBackwardEucharisticFast = useCallback(
+    async (
+      input: PlanBackwardEucharisticFastInput,
+    ): Promise<EucharisticFastState> => {
+      const safeDuration = Math.max(15, Math.min(720, Math.round(input.durationMinutes)));
+      const fast = buildBackwardEucharisticFast({
+        targetCommunionAt: input.targetCommunionAt,
+        durationMinutes: safeDuration,
+        plannedMassAt: input.plannedMassAt,
+        notifyBeforeFastStarts: input.notifyBeforeFastStarts ?? true,
+        notifyOnFastStart: input.notifyOnFastStart ?? true,
+        notifyOnComplete: input.notifyOnComplete ?? true,
+      });
+
+      const next = commitState((prev) => ({
+        ...prev,
+        eucharisticFast: fast,
+      }));
+      await storage.set(storageKeys.eucharisticFast, fast);
+      await syncAllNotifications(computeNotificationFlags(next));
+      return fast;
+    },
+    [commitState],
+  );
+
+  const updateEucharisticFastAlerts = useCallback(
+    async (patch: {
+      notifyBeforeFastStarts?: boolean;
+      notifyOnFastStart?: boolean;
+      notifyOnComplete?: boolean;
+    }): Promise<void> => {
+      const current = stateRef.current.eucharisticFast;
+      if (!current) {
+        return;
+      }
+      const updated: EucharisticFastState = {
+        ...current,
+        ...(patch.notifyBeforeFastStarts !== undefined
+          ? { notifyBeforeFastStarts: patch.notifyBeforeFastStarts }
+          : {}),
+        ...(patch.notifyOnFastStart !== undefined
+          ? { notifyOnFastStart: patch.notifyOnFastStart }
+          : {}),
+        ...(patch.notifyOnComplete !== undefined
+          ? { notifyOnComplete: patch.notifyOnComplete }
+          : {}),
+      };
+      const next = commitState((prev) => ({
+        ...prev,
+        eucharisticFast: updated,
+      }));
+      await storage.set(storageKeys.eucharisticFast, updated);
+      await syncAllNotifications(computeNotificationFlags(next));
     },
     [commitState],
   );
@@ -1448,18 +1887,20 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     await storage.remove(storageKeys.virtueFocus);
   }, [commitState]);
 
-  // ─── Local Parish Confession Schedule ──────────────────────────────────────
+  // ─── Local Parish Confession & Mass Schedule ───────────────────────────────
 
   const saveParishSlot = useCallback(
     async (input: NewParishSlotInput): Promise<ParishConfessionSlot> => {
       const slot: ParishConfessionSlot = {
         id: input.id ?? createId("parish"),
+        kind: input.kind ?? "confession",
         parishName: input.parishName.trim() || "My Parish",
         dayOfWeek: input.dayOfWeek,
         startHour: input.startHour,
         startMinute: input.startMinute,
         endHour: input.endHour,
         endMinute: input.endMinute,
+        reminderLeadMinutes: input.reminderLeadMinutes ?? 30,
         note: input.note?.trim() || undefined,
         reminderEnabled: Boolean(input.reminderEnabled),
       };
@@ -1471,7 +1912,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           : [...prev.parishSchedules, slot];
         return {
           ...prev,
-          parishSchedules: updated.slice(0, 6),
+          parishSchedules: updated.slice(0, 12),
         };
       });
 
@@ -1582,6 +2023,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       title: string,
       intention?: string,
       reminderEnabled = false,
+      reminderTime?: ReminderTime,
     ): Promise<NovenaRecord> => {
       const novena: NovenaRecord = {
         id: createId("novena"),
@@ -1592,6 +2034,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
         completedDays: [],
         startedAt: new Date().toISOString(),
         reminderEnabled,
+        reminderTime: reminderTime ?? { hour: 9, minute: 0 },
       };
 
       const next = commitState((prev) => ({
@@ -1642,12 +2085,67 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [commitState],
   );
 
+  const toggleNovenaDay = useCallback(
+    async (id: string, dayNumber: number): Promise<void> => {
+      const todayKey = getLocalDateKey();
+      const nowIso = new Date().toISOString();
+      const targetDay = Math.max(1, Math.min(9, Math.floor(dayNumber)));
+
+      const next = commitState((prev) => ({
+        ...prev,
+        novenas: prev.novenas.map((novena) => {
+          if (novena.id !== id) {
+            return novena;
+          }
+          const completedSet = new Set<number>(novena.completedDays);
+          const wasDone = completedSet.has(targetDay);
+          if (wasDone) {
+            completedSet.delete(targetDay);
+          } else {
+            completedSet.add(targetDay);
+          }
+          const completedDays = Array.from(completedSet).sort((a, b) => a - b);
+          const isFinished = completedDays.length >= 9;
+          const nextDay = isFinished
+            ? 9
+            : ([1, 2, 3, 4, 5, 6, 7, 8, 9].find((d) => !completedSet.has(d)) ?? 9);
+
+          return {
+            ...novena,
+            completedDays,
+            currentDay: nextDay,
+            lastPrayedDate: wasDone ? novena.lastPrayedDate : todayKey,
+            completedAt: isFinished ? (novena.completedAt ?? nowIso) : undefined,
+          };
+        }),
+      }));
+
+      await storage.set(storageKeys.novenas, next.novenas);
+      await syncAllNotifications(computeNotificationFlags(next));
+    },
+    [commitState],
+  );
+
   const toggleNovenaReminder = useCallback(
     async (id: string, enabled: boolean): Promise<void> => {
       const next = commitState((prev) => ({
         ...prev,
         novenas: prev.novenas.map((novena) =>
           novena.id === id ? { ...novena, reminderEnabled: enabled } : novena,
+        ),
+      }));
+      await storage.set(storageKeys.novenas, next.novenas);
+      await syncAllNotifications(computeNotificationFlags(next));
+    },
+    [commitState],
+  );
+
+  const updateNovenaReminderTime = useCallback(
+    async (id: string, time: ReminderTime): Promise<void> => {
+      const next = commitState((prev) => ({
+        ...prev,
+        novenas: prev.novenas.map((novena) =>
+          novena.id === id ? { ...novena, reminderTime: { ...time } } : novena,
         ),
       }));
       await storage.set(storageKeys.novenas, next.novenas);
@@ -1774,6 +2272,29 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           dailyOfficeComplineTime: partial.dailyOfficeComplineTime
             ? { ...partial.dailyOfficeComplineTime }
             : prev.settings.dailyOfficeComplineTime,
+          angelusBells: partial.angelusBells
+            ? {
+                enabled: partial.angelusBells.enabled,
+                morning: {
+                  enabled: partial.angelusBells.morning.enabled,
+                  time: { ...partial.angelusBells.morning.time },
+                },
+                noon: {
+                  enabled: partial.angelusBells.noon.enabled,
+                  time: { ...partial.angelusBells.noon.time },
+                },
+                evening: {
+                  enabled: partial.angelusBells.evening.enabled,
+                  time: { ...partial.angelusBells.evening.time },
+                },
+              }
+            : prev.settings.angelusBells,
+          fastingReminderTime: partial.fastingReminderTime
+            ? { ...partial.fastingReminderTime }
+            : prev.settings.fastingReminderTime,
+          holyDayReminderTime: partial.holyDayReminderTime
+            ? { ...partial.holyDayReminderTime }
+            : prev.settings.holyDayReminderTime,
         },
       }));
 
@@ -1875,9 +2396,15 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           break;
         }
         case "devotions": {
+          latestPrayerSessionRef.current = null;
+          latestPrayerSessionsByModeRef.current = {};
           const next = commitState((prev) => ({
             ...prev,
             prayerSession: null,
+            prayerSessionsByMode: {},
+            bookmarkedDevotions: [],
+            stationsIndex: 0,
+            lectioDraft: null,
             eucharisticFast: null,
             virtueFocus: null,
             parishSchedules: [],
@@ -1887,6 +2414,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           }));
           await Promise.all([
             storage.remove(storageKeys.prayerSession),
+            storage.set(storageKeys.prayerSessionsByMode, {}),
+            storage.set(storageKeys.bookmarkedDevotions, []),
+            storage.set(storageKeys.stationsIndex, 0),
+            storage.remove(storageKeys.lectioDraft),
             storage.remove(storageKeys.eucharisticFast),
             storage.remove(storageKeys.virtueFocus),
             storage.set(storageKeys.parishSchedules, []),
@@ -1907,6 +2438,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     wipeGenerationRef.current += 1;
     latestHabitualNoteRef.current = "";
     latestPrayerSessionRef.current = null;
+    latestPrayerSessionsByModeRef.current = {};
 
     await Promise.all([
       habitualWriteQueueRef.current.catch(() => undefined),
@@ -1956,6 +2488,10 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       habitualSinsNote: snapshot.habitualSinsNote,
       temptationLogs: snapshot.temptationLogs,
       prayerSession: snapshot.prayerSession,
+      prayerSessionsByMode: snapshot.prayerSessionsByMode,
+      bookmarkedDevotions: snapshot.bookmarkedDevotions,
+      stationsIndex: snapshot.stationsIndex,
+      lectioDraft: snapshot.lectioDraft,
       eucharisticFast: snapshot.eucharisticFast,
       virtueFocus: snapshot.virtueFocus,
       parishSchedules: snapshot.parishSchedules,
@@ -1997,7 +2533,20 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       savePrayerSession,
       clearPrayerSession,
 
+      toggleBookmarkDevotion,
+      saveBookmarkedDevotion,
+      updateBookmarkSchedule,
+      removeBookmarkWithUndo,
+      isDevotionBookmarked,
+      getBookmarkedDevotion,
+
+      setStationsIndex,
+      saveLectioDraft,
+      clearLectioDraft,
+
       startEucharisticFast,
+      planBackwardEucharisticFast,
+      updateEucharisticFastAlerts,
       clearEucharisticFast,
 
       setActiveVirtue,
@@ -2013,7 +2562,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
       startNovena,
       markNovenaDayComplete,
+      toggleNovenaDay,
       toggleNovenaReminder,
+      updateNovenaReminderTime,
       deleteNovenaWithUndo,
 
       saveCustomMissalNote,
@@ -2057,7 +2608,18 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       clearExamenDraft,
       savePrayerSession,
       clearPrayerSession,
+      toggleBookmarkDevotion,
+      saveBookmarkedDevotion,
+      updateBookmarkSchedule,
+      removeBookmarkWithUndo,
+      isDevotionBookmarked,
+      getBookmarkedDevotion,
+      setStationsIndex,
+      saveLectioDraft,
+      clearLectioDraft,
       startEucharisticFast,
+      planBackwardEucharisticFast,
+      updateEucharisticFastAlerts,
       clearEucharisticFast,
       setActiveVirtue,
       renewVirtueIntention,
@@ -2069,7 +2631,9 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       deletePrayerIntentionWithUndo,
       startNovena,
       markNovenaDayComplete,
+      toggleNovenaDay,
       toggleNovenaReminder,
+      updateNovenaReminderTime,
       deleteNovenaWithUndo,
       saveCustomMissalNote,
       deleteCustomMissalNote,

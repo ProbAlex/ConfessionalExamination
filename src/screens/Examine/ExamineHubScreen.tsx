@@ -400,6 +400,29 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
     });
   };
 
+  const primaryPresets = useMemo(
+    () =>
+      presets.filter(
+        (item) => item.preset === "quick" || item.preset === "full" || settings.kidModeEnabled,
+      ),
+    [presets, settings.kidModeEnabled],
+  );
+
+  const secondaryPresets = useMemo(
+    () =>
+      settings.kidModeEnabled
+        ? []
+        : presets.filter(
+            (item) => item.preset !== "quick" && item.preset !== "full",
+          ),
+    [presets, settings.kidModeEnabled],
+  );
+
+  const hasVocationPreset = useMemo(
+    () => secondaryPresets.some((item) => item.showVocationSettingsLink),
+    [secondaryPresets],
+  );
+
   const renderPresetIcon = (preset: ExamenPresetId, isHighlighted?: boolean) => {
     const iconColor = isHighlighted ? colors.accentPrimary : colors.statusGold;
     const iconSize = 20;
@@ -535,6 +558,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
             onPress={() => handleSelectViewMode("checklist")}
             style={({ pressed }) => [
               styles.segmentedOption,
+              settings.kidModeEnabled ? styles.kidTouchTarget : null,
               settings.defaultExamenView === "checklist"
                 ? {
                     backgroundColor: colors.bgSurface,
@@ -580,6 +604,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
             onPress={() => handleSelectViewMode("cards")}
             style={({ pressed }) => [
               styles.segmentedOption,
+              settings.kidModeEnabled ? styles.kidTouchTarget : null,
               settings.defaultExamenView === "cards"
                 ? {
                     backgroundColor: colors.bgSurface,
@@ -703,117 +728,231 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
         />
 
         <View style={styles.presetList}>
-          {presets.map((item) => (
-            <View key={item.preset} style={styles.presetItemGroup}>
-              <Card
-                variant={item.highlighted ? "tintedPrimary" : "default"}
-                padding="md"
-                onPress={() => handleStartPreset(item.preset)}
-                accessibilityLabel={`${item.title}, ${item.questionCount} questions, ${item.estimatedMinutes}`}
-                accessibilityHint="Opens examination session"
-              >
-                <View style={styles.presetRow}>
-                  <View
-                    style={[
-                      styles.presetIconMedallion,
-                      {
-                        backgroundColor: item.highlighted
-                          ? colors.bgSurface
-                          : colors.bgTintGold,
-                        borderColor: colors.borderSubtle,
-                      },
-                    ]}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    {renderPresetIcon(item.preset, item.highlighted)}
-                  </View>
-
-                  <View style={styles.presetTextColumn}>
-                    <View style={styles.presetTitleRow}>
-                      <Text
-                        style={[
-                          type.cardTitle,
-                          styles.presetTitle,
-                          { color: colors.textPrimary },
-                        ]}
-                      >
-                        {item.title}
-                      </Text>
-                      {item.highlightBadge ? (
-                        <Badge
-                          label={item.highlightBadge}
-                          tone={item.highlighted ? "primary" : "gold"}
-                        />
-                      ) : null}
-                    </View>
-
-                    <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                      {item.description}
-                    </Text>
-
-                    <View style={styles.presetMetaRow}>
-                      <Text style={[type.caption, { color: colors.textTertiary }]}>
-                        {item.questionCount}{" "}
-                        {item.questionCount === 1 ? "question" : "questions"} ·{" "}
-                        {item.estimatedMinutes}
-                      </Text>
-                      {item.footnote ? (
-                        <Text style={[type.caption, { color: colors.accentPrimary }]}>
-                          · {item.footnote}
-                        </Text>
-                      ) : null}
-                    </View>
-                  </View>
-
-                  <View
-                    style={styles.presetChevron}
-                    accessibilityElementsHidden
-                    importantForAccessibility="no-hide-descendants"
-                  >
-                    <ChevronRight
-                      size={20}
-                      color={colors.textTertiary}
-                      strokeWidth={2.1}
-                    />
-                  </View>
-                </View>
-              </Card>
-
-              {item.showVocationSettingsLink ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel="Customize state of life vocations in Settings"
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    navigation.navigate("Settings");
-                  }}
-                  style={({ pressed }) => [
-                    styles.vocationCustomizeBtn,
+          {primaryPresets.map((item) => (
+            <Card
+              key={item.preset}
+              variant={item.highlighted ? "tintedPrimary" : "default"}
+              padding="md"
+              onPress={() => handleStartPreset(item.preset)}
+              accessibilityLabel={`${item.title}, ${item.questionCount} questions, ${item.estimatedMinutes}`}
+              accessibilityHint="Opens examination session"
+              style={settings.kidModeEnabled ? styles.kidPresetCard : undefined}
+            >
+              <View style={styles.presetRow}>
+                <View
+                  style={[
+                    styles.presetIconMedallion,
                     {
-                      backgroundColor: pressed
-                        ? colors.bgSurfaceSubtle
-                        : "transparent",
-                      opacity: pressed ? 0.78 : 1,
+                      backgroundColor: item.highlighted
+                        ? colors.bgSurface
+                        : colors.bgTintGold,
+                      borderColor: colors.borderSubtle,
                     },
                   ]}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
                 >
-                  <SlidersHorizontal
-                    size={15}
-                    color={colors.accentPrimary}
+                  {renderPresetIcon(item.preset, item.highlighted)}
+                </View>
+
+                <View style={styles.presetTextColumn}>
+                  <View style={styles.presetTitleRow}>
+                    <Text
+                      style={[
+                        type.cardTitle,
+                        styles.presetTitle,
+                        { color: colors.textPrimary },
+                      ]}
+                    >
+                      {item.title}
+                    </Text>
+                    {item.highlightBadge ? (
+                      <Badge
+                        label={item.highlightBadge}
+                        tone={item.highlighted ? "primary" : "gold"}
+                      />
+                    ) : null}
+                  </View>
+
+                  <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                    {item.description}
+                  </Text>
+
+                  <View style={styles.presetMetaRow}>
+                    <Text style={[type.caption, { color: colors.textTertiary }]}>
+                      {item.questionCount}{" "}
+                      {item.questionCount === 1 ? "question" : "questions"} ·{" "}
+                      {item.estimatedMinutes}
+                    </Text>
+                    {item.footnote ? (
+                      <Text style={[type.caption, { color: colors.accentPrimary }]}>
+                        · {item.footnote}
+                      </Text>
+                    ) : null}
+                  </View>
+                </View>
+
+                <View
+                  style={styles.presetChevron}
+                  accessibilityElementsHidden
+                  importantForAccessibility="no-hide-descendants"
+                >
+                  <ChevronRight
+                    size={20}
+                    color={colors.textTertiary}
                     strokeWidth={2.1}
                   />
-                  <Text style={[type.caption, { color: colors.accentPrimary }]}>
-                    {activeAdultVocations.length > 0
-                      ? "Edit active vocations in Settings"
-                      : "Select your state of life in Settings"}
-                  </Text>
-                </Pressable>
-              ) : null}
-            </View>
+                </View>
+              </View>
+            </Card>
           ))}
         </View>
+
+        {secondaryPresets.length > 0 ? (
+          <View style={styles.secondarySection}>
+            <Text
+              accessibilityRole="header"
+              style={[type.caption, { color: colors.textSecondary }]}
+            >
+              MORE EXAMINATION GUIDES
+            </Text>
+
+            <View style={styles.compactGrid}>
+              {secondaryPresets.map((item) => (
+                <Card
+                  key={item.preset}
+                  variant="default"
+                  padding="md"
+                  onPress={() => handleStartPreset(item.preset)}
+                  accessibilityLabel={`${item.title}, ${item.questionCount} questions, ${item.estimatedMinutes}`}
+                  accessibilityHint="Opens examination session"
+                  style={styles.compactTile}
+                >
+                  <View style={styles.compactTileTop}>
+                    <View
+                      style={[
+                        styles.compactIconMedallion,
+                        {
+                          backgroundColor: colors.bgTintGold,
+                          borderColor: colors.borderSubtle,
+                        },
+                      ]}
+                      accessibilityElementsHidden
+                      importantForAccessibility="no-hide-descendants"
+                    >
+                      {renderPresetIcon(item.preset, false)}
+                    </View>
+                    <ChevronRight
+                      size={16}
+                      color={colors.textTertiary}
+                      strokeWidth={2}
+                    />
+                  </View>
+
+                  <Text
+                    numberOfLines={2}
+                    style={[type.bodyStrong, { color: colors.textPrimary }]}
+                  >
+                    {item.title}
+                  </Text>
+
+                  <Text style={[type.caption, { color: colors.textSecondary }]}>
+                    {item.questionCount}{" "}
+                    {item.questionCount === 1 ? "q" : "qs"} · {item.estimatedMinutes}
+                  </Text>
+
+                  {item.highlightBadge ? (
+                    <View style={styles.compactTileBadge}>
+                      <Badge label={item.highlightBadge} tone="gold" />
+                    </View>
+                  ) : item.footnote ? (
+                    <Text
+                      numberOfLines={1}
+                      style={[type.caption, { color: colors.accentPrimary }]}
+                    >
+                      {item.footnote}
+                    </Text>
+                  ) : null}
+                </Card>
+              ))}
+            </View>
+
+            {hasVocationPreset ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Customize state of life vocations in Settings"
+                onPress={() => {
+                  triggerHaptic("selection");
+                  navigation.navigate("Settings");
+                }}
+                style={({ pressed }) => [
+                  styles.vocationCustomizeBtn,
+                  {
+                    backgroundColor: pressed
+                      ? colors.bgSurfaceSubtle
+                      : "transparent",
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <SlidersHorizontal
+                  size={15}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.1}
+                />
+                <Text style={[type.caption, { color: colors.accentPrimary }]}>
+                  {activeAdultVocations.length > 0
+                    ? "Edit active vocations in Settings"
+                    : "Select your state of life in Settings"}
+                </Text>
+              </Pressable>
+            ) : null}
+          </View>
+        ) : null}
       </View>
+
+      {/* Subtle link to Particular Examen & Virtue Focus (hidden in Kid Mode) */}
+      {!settings.kidModeEnabled ? (
+        <Card
+          variant="subtle"
+          padding="md"
+          onPress={() => {
+            triggerHaptic("selection");
+            navigation.navigate("TodayTab", { screen: "Patterns" });
+          }}
+          accessibilityLabel="Open Particular Examen and Virtue Focus"
+          accessibilityHint="Opens virtue focus and temptation patterns screen"
+        >
+          <View style={styles.virtueLinkRow}>
+            <View
+              style={[
+                styles.virtueLinkIcon,
+                {
+                  backgroundColor: colors.bgTintPrimary,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <Compass size={18} color={colors.accentPrimary} strokeWidth={2} />
+            </View>
+            <View style={styles.virtueLinkTextCol}>
+              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                Particular Examen &amp; Virtue Focus
+              </Text>
+              <Text style={[type.caption, { color: colors.textSecondary }]}>
+                Grow steadily in one virtue and note recurring patterns
+              </Text>
+            </View>
+            <ChevronRight
+              size={18}
+              color={colors.textTertiary}
+              strokeWidth={2.1}
+            />
+          </View>
+        </Card>
+      ) : null}
     </Screen>
   );
 }
@@ -922,8 +1061,66 @@ const styles = StyleSheet.create({
   presetList: {
     gap: spacing.md,
   },
-  presetItemGroup: {
+  kidTouchTarget: {
+    minHeight: 56,
+  },
+  kidPresetCard: {
+    minHeight: 88,
+    justifyContent: "center",
+  },
+  secondarySection: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  compactGrid: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  compactTile: {
+    flexBasis: "47%",
+    flexGrow: 1,
+    minHeight: 118,
     gap: spacing.xs,
+  },
+  compactTileTop: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    marginBottom: 2,
+  },
+  compactIconMedallion: {
+    width: 36,
+    height: 36,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  compactTileBadge: {
+    alignSelf: "flex-start",
+    marginTop: 2,
+  },
+  virtueLinkRow: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  virtueLinkIcon: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  virtueLinkTextCol: {
+    flex: 1,
+    gap: 2,
   },
   presetRow: {
     flexDirection: "row",

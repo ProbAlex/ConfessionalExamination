@@ -31,6 +31,8 @@ export interface ResolveFastingParams {
   isByzantineFastFreeWeek?: boolean;
   isByzantineCheesefareWeek?: boolean;
   isByzantineCleanMonday?: boolean;
+  isByzantineParamonyEve?: boolean;
+  byzantineParamonyKind?: "nativity" | "theophany";
   isMaroniteLent?: boolean;
   isMaroniteAshMonday?: boolean;
   isSyroMalabarLent?: boolean;
@@ -41,7 +43,7 @@ export interface ResolveFastingParams {
 function getFridayRegionalNote(region: HolyDaysRegion): string {
   switch (region) {
     case "UK":
-      return "England & Wales (and Scotland) restored Friday abstinence from meat as the normative year-round Friday penance (CIC Can. 1251, 1253).";
+      return "The Bishops' Conference of England & Wales restored Friday abstinence from meat in 2011 as the normative year-round Friday penance (CIC Can. 1251, 1253).";
     case "US":
       return "USCCB (1966 Pastoral Statement) recommends abstaining from meat on Fridays outside Lent, while permitting another voluntary act of penance, prayer, or charity (CIC Can. 1251, 1253).";
     case "CA":
@@ -197,12 +199,15 @@ function resolveByzantineFasting(params: ResolveFastingParams): FastingRuleInfo 
   const {
     date,
     calendarConfig,
+    seasonId,
     isSolemnityOrGreatFeast,
     isGoodFriday,
     isByzantineFastPeriod = "none",
     isByzantineFastFreeWeek = false,
     isByzantineCheesefareWeek = false,
     isByzantineCleanMonday = false,
+    isByzantineParamonyEve = false,
+    byzantineParamonyKind = "nativity",
   } = params;
   const dow = getDayOfWeek(date);
   const isWedOrFri = dow === 3 || dow === 5;
@@ -215,6 +220,22 @@ function resolveByzantineFasting(params: ResolveFastingParams): FastingRuleInfo 
         : calendarConfig.easternParticularLaw === "ruthenian_us"
           ? "Ruthenian Metropolitan Church (US) Particular Law"
           : "CCEO Can. 882 & Eparchial Particular Law";
+
+  if (isByzantineParamonyEve) {
+    const eveName =
+      byzantineParamonyKind === "theophany"
+        ? "Paramony (Eve) of the Holy Theophany"
+        : "Paramony (Eve) of the Nativity of Our Lord";
+    return {
+      level: "strict_fast",
+      label: "Strict Fast (Paramony Eve)",
+      summary: `${eveName} is a strict fast day in the Byzantine Catholic tradition, observed with the Royal Hours and the Vesperal Divine Liturgy of St. Basil.`,
+      canonicalBasis: `CCEO Can. 882; ${lawLabel}`,
+      isBindingObligation: true,
+      isVoluntaryTraditionalObservance: false,
+      exemptionsNote: EASTERN_EXEMPTIONS_SUMMARY,
+    };
+  }
 
   if (isByzantineFastFreeWeek) {
     return {
@@ -258,12 +279,38 @@ function resolveByzantineFasting(params: ResolveFastingParams): FastingRuleInfo 
   }
 
   if (isByzantineFastPeriod === "great_lent") {
-    if (isSolemnityOrGreatFeast) {
+    // Only the 12 Great Feasts permit fish (including Palm Sunday, dow === 0).
+    // Great Monday through Great Saturday NEVER permit fish.
+    if (isSolemnityOrGreatFeast && !(seasonId === "holy_week" && dow !== 0)) {
       return {
         level: "dairy_or_fish_allowed",
         label: "Great Feast Mitigation (Fish, Wine & Oil)",
         summary:
           "Because a Great Feast falls during the Great Fast, fish, wine, and oil are permitted in joy while maintaining abstinence from meat.",
+        canonicalBasis: `CCEO Can. 882; ${lawLabel}`,
+        isBindingObligation: false,
+        isVoluntaryTraditionalObservance: false,
+        exemptionsNote: EASTERN_EXEMPTIONS_SUMMARY,
+      };
+    }
+    if (seasonId === "holy_week" && dow === 4) {
+      return {
+        level: "wine_and_oil",
+        label: "Great Thursday — Fast (Wine & Oil, No Fish)",
+        summary:
+          "Great and Holy Thursday is not among the 12 Great Feasts: meat, dairy, and fish remain excluded during Great Week, with traditional mitigation for wine and oil only (observe your eparchy's particular law).",
+        canonicalBasis: `CCEO Can. 882; ${lawLabel}`,
+        isBindingObligation: false,
+        isVoluntaryTraditionalObservance: false,
+        exemptionsNote: EASTERN_EXEMPTIONS_SUMMARY,
+      };
+    }
+    if (seasonId === "holy_week" && dow === 6) {
+      return {
+        level: "wine_and_oil",
+        label: "Great Saturday — Paschal Fast (No Fish)",
+        summary:
+          "Great and Holy Saturday keeps the solemn Great Week fast in expectation of Pascha (traditionally abstinence from meat, dairy, and fish; wine permitted after the Vesperal Liturgy of St. Basil).",
         canonicalBasis: `CCEO Can. 882; ${lawLabel}`,
         isBindingObligation: false,
         isVoluntaryTraditionalObservance: false,
@@ -572,17 +619,77 @@ export function resolveFastingRule(
   }
 }
 
+export type EucharisticFastPhase =
+  | "inactive"
+  | "before_fast"
+  | "fasting"
+  | "complete";
+
 export interface EucharisticFastStatus {
+  phase: EucharisticFastPhase;
   active: boolean;
   isComplete: boolean;
+  fastStartAt: string | null;
+  targetCommunionAt: string | null;
+  minutesUntilFastStarts: number;
+  secondsUntilFastStarts: number;
   remainingMinutes: number;
   remainingSeconds: number;
   progressRatio: number;
+  headline: string;
   canonicalNote: string;
+}
+
+export interface BuildBackwardEucharisticFastParams {
+  targetCommunionAt: Date;
+  durationMinutes: number;
+  plannedMassAt?: Date;
+  notifyBeforeFastStarts?: boolean;
+  notifyOnFastStart?: boolean;
+  notifyOnComplete?: boolean;
+}
+
+function formatFastDurationShort(totalSeconds: number): string {
+  if (totalSeconds < 60) {
+    return `${Math.max(1, totalSeconds)}s`;
+  }
+  const totalMinutes = Math.floor(totalSeconds / 60);
+  const hours = Math.floor(totalMinutes / 60);
+  const minutes = totalMinutes % 60;
+  if (hours === 0) {
+    return `${minutes}m`;
+  }
+  return minutes === 0 ? `${hours}h` : `${hours}h ${minutes}m`;
+}
+
+/**
+ * Builds a backward-planned Eucharistic fast from an expected Communion time.
+ * Computes fastStartAt = targetCommunionAt - durationMinutes.
+ */
+export function buildBackwardEucharisticFast(
+  params: BuildBackwardEucharisticFastParams,
+): EucharisticFastState {
+  const safeDurationMinutes = Math.max(1, Math.round(params.durationMinutes));
+  const targetMs = params.targetCommunionAt.getTime();
+  const fastStartAt = new Date(targetMs - safeDurationMinutes * 60_000);
+  const fastStartIso = fastStartAt.toISOString();
+
+  return {
+    mode: "plan_for_mass",
+    plannedMassAt: params.plannedMassAt?.toISOString(),
+    fastStartAt: fastStartIso,
+    startedAt: fastStartIso,
+    durationMinutes: safeDurationMinutes,
+    targetCommunionAt: params.targetCommunionAt.toISOString(),
+    notifyBeforeFastStarts: params.notifyBeforeFastStarts ?? true,
+    notifyOnFastStart: params.notifyOnFastStart ?? true,
+    notifyOnComplete: params.notifyOnComplete ?? true,
+  };
 }
 
 /**
  * Computes live Eucharistic fast progress in agreement with CIC Can. 919 and CCEO Can. 713.
+ * Supports both backward-planned ("plan_for_mass") and forward ("start_now") fasts.
  */
 export function computeEucharisticFastStatus(
   fast: EucharisticFastState | null,
@@ -593,45 +700,107 @@ export function computeEucharisticFastStatus(
 
   if (!fast) {
     return {
+      phase: "inactive",
       active: false,
       isComplete: false,
+      fastStartAt: null,
+      targetCommunionAt: null,
+      minutesUntilFastStarts: 0,
+      secondsUntilFastStarts: 0,
       remainingMinutes: 0,
       remainingSeconds: 0,
       progressRatio: 0,
+      headline: "No Eucharistic fast scheduled",
       canonicalNote,
     };
   }
 
-  const startMs = new Date(fast.startedAt).getTime();
+  const startIso = fast.fastStartAt || fast.startedAt;
+  const startMs = new Date(startIso).getTime();
   const targetMs = new Date(fast.targetCommunionAt).getTime();
   const nowMs = now.getTime();
 
   if (Number.isNaN(startMs) || Number.isNaN(targetMs) || targetMs <= startMs) {
     return {
+      phase: "inactive",
       active: false,
       isComplete: false,
+      fastStartAt: null,
+      targetCommunionAt: null,
+      minutesUntilFastStarts: 0,
+      secondsUntilFastStarts: 0,
       remainingMinutes: 0,
       remainingSeconds: 0,
       progressRatio: 0,
+      headline: "No Eucharistic fast scheduled",
       canonicalNote,
     };
   }
 
   const totalMs = targetMs - startMs;
-  const elapsedMs = Math.max(0, nowMs - startMs);
+
+  if (nowMs < startMs) {
+    const untilStartSecTotal = Math.ceil((startMs - nowMs) / 1000);
+    const minutesUntilFastStarts = Math.floor(untilStartSecTotal / 60);
+    const secondsUntilFastStarts = untilStartSecTotal % 60;
+    const remainingSecTotal = Math.ceil((targetMs - nowMs) / 1000);
+    const remainingMinutes = Math.floor(remainingSecTotal / 60);
+    const remainingSeconds = remainingSecTotal % 60;
+
+    return {
+      phase: "before_fast",
+      active: true,
+      isComplete: false,
+      fastStartAt: startIso,
+      targetCommunionAt: fast.targetCommunionAt,
+      minutesUntilFastStarts,
+      secondsUntilFastStarts,
+      remainingMinutes,
+      remainingSeconds,
+      progressRatio: 0,
+      headline: `Fast begins in ${formatFastDurationShort(untilStartSecTotal)}`,
+      canonicalNote,
+    };
+  }
+
   const remainingMs = Math.max(0, targetMs - nowMs);
   const isComplete = remainingMs === 0;
+
+  if (isComplete) {
+    return {
+      phase: "complete",
+      active: true,
+      isComplete: true,
+      fastStartAt: startIso,
+      targetCommunionAt: fast.targetCommunionAt,
+      minutesUntilFastStarts: 0,
+      secondsUntilFastStarts: 0,
+      remainingMinutes: 0,
+      remainingSeconds: 0,
+      progressRatio: 1,
+      headline: "Fast complete — ready for Communion",
+      canonicalNote,
+    };
+  }
+
+  const elapsedMs = Math.max(0, nowMs - startMs);
   const remainingSecondsTotal = Math.ceil(remainingMs / 1000);
   const remainingMinutes = Math.floor(remainingSecondsTotal / 60);
   const remainingSeconds = remainingSecondsTotal % 60;
   const progressRatio = Math.min(1, Math.max(0, elapsedMs / totalMs));
 
   return {
+    phase: "fasting",
     active: true,
-    isComplete,
+    isComplete: false,
+    fastStartAt: startIso,
+    targetCommunionAt: fast.targetCommunionAt,
+    minutesUntilFastStarts: 0,
+    secondsUntilFastStarts: 0,
     remainingMinutes,
     remainingSeconds,
     progressRatio,
+    headline: `Fasting now · ${formatFastDurationShort(remainingSecondsTotal)} left`,
     canonicalNote,
   };
 }

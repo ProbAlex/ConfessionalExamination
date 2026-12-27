@@ -1,4 +1,4 @@
-# Confessitron v3.0 — App Store Connect & Google Play Submission Guide
+# Confessitron v3.1 — App Store Connect & Google Play Submission Guide
 
 ---
 
@@ -10,21 +10,22 @@
 - **Secondary Category:** `Reference`
 - **Bundle ID:** `com.dialalex.confessitron`
 - **Apple App ID (`ascAppId`):** `6852383123`
-- **Version:** `3.0.0`
+- **Version:** `3.1.0`
 - **Privacy Policy URL:** `https://probalex.github.io/ConfessionalExamination/privacy.html`
 - **Support URL:** `https://probalex.github.io/ConfessionalExamination/support.html`
 - **Marketing URL (Optional):** `https://probalex.github.io/ConfessionalExamination/`
 
-### Promotional Text (154 / 170 chars)
-> Prepare for Confession & Mass across 6 Catholic Rites with OLED Booth Mode, Rosary, Chotki, Compline & offline WEB-CE Scripture—100% local on your device.
+### Promotional Text (166 / 170 chars)
+> 6 Catholic Rites, 18 Chaplets & Rosary, 6 Canonical Hours + customizable Angelus Bells, backwards Eucharistic Fast planner & OLED Booth Mode—100% local on device.
 
-### What's New in 3.0.0
-> Confessitron 3.0 expands into a complete, 100% Catholic and 100% local-only sacramental companion:
-> • **6 Authentic Catholic Rites in Full Communion with Rome:** Roman Rite (Ordinary Form), Roman Rite (1962 Traditional Latin Mass), Personal Ordinariate (Divine Worship), Byzantine Catholic, Maronite Catholic, and Syro-Malabar Catholic.
-> • **7 Catholic Spiritual Charisms:** Ignatian, Benedictine, Carmelite, Dominican, Franciscan, Salesian, and Eastern Catholic Hesychast.
-> • **Offline Liturgical Calendar & Pew Mode Follow-Along:** Celebrate Mass, Divine Liturgy, Qurbono, and Qurbana with postures, speaker cues, parallel Latin/Slavonic/Syriac Public Domain texts, and bundled offline World English Bible — Catholic Edition (WEB-CE) Scripture.
-> • **Complete Catholic Devotions Suite:** Interactive Rosary (20-mystery & Traditional 15-mystery cycles), Divine Mercy Chaplet, Chaplet of St. Michael, Byzantine Catholic Chotki (Prayer Rope), 14 Stations of the Cross, Night Prayer (Compline) & Short Hours (Morning Offering, Angelus / *Regina Caeli*), *Lectio Divina* with silent resting timer, Fasting/Abstinence & Eucharistic Fast Timer with exemptions, Calm Anchor temptation rescue modal, Particular Examen & Virtue Growth, Prayer Intentions (Living & Holy Souls) & 9-Day Novenas, and manual Local Parish Confession Times.
-> • **Automatic Upgrade Migration:** Any v2.0 profile migrates seamlessly and privately on-device to its closest Catholic liturgical rite in full communion with Rome.
+### What's New in 3.1.0
+> Confessitron 3.1 brings deeper Catholic devotional richness, clearer navigation, and tradition-aware reminders — 100% local on your device:
+> • **Backwards Eucharistic Fast Planner:** Pick your Mass or Communion time (or tap a saved Parish Mass slot) to compute exactly when to begin fasting, with live countdown phases and optional opt-in heads-up, start, and completion alerts.
+> • **All 6 Canonical Hours + Separated Angelus Bells:** Pray Morning Prayer (Lauds), Daytime Minor Hours (Terce 9 AM, Sext 12 PM, None 3 PM), Evening Prayer (Vespers), and 7-Day Night Prayer (Compline with OLED Sanctuary Mode, authentic Byzantine/Maronite *Soutoro*/Syro-Malabar *Suba'a*) — with **The Angelus / *Regina Caeli*** cleanly separated as a 3× daily Marian devotion with customizable bells (default 6 AM / 12 PM / 6 PM).
+> • **18 Catholic Chaplets & 76 Prayers Treasury:** Expanded from 4 to 18 full adult Catholic chaplets (Holy Rosary, Divine Mercy, St. Michael, Seven Sorrows, Precious Blood, Five Wounds, Sacred Heart, Holy Face, Holy Spirit, Holy Name, St. Joseph, Infant of Prague, St. Jude, St. Anthony, St. Thérèse, Holy Souls, Franciscan Crown, and Byzantine Chotki) plus 76 searchable Catholic prayers and litanies (with St. Michael and Memorare unlocked for all rites) and per-chaplet progress saving.
+> • **Bookmark & Schedule Any Devotion:** Save any chaplet, prayer, canonical hour, Stations, *Lectio Divina*, or Mass follow-along to "My Saved Devotions" and set optional Daily, Weekly, or Monthly local reminders.
+> • **Tradition-Aware Calendar Reminders:** Optional rite- and region-aware reminders for obligatory Fasting & Abstinence, Holy Days of Obligation, First Friday & First Saturday, Sunday Mass prep, and recurring weekly Parish Confession & Mass times.
+> • **Clearer, Less Dense Navigation:** Liturgical Calendar surfaced directly on Home, 2-column Devotions tile grid on Pray, dedicated Fasting & Eucharistic Fast screen, and searchable collapsible accordion sections in Settings — zero features removed.
 
 ### Description
 > Confessitron is a calm, private Catholic companion for preparing for the Sacrament of Reconciliation, following the sacred liturgy, praying classic devotions, and keeping a daily spiritual journal—stored strictly on your iPhone and iPad.
@@ -49,13 +50,15 @@
 > • Bundled offline **World English Bible — Catholic Edition (WEB-CE)** Scripture readings (plus an optional user-initiated browser link to `bible.usccb.org`)
 >
 > **CATHOLIC DEVOTIONS & DAILY LIFE**
-> • Interactive **Rosary** (20-mystery & Traditional 15-mystery cycles), **Divine Mercy Chaplet**, **Chaplet of St. Michael**, and **Byzantine Catholic Chotki** (Prayer Rope) with eyes-closed haptic beads
+> • Interactive **18 Catholic Chaplets & Rosary** (20-mystery & Traditional 15-mystery Rosary, Divine Mercy, St. Michael, Seven Sorrows, Precious Blood, Five Wounds, Sacred Heart, Holy Face, Holy Spirit, Holy Name, St. Joseph, Infant of Prague, St. Jude, St. Anthony, St. Thérèse, Holy Souls, Franciscan Crown, and Byzantine Catholic Chotki) with eyes-closed haptic beads and per-chaplet progress saving
+> • **76 Searchable Catholic Prayers & Litanies** across Acts of Contrition, Litanies, Before/After Mass, Marian, Saints & Angels, Holy Souls, Daily Blessings, and Eastern Catholic prayers
+> • **Bookmark & Schedule Devotions** with optional Daily, Weekly, or Monthly local reminders
 > • **14 Stations of the Cross** with offline Scripture passages and indulgence guidance
-> • **Night Prayer (Compline)** & Short Hours (Morning Offering, Angelus / *Regina Caeli*)
-> • ***Lectio Divina*** guided prayer with a gentle silent resting timer
-> • **Fasting & Eucharistic Fast Timer** (with standard Catholic exemptions)
+> • **All 6 Canonical Hours** (Lauds, Terce, Sext, None, Vespers, 7-Day Compline with OLED Sanctuary Mode and authentic Eastern *Soutoro*/*Suba'a*) plus **The Angelus / *Regina Caeli*** with customizable 3× daily bells
+> • ***Lectio Divina*** guided prayer with persistent drafts and a gentle silent resting timer
+> • **Fasting & Backwards Eucharistic Fast Planner** (pick your Mass/Communion time to calculate when to begin fasting, with standard Catholic exemptions and rite-aware calendar reminders)
 > • **Calm Anchor** ("Need Peace?") temptation rescue modal
-> • **Particular Examen & Virtue Growth**, **Prayer Intentions** (Living & Holy Souls in Purgatory), **9-Day Novenas**, and **Local Parish Confession Times** (entered manually with zero GPS/location access)
+> • **Particular Examen & Virtue Growth**, **Prayer Intentions** (Living & Holy Souls in Purgatory), **9-Day Novenas**, and **Local Parish Confession & Mass Times** (entered manually with zero GPS/location access)
 > • **Spiritual Journal:** St. Ignatius of Loyola's five-step Daily Examen, Discernment of Spirits, Spiritual Direction notes, and local Markdown (`.md`) export
 > • **First Confession Mode:** Gentle preparation for younger penitents configured by a parent or guardian, secured by an optional 4-digit Parent PIN with device biometric/passcode recovery
 >
@@ -66,20 +69,20 @@
 
 ### App Review Notes (Paste into App Store Connect)
 > **No Account Required / 100% Local-Only Catholic Utility**
-> Confessitron v3.0 requires no sign-in, account, subscription, location permission, or user backend. All core features—including the liturgical calendar, Pew Mode, devotions, and WEB-CE Scripture—work completely offline immediately on launch.
+> Confessitron v3.1 requires no sign-in, account, subscription, location permission, or user backend. All core features—including the liturgical calendar, Pew Mode, 18 chaplets, 76 prayers, 6 Canonical Hours, and WEB-CE Scripture—work completely offline immediately on launch.
 >
-> **What's New in 3.0.0**
-> Version 3.0 focuses exclusively on the Catholic Church in full communion with Rome: 6 Catholic Rites (Roman Ordinary Form, 1962 Traditional Latin Mass, Personal Ordinariate Divine Worship, Byzantine Catholic, Maronite Catholic, Syro-Malabar Catholic), 7 Spiritual Charisms, an offline Liturgical Calendar & Pew Mode Follow-Along, bundled Public Domain WEB-CE Scripture, and a full Devotions Suite (Rosary 20/15-mystery, Divine Mercy, St. Michael Chaplet, Chotki, 14 Stations, Compline, Morning Offering, Angelus/*Regina Caeli*, *Lectio Divina*, Fasting & Eucharistic Fast Timer, Calm Anchor, Particular Examen, Prayer Intentions & 9-Day Novenas, and manual Local Parish Confession Times).
+> **What's New in 3.1.0**
+> Version 3.1 adds a backwards Eucharistic Fast planner (calculates when to begin fasting from a Mass/Communion time), expands to 18 Catholic chaplets and 76 searchable prayers, adds all 6 Canonical Hours (Lauds, Terce, Sext, None, Vespers, 7-Day Compline) cleanly separated from The Angelus/*Regina Caeli* with customizable bells, adds devotion bookmarking with Daily/Weekly/Monthly local reminders, adds tradition-aware Fasting and Holy Day reminders, and streamlines navigation (Home Calendar card, 2-column Devotions tiles, dedicated Fasting screen, and searchable accordion Settings).
 >
 > **Testing Walkthrough (< 60 seconds)**
 > 1. Step through (or tap **Skip** on) the Onboarding flow.
 > 2. **Examine & Booth Mode:** Open the **Examine** tab → **Quick Examination** → mark any prompt's severity pill → **Review** → **Save to Confession List** → **Enter Booth Mode** to test the 4-step true-black OLED confessional walkthrough (Begin, Confess, Contrition, Seal), dimmer, Privacy Shield, and one-tap Confession logging with Undo.
-> 3. **Pray Tab (v3.0 Suite):** Open the **Pray** tab to test the **Liturgical Calendar**, **Pew Mode Follow-Along** (postures, speaker cues, parallel Latin/Slavonic/Syriac PD texts, offline WEB-CE Scripture), **Prayer Companion** (Rosary, Divine Mercy, St. Michael, Chotki), **14 Stations of the Cross**, **Daily Office & Hours** (Compline, Morning Offering, Angelus/*Regina Caeli*), and **Lectio Divina**.
-> 4. **Today Tab & Settings:** Test **Need Peace?** (Calm Anchor modal), **Intentions & Novenas**, **Parish Confession Times** (manual entry—no GPS), **Virtue & Patterns**, and tap the **Settings** gear icon to switch among all 6 Catholic Rites & 7 Spiritual Charisms, toggle **First Confession Mode** + optional **4-digit Parent PIN**, manage local reminders, or export the Spiritual Journal (`.md`).
+> 3. **Pray Tab (v3.1 Suite):** Open the **Pray** tab to test the **Liturgical Calendar**, **Pew Mode Follow-Along**, **Fasting & Backwards Eucharistic Fast Planner**, **18 Chaplets & Rosary Directory** (with Bookmark & Schedule), **Daily Office & Hours** (Lauds, Terce, Sext, None, Vespers, Compline + separated Angelus/*Regina Caeli* Bells), **14 Stations of the Cross**, **76 Prayers & Litanies**, and **Lectio Divina**.
+> 4. **Today Tab & Settings:** Test **Today's Calendar Card**, **Need Peace?** (Calm Anchor modal), **Intentions & Novenas**, **Parish Confession & Mass Times** (manual entry—no GPS), **Virtue & Patterns**, and tap the **Settings** gear icon to search/expand accordion sections, switch among all 6 Catholic Rites & 7 Spiritual Charisms, toggle **First Confession Mode** + optional **4-digit Parent PIN**, configure Angelus Bells and calendar reminders, or export the Spiritual Journal (`.md`).
 >
 > **Permissions, External Links & Export Compliance**
 > • **Face ID (`NSFaceIDUsageDescription`):** Optional and strictly user-initiated via Onboarding or Settings using Apple's `LocalAuthentication` framework (`disableDeviceFallback: false`).
-> • **Local Notifications:** Never requested on cold launch; requested only when a user toggles a reminder ON. Scheduled locally (`UNUserNotificationCenter`, remote push disabled) with discreet neutral copy covering confession cadence, daily Examen, penance follow-up, Eucharistic fast completion, parish confession reminders, and daily novena prayer.
+> • **Local Notifications:** Never requested on cold launch; requested strictly when a user explicitly toggles a reminder ON. Scheduled locally (`UNUserNotificationCenter`, remote push disabled) with discreet neutral copy (capped below iOS's 64-notification limit) covering confession cadence, daily Examen, penance follow-up, customizable Angelus/*Regina Caeli* bells, tradition-aware fasting & Holy Day reminders, backwards Eucharistic fast alerts, bookmarked devotion schedules, recurring weekly parish times, and daily novena prayer.
 > • **External Links:** Optional, clearly labeled external link to `bible.usccb.org` opens in the system browser only when tapped by the user.
 > • **Encryption (`ITSAppUsesNonExemptEncryption: false`):** No custom or non-exempt encryption is used. The optional Parent PIN uses one-way salted SHA-256 hashing stored in iOS Keychain (`WHEN_UNLOCKED_THIS_DEVICE_ONLY`).
 
@@ -110,7 +113,7 @@ Confessitron uses strictly Public Domain texts plus minimal properly attributed 
 ## Part 2 — Google Play Console Submission Guide
 
 - **Package Name:** `com.dialalex.confessitron`
-- **Version:** `3.0.0`
+- **Version:** `3.1.0`
 - **Target SDK:** API 36 (Android 16) · **Min SDK:** API 24 · **Edge-to-Edge & Large-Screen Ready**
 - **Blocked Permissions Verified:** `READ_MEDIA_IMAGES`, `READ_EXTERNAL_STORAGE`, `WRITE_EXTERNAL_STORAGE`, `SYSTEM_ALERT_WINDOW`, `WRITE_SETTINGS` all blocked via `android.blockedPermissions`.
 - **Location Permissions:** None requested (Local Parish Confession Times are manually entered on-device).

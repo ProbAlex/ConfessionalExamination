@@ -214,7 +214,9 @@ const WEEKDAY_NAMES = [
 
 const RANK_LABELS: Record<LiturgicalRank, string> = {
   solemnity: "Solemnity",
+  sunday: "Sunday",
   feast: "Feast",
+  commemoration: "Commemoration",
   memorial: "Memorial",
   optional_memorial: "Commemoration",
   feria: "Weekday",
@@ -274,7 +276,7 @@ export function computeSyroMalabarDay(
   let seasonName = "Season of the Apostles (Slihe)";
   let title = "";
   let subtitle: string | undefined;
-  let rank: LiturgicalRank = isSunday ? "solemnity" : "feria";
+  let rank: LiturgicalRank = isSunday ? "sunday" : "feria";
   let color: LiturgicalColor = "green";
   let lectionaryKey = `weekday_ordinary_${dow || 1}`;
   let isHolyDayOfObligation = false;
@@ -304,7 +306,7 @@ export function computeSyroMalabarDay(
     seasonId = "nativity";
     seasonName = "Season of Nativity (Yalda)";
     color = "white";
-    rank = isSunday ? "solemnity" : "feria";
+    rank = isSunday ? "sunday" : "feria";
     title = isSunday
       ? "Sunday after Nativity (Yalda)"
       : `${WEEKDAY_NAMES[dow]} of the Season of Nativity`;
@@ -317,7 +319,7 @@ export function computeSyroMalabarDay(
     color = "violet";
     const week = Math.floor(diffCalendarDays(date, subaraStart) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(week)} Sunday of Annunciation (Subara)`;
       lectionaryKey = `advent_${Math.min(4, week)}_${sundayCycle}`;
     } else {
@@ -331,7 +333,7 @@ export function computeSyroMalabarDay(
     color = "white";
     const week = Math.floor(diffCalendarDays(date, qudashEdtaStart) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(week)} Sunday of the Dedication of the Church`;
       lectionaryKey =
         week === 1
@@ -346,7 +348,7 @@ export function computeSyroMalabarDay(
     seasonId = "nativity";
     seasonName = "Season of Nativity (Yalda)";
     color = "white";
-    rank = isSunday ? "solemnity" : "feria";
+    rank = isSunday ? "sunday" : "feria";
     title = isSunday
       ? "2nd Sunday after Nativity"
       : `${WEEKDAY_NAMES[dow]} of the Season of Nativity`;
@@ -364,7 +366,7 @@ export function computeSyroMalabarDay(
       color = "violet";
       lectionaryKey = `weekday_lent_${dow}`;
     } else if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(week)} Sunday of Denha (Epiphany)`;
       lectionaryKey = `ordinary_${Math.min(7, Math.max(2, week + 1))}_${sundayCycle}`;
     } else {
@@ -380,7 +382,7 @@ export function computeSyroMalabarDay(
 
     if (diffCalendarDays(date, pethurthaSunday) === 0) {
       title = "Pethurtha Sunday (Entrance into the Great Fast)";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `lent_1_${sundayCycle}`;
     } else if (diffCalendarDays(date, cleanMonday) === 0) {
       isSyroMalabarCleanMonday = true;
@@ -390,7 +392,7 @@ export function computeSyroMalabarDay(
       lectionaryKey = "lent_ash_wednesday";
     } else if (diffEaster === -7) {
       title = "Hosanna Sunday (Palm Sunday)";
-      rank = "solemnity";
+      rank = "sunday";
       color = "red";
       lectionaryKey = `palm_sunday_${sundayCycle}`;
     } else if (diffEaster === -3) {
@@ -413,7 +415,7 @@ export function computeSyroMalabarDay(
     } else {
       const lentWeek = Math.floor(diffCalendarDays(date, cleanMonday) / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         title = `${formatOrdinal(lentWeek + 1)} Sunday of the Great Fast`;
         lectionaryKey = `lent_${Math.min(5, Math.max(1, lentWeek))}_${sundayCycle}`;
       } else {
@@ -433,7 +435,7 @@ export function computeSyroMalabarDay(
       lectionaryKey = "easter_sunday";
     } else if (diffEaster === 7) {
       title = "New Sunday (Puthu Njayar / St. Thomas Sunday)";
-      rank = "solemnity";
+      rank = "sunday";
       lectionaryKey = `easter_2_${sundayCycle}`;
     } else if (diffCalendarDays(date, ascension) === 0) {
       title = "Sulaka — The Ascension of Our Lord";
@@ -445,7 +447,7 @@ export function computeSyroMalabarDay(
     } else {
       const week = Math.floor(diffEaster / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         title = `${formatOrdinal(week)} Sunday of the Resurrection (Qyamta)`;
         lectionaryKey = `easter_${week}_${sundayCycle}`;
       } else {
@@ -465,7 +467,7 @@ export function computeSyroMalabarDay(
     } else {
       const week = Math.floor((diffEaster - 49) / 7) + 1;
       if (isSunday) {
-        rank = "solemnity";
+        rank = "sunday";
         title = `${formatOrdinal(week)} Sunday of the Apostles (Slihe)`;
         lectionaryKey = `ordinary_${Math.min(16, Math.max(9, week + 8))}_${sundayCycle}`;
       } else {
@@ -480,7 +482,7 @@ export function computeSyroMalabarDay(
     color = "green";
     const week = Math.floor(diffCalendarDays(date, summerStart) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(week)} Sunday of Summer (Qaita)`;
       lectionaryKey = `ordinary_${Math.min(23, Math.max(16, week + 15))}_${sundayCycle}`;
     } else {
@@ -494,7 +496,7 @@ export function computeSyroMalabarDay(
     color = "red";
     const week = Math.floor(diffCalendarDays(date, elijahStart) / 7) + 1;
     if (isSunday) {
-      rank = "solemnity";
+      rank = "sunday";
       title = `${formatOrdinal(week)} Sunday of Elijah–Cross–Moses`;
       lectionaryKey = `ordinary_${Math.min(30, Math.max(23, week + 22))}_${sundayCycle}`;
     } else {

@@ -192,6 +192,8 @@ export interface ExamenDraft {
   updatedAt: string;
   presetId: ExamenPresetId;
   responses: Record<string, ExamenResponse>;
+  /** Saved position in Guided Cards mode so resuming returns to the same card. */
+  cardIndex?: number;
 }
 
 export type ExamenPresetId =
@@ -247,6 +249,20 @@ export type PrayerCompanionMode =
   | "rosary"
   | "divine_mercy"
   | "st_michael"
+  | "seven_sorrows"
+  | "precious_blood"
+  | "five_wounds"
+  | "sacred_heart"
+  | "holy_face"
+  | "holy_spirit"
+  | "holy_name"
+  | "st_joseph"
+  | "infant_of_prague"
+  | "st_jude"
+  | "st_anthony"
+  | "st_therese"
+  | "holy_souls"
+  | "franciscan_crown"
   | "chotki"
   | "kid_decade";
 
@@ -255,6 +271,15 @@ export type RosaryMysterySetId =
   | "luminous"
   | "sorrowful"
   | "glorious";
+
+export type CanonicalHourId =
+  | "lauds"
+  | "terce"
+  | "sext"
+  | "none"
+  | "vespers"
+  | "compline"
+  | "angelus";
 
 export interface PersistedPrayerSession {
   mode: PrayerCompanionMode;
@@ -265,10 +290,25 @@ export interface PersistedPrayerSession {
   useTraditional15Cycle?: boolean;
 }
 
+export type EucharisticFastMode = "plan_for_mass" | "start_now";
+
 export interface EucharisticFastState {
+  /** "plan_for_mass" counts backward from targetCommunionAt to fastStartAt; "start_now" counts forward from now. */
+  mode?: EucharisticFastMode;
+  /** Optional planned Mass start time (ISO) when planning backward from Mass. */
+  plannedMassAt?: string;
+  /** ISO timestamp when fasting begins (targetCommunionAt - durationMinutes). */
+  fastStartAt: string;
+  /** Legacy alias kept in sync with fastStartAt for v3.0 migration safety. */
   startedAt: string;
   durationMinutes: number;
+  /** ISO timestamp when Holy Communion is expected / fast completes. */
   targetCommunionAt: string;
+  /** Optional 15-minute heads-up before fast begins. */
+  notifyBeforeFastStarts?: boolean;
+  /** Alert when it is time to stop eating/drinking and begin the fast. */
+  notifyOnFastStart?: boolean;
+  /** Alert when the fast completes (ready for Holy Communion). */
   notifyOnComplete: boolean;
 }
 
@@ -292,8 +332,12 @@ export interface VirtueFocusState {
   checkIns: VirtueCheckIn[];
 }
 
+export type ParishSlotKind = "confession" | "mass";
+
 export interface ParishConfessionSlot {
   id: string;
+  /** Defaults to "confession" for backward compatibility with v3.0 saved slots. */
+  kind?: ParishSlotKind;
   parishName: string;
   /** 0 = Sunday .. 6 = Saturday */
   dayOfWeek: 0 | 1 | 2 | 3 | 4 | 5 | 6;
@@ -301,6 +345,8 @@ export interface ParishConfessionSlot {
   startMinute: number;
   endHour: number;
   endMinute: number;
+  /** Minutes before slot start to fire discreet reminder (default 30). */
+  reminderLeadMinutes?: 15 | 30 | 60 | 120;
   note?: string;
   reminderEnabled: boolean;
 }
@@ -325,6 +371,7 @@ export interface NovenaRecord {
   lastPrayedDate?: string;
   completedAt?: string;
   reminderEnabled: boolean;
+  reminderTime?: ReminderTime;
 }
 
 export interface CustomMissalNote {
@@ -332,6 +379,58 @@ export interface CustomMissalNote {
   riteId: LiturgicalRiteId;
   sectionId: string;
   text: string;
+  updatedAt: string;
+}
+
+export type DevotionBookmarkKind =
+  | "chaplet"
+  | "prayer"
+  | "hour"
+  | "stations"
+  | "lectio"
+  | "liturgy";
+
+export type DevotionScheduleFrequency = "none" | "daily" | "weekly" | "monthly";
+
+export interface DevotionSchedule {
+  enabled: boolean;
+  frequency: DevotionScheduleFrequency;
+  /** 0 = Sunday .. 6 = Saturday (for weekly frequency) */
+  weekdays?: Array<0 | 1 | 2 | 3 | 4 | 5 | 6>;
+  /** 1..28 (for monthly frequency) */
+  dayOfMonth?: number;
+  time: ReminderTime;
+}
+
+export interface BookmarkedDevotion {
+  id: string;
+  kind: DevotionBookmarkKind;
+  /** Unique target key: PrayerCompanionMode, PrayerEntry.id, CanonicalHourId, "stations", "lectio", "liturgy" */
+  targetId: string;
+  title: string;
+  subtitle?: string;
+  createdAt: string;
+  schedule?: DevotionSchedule;
+}
+
+export interface AngelusBellSlot {
+  enabled: boolean;
+  time: ReminderTime;
+}
+
+export interface AngelusBellsConfig {
+  enabled: boolean;
+  morning: AngelusBellSlot;
+  noon: AngelusBellSlot;
+  evening: AngelusBellSlot;
+}
+
+export interface LectioDraft {
+  dateKey: string;
+  highlightedVerseKeys: string[];
+  meditatio: string;
+  oratio: string;
+  actio: string;
   updatedAt: string;
 }
 
@@ -370,6 +469,23 @@ export interface SettingsState {
   dailyOfficeReminderEnabled: boolean;
   dailyOfficeMorningTime: ReminderTime;
   dailyOfficeComplineTime: ReminderTime;
+  /** Customizable 3-bell Angelus / Regina Caeli schedule (default 6 AM, 12 PM, 6 PM). */
+  angelusBells: AngelusBellsConfig;
+  /** Calendar-driven fasting & abstinence reminder adapted to user's Catholic rite & region. */
+  fastingReminderEnabled: boolean;
+  fastingReminderEveEnabled: boolean;
+  fastingReminderTime: ReminderTime;
+  includeVoluntaryFastingReminders: boolean;
+  /** Calendar-driven Holy Days of Obligation eve & morning reminders by rite & region. */
+  holyDayReminderEnabled: boolean;
+  holyDayReminderEveEnabled: boolean;
+  holyDayReminderTime: ReminderTime;
+  /** Optional First Friday (Sacred Heart) & First Saturday (Immaculate Heart) monthly reminders. */
+  firstFridayReminderEnabled: boolean;
+  firstSaturdayReminderEnabled: boolean;
+  /** Optional Sunday Mass Vigil / Morning preparation reminders. */
+  sundayVigilReminderEnabled: boolean;
+  sundayMorningReminderEnabled: boolean;
   themeMode: ThemeMode;
   boothAlwaysOled: boolean;
   boothAutoDim: boolean;
@@ -384,9 +500,16 @@ export type AppNotificationGroup =
   | "daily_examen"
   | "penance"
   | "daily_office"
+  | "angelus_bells"
+  | "fasting_calendar"
+  | "holy_days"
+  | "first_devotions"
+  | "sunday_prep"
+  | "bookmarked_devotions"
   | "eucharistic_fast"
   | "parish_confession"
-  | "novena";
+  | "novena"
+  | "contemplatio_timer";
 
 export type ConfessionElapsedStatus = "unset" | "recent" | "approaching" | "consider";
 
@@ -422,6 +545,10 @@ export interface AppDataSnapshot {
   habitualSinsNote: string;
   temptationLogs: TemptationLog[];
   prayerSession: PersistedPrayerSession | null;
+  prayerSessionsByMode: Partial<Record<PrayerCompanionMode, PersistedPrayerSession>>;
+  bookmarkedDevotions: BookmarkedDevotion[];
+  stationsIndex: number;
+  lectioDraft: LectioDraft | null;
   eucharisticFast: EucharisticFastState | null;
   virtueFocus: VirtueFocusState | null;
   parishSchedules: ParishConfessionSlot[];

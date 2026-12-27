@@ -29,6 +29,7 @@ import { JournalEditorScreen } from "@/screens/Journal/JournalEditorScreen";
 import { JournalScreen } from "@/screens/Journal/JournalScreen";
 import { OnboardingScreen } from "@/screens/Onboarding/OnboardingScreen";
 import { DailyOfficeScreen } from "@/screens/Pray/DailyOfficeScreen";
+import { FastingCompanionScreen } from "@/screens/Pray/FastingCompanionScreen";
 import { KidGoodnightExamenScreen } from "@/screens/Pray/KidGoodnightExamenScreen";
 import { LectioDivinaScreen } from "@/screens/Pray/LectioDivinaScreen";
 import { LiturgicalCalendarScreen } from "@/screens/Pray/LiturgicalCalendarScreen";
@@ -95,7 +96,7 @@ function TodayNavigator() {
       <TodayStack.Screen
         name="ParishSchedule"
         component={ParishScheduleScreen}
-        options={{ title: "Parish Confession Times" }}
+        options={{ title: "Parish Confession & Mass" }}
       />
       <TodayStack.Screen
         name="PrayerIntentions"
@@ -133,6 +134,11 @@ function PrayNavigator() {
         name="LiturgicalCalendar"
         component={LiturgicalCalendarScreen}
         options={{ title: "Liturgical Calendar" }}
+      />
+      <PrayStack.Screen
+        name="FastingCompanion"
+        component={FastingCompanionScreen}
+        options={{ title: "Fasting & Eucharistic Fast" }}
       />
       <PrayStack.Screen
         name="PrayerCompanion"

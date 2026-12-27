@@ -4,6 +4,7 @@ import type {
   SpiritualityId,
   TraditionId,
 } from "@/traditions/types";
+import { PRAYERS_TREASURY } from "@/traditions/prayersTreasury";
 import { getRiteProfile } from "@/traditions/ritesCatalog";
 
 export const PRAYERS: PrayerEntry[] = [
@@ -100,12 +101,11 @@ export const PRAYERS: PrayerEntry[] = [
     text: "Lord Jesus Christ, I love you above all things, not merely because I fear punishment, but because you are infinitely good, faithful, and worthy of all my love, and you poured out your life on the Cross for me.\n\nFrom the depths of my heart I grieve that I have wounded your love by my sins. Trusting wholly in your boundless mercy, I turn back to you now with all my heart. I firmly resolve, with the help of your grace, to sin no more, to avoid what leads me into sin, and to go to sacramental Confession at the earliest opportunity. Receive me, Lord, and restore me to your friendship. Amen.",
   },
 
-  // ─── Roman Rite (1962 Traditional Latin Mass) ───────────────────────────────
+  // ─── Universal Catholic Devotions (Originally Leonine / Traditional) ────────
   {
     id: "roman_1962_st_michael",
     traditions: ["catholic"],
-    rites: ["roman_1962"],
-    category: "devotional",
+    category: "saints_angels",
     title: "Prayer to St. Michael the Archangel",
     subtitle: "Leonine Prayer (1886 — Latin & Pre-1931 English)",
     source: "Pope Leo XIII (1886, Public Domain)",
@@ -113,14 +113,13 @@ export const PRAYERS: PrayerEntry[] = [
     parallelText:
       "Sancte Michael Archangele, defende nos in proelio; contra nequitiam et insidias diaboli esto praesidium. Imperet illi Deus, supplices deprecamur: tuque, Princeps militiae caelestis, Satanam aliosque spiritus malignos, qui ad perditionem animarum pervagantur in mundo, divina virtute, in infernum detrude. Amen.",
     rubricNote:
-      "Traditionally prayed kneeling after Low Mass in the 1962 Roman Rite, and cherished as a daily safeguard against temptation.",
+      "Traditionally prayed kneeling after Low Mass in the 1962 Roman Rite, and cherished by all Catholic faithful as a daily safeguard against temptation.",
     text: "Saint Michael the Archangel, defend us in battle; be our protection against the wickedness and snares of the devil. May God rebuke him, we humbly pray; and do thou, O Prince of the heavenly host, by the power of God, cast into hell Satan and all the evil spirits who prowl about the world seeking the ruin of souls. Amen.",
   },
   {
     id: "roman_1962_memorare",
     traditions: ["catholic"],
-    rites: ["roman_1962"],
-    category: "devotional",
+    category: "marian",
     title: "The Memorare",
     subtitle: "Traditional Marian Prayer (Latin & Pre-1931 English)",
     source: "Traditional Catholic Raccolta (Public Domain, pre-1931)",
@@ -329,7 +328,7 @@ export const PRAYERS: PrayerEntry[] = [
     source: "St. Thomas Aquinas (1225–1274), Prayer Before Study (Public Domain)",
     parallelLabel: "Latin",
     parallelText:
-      "Creator ineffabilis... Da mihi intelligendi acumen, retinendi capacitatem, addiscendi modum et facilitatem, interpretandi subtilitatem, loquendi gratiam copiosam. Amen.",
+      "Creator ineffabilis, qui de thesauris sapientiae tuae tres Angelorum hierarchias designasti et eas super caelum empyreum miro ordine collocasti, atque universi partes elegantissime distribuisti: tu, inquam, qui verus fons luminis et sapientiae diceris, atque supereminens principium, infundere digneris super intellectus mei tenebras tuae radium claritatis, duplices, in quibus natus sum, a me removens tenebras, peccatum scilicet et ignorantiam. Da mihi intelligendi acumen, retinendi capacitatem, addiscendi modum et facilitatem, interpretandi subtilitatem, loquendi gratiam copiosam. Ingressum instruas, progressum dirigas, egressum compleas. Tu, qui es verus Deus et homo, qui vivis et regnas in saecula saeculorum. Amen.",
     text: "Ineffable Creator, who out of the treasures of Thy wisdom hast appointed three hierarchies of angels, pour forth a ray of Thy brightness into the darkened places of my mind, and disperse from my soul the twofold darkness of sin and ignorance. Grant me keenness to understand, capacity to retain, and grace to speak and live the truth in charity, through Christ our Lord. Amen.",
   },
   {
@@ -356,6 +355,9 @@ export const PRAYERS: PrayerEntry[] = [
       "St. Francis de Sales, Introduction to the Devout Life (1609, Public Domain)",
     text: "My God, I offer You this day and all my thoughts, words, actions, and sufferings in union with the Sacred Heart of Jesus. Grant me gentleness toward my neighbor and calm patience with my own imperfections. Keep me from anxiety and harshness of spirit, that I may live today in joyful devotion right where You have placed me. Live, Jesus! Amen.",
   },
+
+  // ─── Catholic Prayers & Litanies Treasury (48 prayers) ─────────────────────
+  ...PRAYERS_TREASURY,
 ];
 
 export const getPrayersForTradition = (tradition: TraditionId): PrayerEntry[] =>

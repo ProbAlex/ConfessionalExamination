@@ -570,6 +570,88 @@ export const normalizeSettingsV3 = (
       raw.dailyOfficeComplineTime,
       defaultSettingsBase.dailyOfficeComplineTime,
     ),
+    angelusBells: (() => {
+      const rawBells =
+        raw.angelusBells && typeof raw.angelusBells === "object"
+          ? (raw.angelusBells as Record<string, unknown>)
+          : {};
+      const normalizeSlot = (
+        slotRaw: unknown,
+        fallback: { enabled: boolean; time: { hour: number; minute: number } },
+      ) => {
+        const rec =
+          slotRaw && typeof slotRaw === "object"
+            ? (slotRaw as Record<string, unknown>)
+            : {};
+        return {
+          enabled:
+            typeof rec.enabled === "boolean" ? rec.enabled : fallback.enabled,
+          time: normalizeReminderTime(rec.time, fallback.time),
+        };
+      };
+      return {
+        enabled:
+          typeof rawBells.enabled === "boolean"
+            ? rawBells.enabled
+            : defaultSettingsBase.angelusBells.enabled,
+        morning: normalizeSlot(
+          rawBells.morning,
+          defaultSettingsBase.angelusBells.morning,
+        ),
+        noon: normalizeSlot(
+          rawBells.noon,
+          defaultSettingsBase.angelusBells.noon,
+        ),
+        evening: normalizeSlot(
+          rawBells.evening,
+          defaultSettingsBase.angelusBells.evening,
+        ),
+      };
+    })(),
+    fastingReminderEnabled:
+      typeof raw.fastingReminderEnabled === "boolean"
+        ? raw.fastingReminderEnabled
+        : defaultSettingsBase.fastingReminderEnabled,
+    fastingReminderEveEnabled:
+      typeof raw.fastingReminderEveEnabled === "boolean"
+        ? raw.fastingReminderEveEnabled
+        : defaultSettingsBase.fastingReminderEveEnabled,
+    fastingReminderTime: normalizeReminderTime(
+      raw.fastingReminderTime,
+      defaultSettingsBase.fastingReminderTime,
+    ),
+    includeVoluntaryFastingReminders:
+      typeof raw.includeVoluntaryFastingReminders === "boolean"
+        ? raw.includeVoluntaryFastingReminders
+        : defaultSettingsBase.includeVoluntaryFastingReminders,
+    holyDayReminderEnabled:
+      typeof raw.holyDayReminderEnabled === "boolean"
+        ? raw.holyDayReminderEnabled
+        : defaultSettingsBase.holyDayReminderEnabled,
+    holyDayReminderEveEnabled:
+      typeof raw.holyDayReminderEveEnabled === "boolean"
+        ? raw.holyDayReminderEveEnabled
+        : defaultSettingsBase.holyDayReminderEveEnabled,
+    holyDayReminderTime: normalizeReminderTime(
+      raw.holyDayReminderTime,
+      defaultSettingsBase.holyDayReminderTime,
+    ),
+    firstFridayReminderEnabled:
+      typeof raw.firstFridayReminderEnabled === "boolean"
+        ? raw.firstFridayReminderEnabled
+        : defaultSettingsBase.firstFridayReminderEnabled,
+    firstSaturdayReminderEnabled:
+      typeof raw.firstSaturdayReminderEnabled === "boolean"
+        ? raw.firstSaturdayReminderEnabled
+        : defaultSettingsBase.firstSaturdayReminderEnabled,
+    sundayVigilReminderEnabled:
+      typeof raw.sundayVigilReminderEnabled === "boolean"
+        ? raw.sundayVigilReminderEnabled
+        : defaultSettingsBase.sundayVigilReminderEnabled,
+    sundayMorningReminderEnabled:
+      typeof raw.sundayMorningReminderEnabled === "boolean"
+        ? raw.sundayMorningReminderEnabled
+        : defaultSettingsBase.sundayMorningReminderEnabled,
     themeMode,
     boothAlwaysOled:
       typeof raw.boothAlwaysOled === "boolean"

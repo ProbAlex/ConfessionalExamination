@@ -23,12 +23,15 @@ import {
   CalendarClock,
   Check,
   CheckCircle2,
+  ChevronDown,
   ChevronRight,
+  ChevronUp,
   Circle,
   Clock,
   Feather,
   Heart,
   HelpCircle,
+  History,
   Minus,
   Pencil,
   Plus,
@@ -56,10 +59,16 @@ import {
   formatSinSentence,
   isGraveSeverity,
   parseLocalDateOrIso,
+  resolvePenancePrayTarget,
+  type PenancePrayTarget,
 } from "@/services/domain";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
-import type { ClassificationTone, SinClassificationOption } from "@/traditions";
-import type { AssignedPenance, PrayerCompanionMode, SinEntry } from "@/types";
+import {
+  getRiteProfile,
+  type ClassificationTone,
+  type SinClassificationOption,
+} from "@/traditions";
+import type { AssignedPenance, SinEntry } from "@/types";
 
 type ConfessNavigationProp = CompositeNavigationProp<
   NativeStackNavigationProp<ConfessStackParamList, "ConfessHome">,
@@ -72,44 +81,6 @@ type ConfessNavigationProp = CompositeNavigationProp<
 interface GroupedSinSection {
   option: SinClassificationOption;
   items: SinEntry[];
-}
-
-type PenancePrayTarget =
-  | { kind: "companion"; mode: PrayerCompanionMode; label: string }
-  | { kind: "stations"; label: string }
-  | { kind: "prayers"; label: string };
-
-function resolvePenancePrayTarget(
-  description: string,
-  kidModeEnabled: boolean,
-): PenancePrayTarget | null {
-  const lower = description.toLowerCase();
-
-  if (/\bstations\b|\bway of the cross\b/.test(lower)) {
-    return { kind: "stations", label: "Pray Now" };
-  }
-  if (/\bchotki\b|\bprayer rope\b|\bjesus prayer\b/.test(lower)) {
-    return { kind: "companion", mode: "chotki", label: "Pray Now" };
-  }
-  if (/\bchaplet\b|\bmercy\b/.test(lower)) {
-    return { kind: "companion", mode: "divine_mercy", label: "Pray Now" };
-  }
-  if (/\brosary\b|\bdecade\b/.test(lower)) {
-    return {
-      kind: "companion",
-      mode: kidModeEnabled ? "kid_decade" : "rosary",
-      label: "Pray Now",
-    };
-  }
-  if (
-    /\bprayer\b|\bpsalm\b|\bhail mary\b|\bour father\b|\blitany\b|\bmiserere\b/.test(
-      lower,
-    )
-  ) {
-    return { kind: "prayers", label: "Pray Now" };
-  }
-
-  return null;
 }
 
 function mapClassificationToneToBadge(tone: ClassificationTone): BadgeTone {
@@ -564,7 +535,7 @@ function PenanceRow({
                 { color: colors.accentPrimary, fontWeight: "700" },
               ]}
             >
-              {prayTarget.label}
+              Pray Now
             </Text>
             <ChevronRight
               size={14}
@@ -586,6 +557,7 @@ export function ConfessScreen() {
     lastConfessionDate,
     sinList,
     penances,
+    confessionHistory,
     parishSchedules,
     settings,
     hasUnresolvedGraveSin,
@@ -604,6 +576,7 @@ export function ConfessScreen() {
   const [penanceInput, setPenanceInput] = useState("");
   const [counselInput, setCounselInput] = useState("");
   const [isSavingPenance, setIsSavingPenance] = useState(false);
+  const [historyExpanded, setHistoryExpanded] = useState(false);
 
   const elapsed = useMemo(
     () =>
@@ -615,7 +588,7 @@ export function ConfessScreen() {
   );
 
   const nextParishSlot = useMemo(
-    () => computeNextParishConfessionSlot(parishSchedules),
+    () => computeNextParishConfessionSlot(parishSchedules, new Date(), "confession"),
     [parishSchedules],
   );
 
@@ -750,19 +723,30 @@ export function ConfessScreen() {
   const handlePrayPenanceNow = useCallback(
     (target: PenancePrayTarget) => {
       triggerHaptic("selection");
-      if (target.kind === "stations") {
-        navigation.navigate("PrayTab", {
-          screen: "StationsOfTheCross",
-        });
-      } else if (target.kind === "companion") {
-        navigation.navigate("PrayTab", {
-          screen: "PrayerCompanion",
-          params: { initialMode: target.mode },
-        });
-      } else {
-        navigation.navigate("PrayTab", {
-          screen: "Prayers",
-        });
+      switch (target.screen) {
+        case "StationsOfTheCross":
+          navigation.navigate("PrayTab", {
+            screen: "StationsOfTheCross",
+          });
+          return;
+        case "PrayerCompanion":
+          navigation.navigate("PrayTab", {
+            screen: "PrayerCompanion",
+            params: { initialMode: target.params.mode },
+          });
+          return;
+        case "DailyOffice":
+          navigation.navigate("PrayTab", {
+            screen: "DailyOffice",
+            params: target.params,
+          });
+          return;
+        case "Prayers":
+          navigation.navigate("PrayTab", {
+            screen: "Prayers",
+            params: target.params,
+          });
+          return;
       }
     },
     [navigation, triggerHaptic],
@@ -912,59 +896,80 @@ export function ConfessScreen() {
           </Text>
         </View>
 
-        {/* Next Upcoming Parish Confession Slot (when configured, hidden in Kid Mode) */}
-        {!settings.kidModeEnabled && nextParishSlot ? (
-          <View
-            style={[
-              styles.parishSlotBox,
-              {
-                backgroundColor: colors.bgSurface,
-                borderColor: colors.borderSubtle,
-              },
-            ]}
-          >
-            <View style={styles.parishSlotInfoRow}>
+        {/* Parish Confession Times row (always visible outside Kid Mode) */}
+        {!settings.kidModeEnabled ? (
+          nextParishSlot ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Next Confession: ${nextParishSlot.summaryLabel}. Tap to manage parish times.`}
+              onPress={handleOpenParishSchedule}
+              style={({ pressed }) => [
+                styles.parishSlotBox,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <View style={styles.parishSlotInfoRow}>
+                <CalendarClock
+                  size={16}
+                  color={colors.accentPrimary}
+                  strokeWidth={2}
+                  accessibilityElementsHidden
+                />
+                <View style={styles.parishSlotTextCol}>
+                  <Text style={[type.caption, { color: colors.textTertiary }]}>
+                    NEXT CONFESSION
+                  </Text>
+                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                    Next Confession: {nextParishSlot.summaryLabel}
+                  </Text>
+                </View>
+                <ChevronRight
+                  size={18}
+                  color={colors.textTertiary}
+                  strokeWidth={2}
+                />
+              </View>
+            </Pressable>
+          ) : (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Add your parish Confession times"
+              onPress={handleOpenParishSchedule}
+              style={({ pressed }) => [
+                styles.parishSlotEmptyRow,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
               <CalendarClock
                 size={16}
                 color={colors.accentPrimary}
                 strokeWidth={2}
                 accessibilityElementsHidden
               />
-              <View style={styles.parishSlotTextCol}>
-                <Text style={[type.caption, { color: colors.textTertiary }]}>
-                  NEXT PARISH CONFESSION
-                </Text>
-                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                  {nextParishSlot.summaryLabel}
-                </Text>
-              </View>
-            </View>
-
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Manage Parish Confession Times"
-              accessibilityState={{ disabled: false }}
-              onPress={handleOpenParishSchedule}
-              style={({ pressed }) => [
-                styles.manageParishLink,
-                { opacity: pressed ? 0.72 : 1 },
-              ]}
-            >
               <Text
                 style={[
-                  type.caption,
-                  { color: colors.accentPrimary, fontWeight: "700" },
+                  type.subhead,
+                  styles.parishSlotTextCol,
+                  { color: colors.accentPrimary, fontWeight: "600" },
                 ]}
               >
-                Manage Parish Times
+                Add your parish Confession times
               </Text>
               <ChevronRight
-                size={15}
+                size={16}
                 color={colors.accentPrimary}
                 strokeWidth={2.2}
               />
             </Pressable>
-          </View>
+          )
         ) : null}
 
         <Button
@@ -1321,6 +1326,126 @@ export function ConfessScreen() {
         </View>
       ) : null}
 
+      {/* Collapsible Confession History Card (dates, rite, optional note only — never sin details) */}
+      <Card variant="subtle" padding="md" style={styles.historyCard}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Confession History, ${confessionHistory.length} ${
+            confessionHistory.length === 1 ? "recorded confession" : "recorded confessions"
+          }. ${historyExpanded ? "Expanded, tap to collapse" : "Collapsed, tap to expand"}`}
+          accessibilityState={{ expanded: historyExpanded }}
+          onPress={() => {
+            triggerHaptic("selection");
+            setHistoryExpanded((prev) => !prev);
+          }}
+          style={({ pressed }) => [
+            styles.historyHeaderRow,
+            { opacity: pressed ? 0.75 : 1 },
+          ]}
+        >
+          <View
+            style={[
+              styles.historyIconWrap,
+              {
+                backgroundColor: colors.bgSurface,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+            accessibilityElementsHidden
+            importantForAccessibility="no-hide-descendants"
+          >
+            <History size={18} color={colors.accentPrimary} strokeWidth={2} />
+          </View>
+
+          <View style={styles.historyTitleCol}>
+            <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+              Confession History
+            </Text>
+            <Text style={[type.caption, { color: colors.textSecondary }]}>
+              {confessionHistory.length === 0
+                ? "No confessions recorded on this device yet"
+                : `${confessionHistory.length} ${
+                    confessionHistory.length === 1 ? "confession" : "confessions"
+                  } recorded · Private on device`}
+            </Text>
+          </View>
+
+          <View style={styles.historyChevron}>
+            {historyExpanded ? (
+              <ChevronUp size={20} color={colors.textSecondary} strokeWidth={2.2} />
+            ) : (
+              <ChevronDown size={20} color={colors.textSecondary} strokeWidth={2.2} />
+            )}
+          </View>
+        </Pressable>
+
+        {historyExpanded ? (
+          <View
+            style={[
+              styles.historyBody,
+              { borderTopColor: colors.borderSubtle },
+            ]}
+          >
+            <Text style={[type.caption, { color: colors.textTertiary }]}>
+              Past sin details are never stored or displayed here. Only dates, rite,
+              and optional personal notes remain.
+            </Text>
+
+            {confessionHistory.length === 0 ? (
+              <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                Each time you record Confession from Booth Mode or Today, its date will
+                appear quietly here.
+              </Text>
+            ) : (
+              <View style={styles.historyList}>
+                {confessionHistory.map((record, index) => {
+                  const parsed = parseLocalDateOrIso(record.date);
+                  const dateLabel = parsed
+                    ? format(parsed, "MMMM d, yyyy")
+                    : record.date;
+                  const riteLabel = record.riteId
+                    ? getRiteProfile(record.riteId).shortName
+                    : null;
+
+                  return (
+                    <View
+                      key={record.id}
+                      style={[
+                        styles.historyRow,
+                        index > 0
+                          ? {
+                              borderTopWidth: StyleSheet.hairlineWidth,
+                              borderTopColor: colors.borderSubtle,
+                            }
+                          : null,
+                      ]}
+                    >
+                      <View style={styles.historyRowTop}>
+                        <Text
+                          style={[type.bodyStrong, { color: colors.textPrimary }]}
+                        >
+                          {dateLabel}
+                        </Text>
+                        {riteLabel ? (
+                          <Badge label={riteLabel} tone="neutral" />
+                        ) : null}
+                      </View>
+                      {record.note ? (
+                        <Text
+                          style={[type.subhead, { color: colors.textSecondary }]}
+                        >
+                          {record.note}
+                        </Text>
+                      ) : null}
+                    </View>
+                  );
+                })}
+              </View>
+            )}
+          </View>
+        ) : null}
+      </Card>
+
       <QuickLogSinModal
         visible={modalVisible}
         editingSin={editingSin}
@@ -1375,12 +1500,24 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   parishSlotBox: {
+    minHeight: layout.minTouchTarget,
     borderRadius: radii.md,
     borderCurve: "continuous",
     borderWidth: 1,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
-    gap: spacing.xs,
+    justifyContent: "center",
+  },
+  parishSlotEmptyRow: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
   },
   parishSlotInfoRow: {
     flexDirection: "row",
@@ -1391,12 +1528,52 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
-  manageParishLink: {
+  historyCard: {
+    gap: spacing.md,
+  },
+  historyHeaderRow: {
     minHeight: layout.minTouchTarget,
     flexDirection: "row",
     alignItems: "center",
+    gap: spacing.md,
+  },
+  historyIconWrap: {
+    width: 40,
+    height: 40,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  historyTitleCol: {
+    flex: 1,
+    gap: 2,
+  },
+  historyChevron: {
+    width: 28,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  historyBody: {
+    borderTopWidth: StyleSheet.hairlineWidth,
+    paddingTop: spacing.md,
+    gap: spacing.sm,
+  },
+  historyList: {
+    gap: 0,
+  },
+  historyRow: {
+    paddingVertical: spacing.sm,
+    gap: spacing.xs,
+  },
+  historyRowTop: {
+    flexDirection: "row",
+    alignItems: "center",
     justifyContent: "space-between",
-    paddingTop: spacing.xs,
+    flexWrap: "wrap",
+    gap: spacing.xs,
   },
   bannerCard: {
     gap: spacing.sm,
