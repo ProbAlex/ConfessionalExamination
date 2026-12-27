@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  AccessibilityInfo,
   Linking,
   Pressable,
   ScrollView,
@@ -11,6 +12,7 @@ import {
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { StatusBar } from "expo-status-bar";
 import {
   Award,
   BookHeart,
@@ -105,7 +107,7 @@ const STEPS: ReadonlyArray<{
   },
 ];
 
-const TIMER_PRESETS_MINUTES: readonly number[] = [2, 5, 10, 30];
+const TIMER_PRESETS_MINUTES: readonly number[] = [2, 5, 10, 15, 30];
 
 function parseDateKeyToLocalNoon(dateKey?: string): Date {
   if (dateKey) {
@@ -138,9 +140,9 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
     isHydrated,
     lectioDraft,
     saveLectioDraft,
-    clearLectioDraft,
     saveJournalEntry,
     isDevotionBookmarked,
+    getBookmarkedDevotion,
     triggerHaptic,
     showToast,
   } = useAppStore();
@@ -164,19 +166,28 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
 
   const targetDateKey = day.dateKey;
   const isBookmarked = isDevotionBookmarked("lectio", "lectio");
+  const lectioBookmark = getBookmarkedDevotion("lectio", "lectio");
+  const hasSchedule = Boolean(
+    lectioBookmark?.schedule?.enabled &&
+      lectioBookmark.schedule.frequency !== "none",
+  );
 
   const [stepIndex, setStepIndex] = useState<LectioStepIndex>(0);
   const [highlightedVerseKeys, setHighlightedVerseKeys] = useState<string[]>(() =>
     lectioDraft?.dateKey === targetDateKey ? lectioDraft.highlightedVerseKeys : [],
   );
-  const [customPhrase, setCustomPhrase] = useState<string>("");
+  const [customPhrase, setCustomPhrase] = useState<string>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.customPhrase ?? "" : "",
+  );
   const [meditatioText, setMeditatioText] = useState<string>(() =>
     lectioDraft?.dateKey === targetDateKey ? lectioDraft.meditatio : "",
   );
   const [oratioText, setOratioText] = useState<string>(() =>
     lectioDraft?.dateKey === targetDateKey ? lectioDraft.oratio : "",
   );
-  const [contemplatioNote, setContemplatioNote] = useState<string>("");
+  const [contemplatioNote, setContemplatioNote] = useState<string>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.contemplatioNote ?? "" : "",
+  );
   const [actioText, setActioText] = useState<string>(() =>
     lectioDraft?.dateKey === targetDateKey ? lectioDraft.actio : "",
   );
@@ -190,9 +201,19 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
   const endTimeRef = useRef<number | null>(null);
   const timerRunningRef = useRef<boolean>(false);
 
-  // Journal save state
+  // Journal save state (hydrated from draft so post-save edits update instead of duplicating)
   const [isSaving, setIsSaving] = useState<boolean>(false);
-  const [savedEntryId, setSavedEntryId] = useState<string | null>(null);
+  const [savedEntryId, setSavedEntryId] = useState<string | null>(() =>
+    lectioDraft?.dateKey === targetDateKey ? lectioDraft.savedEntryId ?? null : null,
+  );
+
+  // Scroll refs for step transitions
+  const bodyScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const stepStripRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const stepChipLayoutsRef = useRef<
+    Partial<Record<LectioStepIndex, { x: number; width: number }>>
+  >({});
+  const prevStepRef = useRef<LectioStepIndex>(0);
 
   // Draft hydration & debounced persistence refs
   const hydratedDateKeyRef = useRef<string | null>(null);
@@ -201,9 +222,36 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
   const latestDraftRef = useRef<LectioDraft | null>(null);
   const skipNextAutoSaveRef = useRef<boolean>(true);
 
+  // Sync Native Stack Header with Sanctuary OLED
+  useEffect(() => {
+    navigation.setOptions?.({
+      headerStyle: { backgroundColor: colors.bgCanvas },
+      headerTitleStyle: { color: colors.textPrimary, fontWeight: "600" },
+      headerTintColor: colors.accentPrimary,
+    });
+  }, [navigation, colors.bgCanvas, colors.textPrimary, colors.accentPrimary]);
+
   useEffect(() => {
     timerRunningRef.current = timerRunning;
   }, [timerRunning]);
+
+  // Auto-scroll body to top & step strip to active chip when step changes
+  useEffect(() => {
+    const chipLayout = stepChipLayoutsRef.current[stepIndex];
+    if (chipLayout) {
+      stepStripRef.current?.scrollTo({
+        x: Math.max(0, chipLayout.x - spacing.lg),
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+    if (prevStepRef.current !== stepIndex) {
+      prevStepRef.current = stepIndex;
+      bodyScrollRef.current?.scrollTo({
+        y: 0,
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+  }, [stepIndex, sanctuary.reduceMotionEnabled]);
 
   // Hydrate draft once per targetDateKey after store hydration
   useEffect(() => {
@@ -215,7 +263,6 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
     }
     hydratedDateKeyRef.current = targetDateKey;
     skipNextAutoSaveRef.current = true;
-    setSavedEntryId(null);
 
     if (lectioDraft && lectioDraft.dateKey === targetDateKey) {
       setHighlightedVerseKeys(
@@ -223,18 +270,24 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
           ? lectioDraft.highlightedVerseKeys
           : [],
       );
+      setCustomPhrase(lectioDraft.customPhrase ?? "");
       setMeditatioText(lectioDraft.meditatio ?? "");
       setOratioText(lectioDraft.oratio ?? "");
+      setContemplatioNote(lectioDraft.contemplatioNote ?? "");
       setActioText(lectioDraft.actio ?? "");
+      setSavedEntryId(lectioDraft.savedEntryId ?? null);
     } else {
       setHighlightedVerseKeys([]);
+      setCustomPhrase("");
       setMeditatioText("");
       setOratioText("");
+      setContemplatioNote("");
       setActioText("");
+      setSavedEntryId(null);
     }
   }, [isHydrated, targetDateKey, lectioDraft]);
 
-  // Debounced auto-save for in-progress Lectio Divina draft
+  // Debounced auto-save for in-progress Lectio Divina draft (all fields + savedEntryId)
   useEffect(() => {
     if (!isHydrated || hydratedDateKeyRef.current !== targetDateKey) {
       return;
@@ -246,9 +299,12 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
 
     const hasContent =
       highlightedVerseKeys.length > 0 ||
+      customPhrase.trim().length > 0 ||
       meditatioText.trim().length > 0 ||
       oratioText.trim().length > 0 ||
-      actioText.trim().length > 0;
+      contemplatioNote.trim().length > 0 ||
+      actioText.trim().length > 0 ||
+      Boolean(savedEntryId);
 
     if (!hasContent && (!lectioDraft || lectioDraft.dateKey !== targetDateKey)) {
       return;
@@ -257,9 +313,12 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
     const draft: LectioDraft = {
       dateKey: targetDateKey,
       highlightedVerseKeys,
+      customPhrase,
       meditatio: meditatioText,
       oratio: oratioText,
+      contemplatioNote,
       actio: actioText,
+      savedEntryId: savedEntryId ?? undefined,
       updatedAt: new Date().toISOString(),
     };
     latestDraftRef.current = draft;
@@ -285,9 +344,12 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
     isHydrated,
     targetDateKey,
     highlightedVerseKeys,
+    customPhrase,
     meditatioText,
     oratioText,
+    contemplatioNote,
     actioText,
+    savedEntryId,
     saveLectioDraft,
   ]);
 
@@ -327,6 +389,9 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         setTimerCompletedOnce(true);
         void cancelContemplatioCompletionNotification();
         triggerHaptic("success");
+        AccessibilityInfo.announceForAccessibility(
+          "Silent contemplation complete. Peace be with you.",
+        );
         showToast("Silent contemplation complete — peace be with you.");
       } else {
         setRemainingSeconds(Math.ceil(leftMs / 1000));
@@ -390,6 +455,7 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
       endTimeRef.current = null;
       timerRunningRef.current = false;
       setTimerRunning(false);
+      AccessibilityInfo.announceForAccessibility("Silent contemplation timer paused.");
       void cancelContemplatioCompletionNotification();
     } else {
       triggerHaptic("light");
@@ -399,6 +465,9 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
       timerRunningRef.current = true;
       setTimerCompletedOnce(false);
       setTimerRunning(true);
+      AccessibilityInfo.announceForAccessibility(
+        `Silent contemplation timer started for ${Math.max(1, Math.ceil(baseSeconds / 60))} minutes.`,
+      );
       void scheduleContemplatioCompletionNotification(
         baseSeconds,
         settings.discreetNotifications,
@@ -428,6 +497,23 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
     if (isSaving) {
       return;
     }
+
+    const hasAnyReflection =
+      highlightedVerseKeys.length > 0 ||
+      customPhrase.trim().length > 0 ||
+      meditatioText.trim().length > 0 ||
+      oratioText.trim().length > 0 ||
+      contemplatioNote.trim().length > 0 ||
+      actioText.trim().length > 0 ||
+      timerCompletedOnce ||
+      remainingSeconds < selectedMinutes * 60;
+
+    if (!hasAnyReflection) {
+      triggerHaptic("light");
+      showToast("Highlight a verse or write a brief reflection before saving.");
+      return;
+    }
+
     setIsSaving(true);
     try {
       const contemplatioSummary = [
@@ -441,6 +527,7 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         .filter(Boolean)
         .join("\n\n");
 
+      const wasUpdating = Boolean(savedEntryId);
       const entry = await saveJournalEntry({
         id: savedEntryId ?? undefined,
         mode: "lectio_divina",
@@ -460,12 +547,29 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         draftDebounceRef.current = null;
       }
       dirtyDraftRef.current = false;
-      latestDraftRef.current = null;
-      await clearLectioDraft();
+
+      // Persist savedEntryId into today's draft so revisiting & editing updates instead of duplicating
+      const updatedDraft: LectioDraft = {
+        dateKey: targetDateKey,
+        highlightedVerseKeys,
+        customPhrase,
+        meditatio: meditatioText,
+        oratio: oratioText,
+        contemplatioNote,
+        actio: actioText,
+        savedEntryId: entry.id,
+        updatedAt: new Date().toISOString(),
+      };
+      latestDraftRef.current = updatedDraft;
+      await saveLectioDraft(updatedDraft);
 
       setSavedEntryId(entry.id);
       triggerHaptic("success");
-      showToast("Saved Lectio Divina to Spiritual Journal");
+      showToast(
+        wasUpdating
+          ? "Updated Lectio Divina in Spiritual Journal"
+          : "Saved Lectio Divina to Spiritual Journal",
+      );
     } finally {
       setIsSaving(false);
     }
@@ -492,110 +596,230 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
   return (
     <Screen
       scrollable
+      scrollRef={bodyScrollRef}
       contentPaddingBottom={spacing.xxl}
       header={
         <View
           style={[
-            styles.stepStripWrap,
+            styles.headerContainer,
             {
               backgroundColor: colors.bgSurface,
               borderBottomColor: colors.borderSubtle,
             },
           ]}
         >
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.stepStrip}
-            style={styles.stepScroll}
-          >
-            {STEPS.map((step) => {
-              const active = step.index === stepIndex;
-              const visited = step.index < stepIndex;
-              return (
-                <Pressable
-                  key={step.shortTitle}
-                  accessibilityRole="tab"
-                  accessibilityLabel={`${step.shortTitle}: ${step.english}`}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setStepIndex(step.index);
-                  }}
-                  style={({ pressed }) => [
-                    styles.stepChip,
-                    {
-                      backgroundColor: active
-                        ? colors.accentFill
-                        : visited
-                          ? colors.bgTintPrimary
-                          : colors.bgSurfaceSubtle,
-                      borderColor: active
-                        ? colors.accentFill
-                        : visited
-                          ? colors.accentPrimary
-                          : colors.borderSubtle,
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      type.caption,
+          <StatusBar style={colors.scheme === "dark" ? "light" : "dark"} />
+
+          <View style={styles.stepStripWrap}>
+            <ScrollView
+              ref={stepStripRef}
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.stepStrip}
+              style={styles.stepScroll}
+            >
+              {STEPS.map((step) => {
+                const active = step.index === stepIndex;
+                const visited = step.index < stepIndex;
+                return (
+                  <Pressable
+                    key={step.shortTitle}
+                    onLayout={(e) => {
+                      const { x, width } = e.nativeEvent.layout;
+                      stepChipLayoutsRef.current[step.index] = { x, width };
+                      if (step.index === stepIndex) {
+                        stepStripRef.current?.scrollTo({
+                          x: Math.max(0, x - spacing.lg),
+                          animated: false,
+                        });
+                      }
+                    }}
+                    accessibilityRole="tab"
+                    accessibilityLabel={`${step.shortTitle}: ${step.english}`}
+                    accessibilityState={{ selected: active }}
+                    onPress={() => {
+                      triggerHaptic("selection");
+                      setStepIndex(step.index);
+                    }}
+                    style={({ pressed }) => [
+                      styles.stepChip,
                       {
-                        color: active
-                          ? colors.onAccentFill
+                        backgroundColor: active
+                          ? colors.accentFill
+                          : visited
+                            ? colors.bgTintPrimary
+                            : colors.bgSurfaceSubtle,
+                        borderColor: active
+                          ? colors.accentFill
                           : visited
                             ? colors.accentPrimary
-                            : colors.textSecondary,
-                        fontWeight: "700",
+                            : colors.borderSubtle,
+                        opacity: pressed ? 0.78 : 1,
                       },
                     ]}
                   >
-                    {step.shortTitle}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </ScrollView>
+                    <Text
+                      style={[
+                        type.caption,
+                        {
+                          color: active
+                            ? colors.onAccentFill
+                            : visited
+                              ? colors.accentPrimary
+                              : colors.textSecondary,
+                          fontWeight: "700",
+                        },
+                      ]}
+                    >
+                      {step.shortTitle}
+                    </Text>
+                  </Pressable>
+                );
+              })}
+            </ScrollView>
 
-          <View
-            style={[
-              styles.headerBookmarkWrap,
-              { borderLeftColor: colors.borderSubtle },
-            ]}
-          >
+            {!settings.kidModeEnabled ? (
+              <View
+                style={[
+                  styles.headerBookmarkWrap,
+                  { borderLeftColor: colors.borderSubtle },
+                ]}
+              >
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hasSchedule
+                      ? "Manage scheduled Lectio Divina reminder"
+                      : isBookmarked
+                        ? "Manage Lectio Divina bookmark and reminder schedule"
+                        : "Bookmark and schedule Lectio Divina"
+                  }
+                  accessibilityState={{ selected: isBookmarked }}
+                  onPress={() => {
+                    triggerHaptic("selection");
+                    setShowScheduleModal(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.bookmarkButton,
+                    {
+                      backgroundColor: isBookmarked
+                        ? colors.bgTintGold
+                        : colors.bgSurfaceSubtle,
+                      borderColor: isBookmarked
+                        ? colors.statusGold
+                        : colors.borderSubtle,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <Bookmark
+                    size={18}
+                    color={isBookmarked ? colors.statusGold : colors.textPrimary}
+                    fill={isBookmarked ? colors.statusGold : "transparent"}
+                    strokeWidth={2.1}
+                  />
+                  {hasSchedule ? (
+                    <View
+                      style={[
+                        styles.bookmarkScheduleDot,
+                        {
+                          backgroundColor: colors.statusGold,
+                          borderColor: colors.bgSurface,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              </View>
+            ) : null}
+          </View>
+
+          {/* Compact Sanctuary Utility Strip across ALL 5 Steps */}
+          <View style={styles.topUtilityBar}>
             <Pressable
-              accessibilityRole="button"
+              accessibilityRole="switch"
               accessibilityLabel={
-                isBookmarked
-                  ? "Manage Lectio Divina bookmark and reminder schedule"
-                  : "Bookmark and schedule Lectio Divina"
+                sanctuary.isOled
+                  ? "Disable pure black OLED mode"
+                  : "Enable pure black OLED mode"
               }
-              accessibilityState={{ selected: isBookmarked }}
+              accessibilityState={{ checked: sanctuary.isOled }}
               onPress={() => {
                 triggerHaptic("selection");
-                setShowScheduleModal(true);
+                sanctuary.toggleOled();
               }}
               style={({ pressed }) => [
-                styles.bookmarkButton,
+                styles.sanctuaryChip,
                 {
-                  backgroundColor: isBookmarked
-                    ? colors.bgTintGold
+                  backgroundColor: sanctuary.isOled
+                    ? colors.accentFill
                     : colors.bgSurfaceSubtle,
-                  borderColor: isBookmarked
-                    ? colors.statusGold
+                  borderColor: sanctuary.isOled
+                    ? colors.accentFill
                     : colors.borderSubtle,
-                  opacity: pressed ? 0.75 : 1,
+                  opacity: pressed ? 0.78 : 1,
                 },
               ]}
             >
-              <Bookmark
-                size={18}
-                color={isBookmarked ? colors.statusGold : colors.textPrimary}
-                fill={isBookmarked ? colors.statusGold : "transparent"}
-                strokeWidth={2.1}
+              {sanctuary.isOled ? (
+                <Sun size={15} color={colors.onAccentFill} strokeWidth={2.2} />
+              ) : (
+                <Moon size={15} color={colors.textPrimary} strokeWidth={2.2} />
+              )}
+              <Text
+                style={[
+                  type.caption,
+                  {
+                    color: sanctuary.isOled ? colors.onAccentFill : colors.textPrimary,
+                    fontWeight: "700",
+                  },
+                ]}
+              >
+                {sanctuary.isOled ? "OLED On" : "OLED"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="switch"
+              accessibilityLabel={
+                sanctuary.isDimmed
+                  ? "Restore screen brightness"
+                  : "Dim screen for quiet prayer"
+              }
+              accessibilityState={{ checked: sanctuary.isDimmed }}
+              onPress={() => {
+                triggerHaptic("selection");
+                void sanctuary.toggleDimmer();
+              }}
+              style={({ pressed }) => [
+                styles.sanctuaryChip,
+                {
+                  backgroundColor: sanctuary.isDimmed
+                    ? colors.bgTintGold
+                    : colors.bgSurfaceSubtle,
+                  borderColor: sanctuary.isDimmed
+                    ? colors.statusGold
+                    : colors.borderSubtle,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <SunDim
+                size={16}
+                color={sanctuary.isDimmed ? colors.statusGold : colors.textSecondary}
+                strokeWidth={2.2}
               />
+              <Text
+                style={[
+                  type.caption,
+                  {
+                    color: sanctuary.isDimmed ? colors.statusGold : colors.textSecondary,
+                    fontWeight: "700",
+                  },
+                ]}
+              >
+                {sanctuary.isDimmed ? "Dimmed" : "Dim"}
+              </Text>
             </Pressable>
           </View>
         </View>
@@ -625,6 +849,7 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
               variant="primary"
               size="md"
               icon={<ChevronRight size={18} color={colors.onAccentFill} strokeWidth={2.2} />}
+              iconPosition="right"
               onPress={handleNextStep}
               style={styles.footerBtn}
             />
@@ -744,7 +969,11 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
                     accessibilityRole="link"
                     accessibilityLabel="Open today's readings on USCCB website"
                     onPress={() => {
-                      void Linking.openURL(getUsccbReadingsUrl(day.dateKey));
+                      void Linking.openURL(getUsccbReadingsUrl(day.dateKey)).catch(
+                        () => {
+                          showToast("Unable to open browser for USCCB readings");
+                        },
+                      );
                     }}
                     style={({ pressed }) => [
                       styles.usccbLink,
@@ -894,95 +1123,11 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         </View>
       ) : null}
 
-      {/* ─── STEP 4: CONTEMPLATIO (SILENT RESTING TIMER + OLED) ───────────── */}
+      {/* ─── STEP 4: CONTEMPLATIO (SILENT RESTING TIMER) ──────────────────── */}
       {stepIndex === 3 ? (
         <View style={styles.sectionStack}>
           <Card variant="default" padding="lg">
             <View style={styles.timerCardCol}>
-              <View style={styles.sanctuaryRow}>
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    sanctuary.isOled ? "Disable pure black OLED mode" : "Enable pure black OLED mode"
-                  }
-                  accessibilityState={{ selected: sanctuary.isOled }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    sanctuary.toggleOled();
-                  }}
-                  style={({ pressed }) => [
-                    styles.sanctuaryChip,
-                    {
-                      backgroundColor: sanctuary.isOled
-                        ? colors.accentFill
-                        : colors.bgSurfaceSubtle,
-                      borderColor: sanctuary.isOled
-                        ? colors.accentFill
-                        : colors.borderSubtle,
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
-                >
-                  {sanctuary.isOled ? (
-                    <Sun size={15} color={colors.onAccentFill} strokeWidth={2.2} />
-                  ) : (
-                    <Moon size={15} color={colors.textPrimary} strokeWidth={2.2} />
-                  )}
-                  <Text
-                    style={[
-                      type.caption,
-                      {
-                        color: sanctuary.isOled ? colors.onAccentFill : colors.textPrimary,
-                        fontWeight: "700",
-                      },
-                    ]}
-                  >
-                    Sanctuary OLED
-                  </Text>
-                </Pressable>
-
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    sanctuary.isDimmed ? "Restore screen brightness" : "Dim screen for silent prayer"
-                  }
-                  accessibilityState={{ selected: sanctuary.isDimmed }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    void sanctuary.toggleDimmer();
-                  }}
-                  style={({ pressed }) => [
-                    styles.sanctuaryChip,
-                    {
-                      backgroundColor: sanctuary.isDimmed
-                        ? colors.bgTintGold
-                        : colors.bgSurfaceSubtle,
-                      borderColor: sanctuary.isDimmed
-                        ? colors.statusGold
-                        : colors.borderSubtle,
-                      opacity: pressed ? 0.78 : 1,
-                    },
-                  ]}
-                >
-                  <SunDim
-                    size={16}
-                    color={sanctuary.isDimmed ? colors.statusGold : colors.textSecondary}
-                    strokeWidth={2.2}
-                  />
-                  <Text
-                    style={[
-                      type.caption,
-                      {
-                        color: sanctuary.isDimmed ? colors.statusGold : colors.textSecondary,
-                        fontWeight: "700",
-                      },
-                    ]}
-                  >
-                    {sanctuary.isDimmed ? "Dimmed" : "Dim Screen"}
-                  </Text>
-                </Pressable>
-              </View>
-
               {/* Preset Duration Pills */}
               <View style={styles.presetRow}>
                 {TIMER_PRESETS_MINUTES.map((mins) => {
@@ -1023,7 +1168,7 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
                 })}
               </View>
 
-              {/* Calm Clock Display */}
+              {/* Calm Clock Display (no per-second live region to preserve VoiceOver silence) */}
               <View
                 style={[
                   styles.clockHalo,
@@ -1038,7 +1183,6 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
                 ]}
               >
                 <Text
-                  accessibilityLiveRegion="polite"
                   style={[type.metric, styles.clockDigits, { color: colors.textPrimary }]}
                 >
                   {formatTimerClock(remainingSeconds)}
@@ -1179,7 +1323,7 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
                   Your Lectio Divina on {lectionary.gospel.citation} is stored privately on this
-                  device.
+                  device. Any further edits can be updated below.
                 </Text>
                 <Button
                   title="View in Spiritual Journal"
@@ -1198,26 +1342,16 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
               </View>
             </Card>
           ) : (
-            <Card variant="tintedPrimary" padding="md">
+            <Card variant="subtle" padding="md">
               <View style={styles.savedCol}>
                 <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
                   Preserve Today's Prayer Privately
                 </Text>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Save your highlighted Gospel verses, reflection, prayer, silence, and resolution
-                  with one tap.
+                  When you are ready, tap "Save to Journal" below to store your highlighted
+                  Gospel verses, meditation, prayer, silence, and resolution privately on this
+                  device.
                 </Text>
-                <Button
-                  title="Save to Spiritual Journal"
-                  variant="primary"
-                  size="md"
-                  fullWidth
-                  loading={isSaving}
-                  icon={<Save size={18} color={colors.onAccentFill} strokeWidth={2.2} />}
-                  onPress={() => {
-                    void handleSaveToJournal();
-                  }}
-                />
               </View>
             </Card>
           )}
@@ -1248,15 +1382,17 @@ function LectioDivinaContent({ navigation, route, sanctuary }: InnerProps) {
         </View>
       ) : null}
 
-      {/* Bookmark & Schedule Modal */}
-      <DevotionScheduleModal
-        visible={showScheduleModal}
-        onClose={() => setShowScheduleModal(false)}
-        kind="lectio"
-        targetId="lectio"
-        title="Lectio Divina"
-        subtitle="Daily Gospel Meditation"
-      />
+      {/* Bookmark & Schedule Modal (hidden in Kid Mode) */}
+      {!settings.kidModeEnabled ? (
+        <DevotionScheduleModal
+          visible={showScheduleModal}
+          onClose={() => setShowScheduleModal(false)}
+          kind="lectio"
+          targetId="lectio"
+          title="Lectio Divina"
+          subtitle="Daily Gospel Meditation"
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -1284,10 +1420,20 @@ export function LectioDivinaScreen(props: Props) {
 }
 
 const styles = StyleSheet.create({
+  headerContainer: {
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
   stepStripWrap: {
     flexDirection: "row",
     alignItems: "center",
-    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  topUtilityBar: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    paddingHorizontal: spacing.lg,
+    paddingBottom: spacing.sm,
+    gap: spacing.xs,
   },
   stepScroll: {
     flex: 1,
@@ -1322,6 +1468,16 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    position: "relative",
+  },
+  bookmarkScheduleDot: {
+    position: "absolute",
+    top: 7,
+    right: 7,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   stepHeaderCol: {
     gap: spacing.sm,

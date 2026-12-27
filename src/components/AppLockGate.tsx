@@ -4,12 +4,14 @@ import {
   AppState,
   Modal,
   Platform,
+  ScrollView,
   StyleSheet,
   Text,
   View,
   type AppStateStatus,
 } from "react-native";
 import { BlurView } from "expo-blur";
+import { FullWindowOverlay } from "react-native-screens";
 import { useSafeAreaInsets } from "react-native-safe-area-context";
 import { Lock, ShieldCheck } from "lucide-react-native";
 
@@ -118,6 +120,14 @@ export function AppLockGate({ children }: AppLockGateProps) {
         setAuthNotice(null);
         hasAutoPromptedRef.current = false;
         AccessibilityInfo.announceForAccessibility("Confessitron unlocked.");
+      } else if (
+        result.error === "not_enrolled" ||
+        result.error === "passcode_not_set" ||
+        result.error === "not_available"
+      ) {
+        setAuthNotice(
+          "Device passcode or biometrics are disabled in Device Settings. Re-enable a device passcode in Settings to unlock Confessitron.",
+        );
       } else {
         setAuthNotice("Authentication was not completed. Tap below to try again.");
       }
@@ -149,6 +159,18 @@ export function AppLockGate({ children }: AppLockGateProps) {
 
       if (nextState === "background") {
         backgroundedAtRef.current = Date.now();
+        const currentSettings = settingsRef.current;
+        if (
+          canUseBiometricLock &&
+          currentSettings.appLockEnabled &&
+          currentSettings.appLockGraceSeconds === 0 &&
+          !isAuthenticatingRef.current
+        ) {
+          // Lock immediately on background when grace === 0 so private content never flashes on resume.
+          hasAutoPromptedRef.current = false;
+          setAuthNotice(null);
+          setIsLocked(true);
+        }
         return;
       }
 
@@ -200,8 +222,12 @@ export function AppLockGate({ children }: AppLockGateProps) {
         },
       ]}
     >
-      <View style={styles.lockCard}>
-        <BrandEmblem size={88} />
+      <ScrollView
+        contentContainerStyle={styles.lockScrollContent}
+        showsVerticalScrollIndicator={false}
+      >
+        <View style={styles.lockCard}>
+          <BrandEmblem size={88} />
 
         <View style={styles.lockHeaderGroup}>
           <View
@@ -285,7 +311,8 @@ export function AppLockGate({ children }: AppLockGateProps) {
             accessibilityLabel={`Unlock with ${capabilityLabel}`}
           />
         </View>
-      </View>
+        </View>
+      </ScrollView>
     </View>
   ) : showPrivacyCurtain ? (
     <View
@@ -341,6 +368,10 @@ export function AppLockGate({ children }: AppLockGateProps) {
 
       {Platform.OS === "web" ? (
         overlayContent
+      ) : Platform.OS === "ios" && typeof FullWindowOverlay === "function" ? (
+        isContentObscured ? (
+          <FullWindowOverlay>{overlayContent}</FullWindowOverlay>
+        ) : null
       ) : (
         <Modal
           visible={isContentObscured}
@@ -386,9 +417,12 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   lockScreen: {
+    zIndex: 1000,
+  },
+  lockScrollContent: {
+    flexGrow: 1,
     alignItems: "center",
     justifyContent: "center",
-    zIndex: 1000,
   },
   lockCard: {
     width: "100%",

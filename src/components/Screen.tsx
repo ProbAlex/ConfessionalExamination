@@ -18,6 +18,8 @@ export interface ScreenProps {
   edges?: readonly Edge[];
   contentPaddingBottom?: number;
   keyboardAvoiding?: boolean;
+  keyboardVerticalOffset?: number;
+  scrollRef?: React.RefObject<React.ComponentRef<typeof ScrollView> | null>;
   maxWidth?: number;
   style?: StyleProp<ViewStyle>;
   contentContainerStyle?: StyleProp<ViewStyle>;
@@ -33,6 +35,8 @@ export function Screen({
   edges = DEFAULT_EDGES,
   contentPaddingBottom,
   keyboardAvoiding = true,
+  keyboardVerticalOffset = 0,
+  scrollRef,
   maxWidth = layout.maxContentWidth,
   style,
   contentContainerStyle,
@@ -43,6 +47,7 @@ export function Screen({
 
   const body = scrollable ? (
     <ScrollView
+      ref={scrollRef}
       style={styles.flex}
       contentContainerStyle={[
         styles.scrollContent,
@@ -98,6 +103,7 @@ export function Screen({
         <KeyboardAvoidingView
           style={styles.flex}
           behavior={Platform.OS === "ios" ? "padding" : undefined}
+          keyboardVerticalOffset={Platform.OS === "ios" ? keyboardVerticalOffset : 0}
         >
           {innerContent}
         </KeyboardAvoidingView>

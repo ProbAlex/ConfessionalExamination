@@ -13,6 +13,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { format } from "date-fns";
 import {
   ArrowRight,
+  Bell,
   BookHeart,
   BookOpen,
   Bookmark,
@@ -26,17 +27,22 @@ import {
   Heart,
   Moon,
   ScrollText,
+  SlidersHorizontal,
   Sparkles,
   Sun,
   Sunrise,
   Timer,
+  Trash2,
   UtensilsCrossed,
 } from "lucide-react-native";
 
 import { Badge, type BadgeTone } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { formatDevotionScheduleSummary } from "@/components/DevotionScheduleModal";
+import {
+  DevotionScheduleModal,
+  formatDevotionScheduleSummary,
+} from "@/components/DevotionScheduleModal";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
 import { useAppStore } from "@/context/AppStoreContext";
@@ -54,6 +60,7 @@ import type {
   RootStackParamList,
 } from "@/navigation/types";
 import { layout, radii, spacing, useTheme, type ColorPalette } from "@/theme";
+import { getPrayersForRite } from "@/traditions";
 import type {
   BookmarkedDevotion,
   CanonicalHourId,
@@ -68,7 +75,7 @@ export type PrayHubScreenProps = CompositeScreenProps<
   >
 >;
 
-type PrayLens = "liturgy" | "devotions";
+type PrayLens = "devotions" | "saved" | "liturgy";
 
 interface LiturgicalSwatch {
   dot: string;
@@ -115,6 +122,23 @@ function formatPrayerModeLabel(mode: PrayerCompanionMode): string {
   return entry?.title ?? "Holy Rosary";
 }
 
+function formatBookmarkKindLabel(kind: BookmarkedDevotion["kind"]): string {
+  switch (kind) {
+    case "chaplet":
+      return "Chaplet";
+    case "prayer":
+      return "Prayer";
+    case "hour":
+      return "Canonical Hour";
+    case "stations":
+      return "Stations";
+    case "lectio":
+      return "Lectio Divina";
+    case "liturgy":
+      return "Liturgy";
+  }
+}
+
 const POPULAR_CHAPLET_IDS: ReadonlyArray<{
   mode: PrayerCompanionMode;
   label: string;
@@ -134,6 +158,7 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
     settings,
     prayerSession,
     bookmarkedDevotions,
+    removeBookmarkWithUndo,
     eucharisticFast,
     prayerIntentions,
     novenas,
@@ -147,14 +172,21 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
   );
 
   const [activeLens, setActiveLens] = useState<PrayLens>(
-    route.params?.initialSegment ?? "liturgy",
+    route.params?.initialSegment ?? "devotions",
   );
+  const [editingBookmark, setEditingBookmark] =
+    useState<BookmarkedDevotion | null>(null);
 
   useEffect(() => {
     if (route.params?.initialSegment) {
       setActiveLens(route.params.initialSegment);
     }
   }, [route.params?.initialSegment]);
+
+  const prayersCount = useMemo(
+    () => getPrayersForRite(settings.riteId, settings.spiritualityId).length,
+    [settings.riteId, settings.spiritualityId],
+  );
 
   const [nowTick, setNowTick] = useState<Date>(() => new Date());
 
@@ -419,7 +451,10 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
       iconBg: colors.bgTintPrimary,
       onPress: () => {
         triggerHaptic("light");
-        navigation.navigate("PrayerCompanion", { openDirectory: true });
+        navigation.navigate("PrayerCompanion", {
+          openDirectory: true,
+          openDirectoryToken: Date.now(),
+        });
       },
     },
     {
@@ -449,7 +484,7 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
     {
       id: "prayers",
       title: "Prayers & Litanies",
-      subtitle: "76 Catholic Prayers & Litanies",
+      subtitle: `${prayersCount} Catholic Prayers & Litanies`,
       icon: <ScrollText size={22} color={colors.textPrimary} />,
       iconBg: colors.bgSurfaceSubtle,
       onPress: () => {
@@ -472,7 +507,7 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
       iconBg: colors.bgTintWarning,
       onPress: () => {
         triggerHaptic("light");
-        navigation.navigate("TodayTab", { screen: "PrayerIntentions" });
+        navigation.navigate("PrayerIntentions");
       },
     },
   ];
@@ -481,6 +516,23 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
     effectiveProfile.canonicalCode === "cceo_1990"
       ? `Follow ${effectiveProfile.rite.eucharisticLiturgyName}`
       : "Follow Mass";
+
+  const showResumeBanner = Boolean(
+    prayerSession &&
+      !(prayerSession.mode === "kid_decade" && !settings.kidModeEnabled),
+  );
+
+  const lensTabs: ReadonlyArray<{ id: PrayLens; label: string }> = [
+    { id: "devotions", label: "Pray" },
+    {
+      id: "saved",
+      label:
+        bookmarkedDevotions.length > 0
+          ? `Saved (${bookmarkedDevotions.length})`
+          : "Saved",
+    },
+    { id: "liturgy", label: "Liturgy" },
+  ];
 
   return (
     <Screen edges={["top", "left", "right"]}>
@@ -526,56 +578,7 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
         </Pressable>
       </View>
 
-      {/* Top "My Saved Devotions" Horizontal Shelf */}
-      {bookmarkedDevotions.length > 0 ? (
-        <View style={styles.shelfSection}>
-          <View style={styles.shelfHeaderRow}>
-            <Bookmark size={14} color={colors.accentPrimary} strokeWidth={2.2} />
-            <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
-              My Saved Devotions
-            </Text>
-          </View>
-          <ScrollView
-            horizontal
-            showsHorizontalScrollIndicator={false}
-            contentContainerStyle={styles.shelfScroll}
-          >
-            {bookmarkedDevotions.map((item) => (
-              <Pressable
-                key={item.id}
-                accessibilityRole="button"
-                accessibilityLabel={`${item.title}, ${formatDevotionScheduleSummary(
-                  item.schedule,
-                )}`}
-                onPress={() => handleOpenBookmark(item)}
-                style={({ pressed }) => [
-                  styles.bookmarkCard,
-                  {
-                    backgroundColor: colors.bgSurface,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.76 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  numberOfLines={1}
-                  style={[type.bodyStrong, { color: colors.textPrimary }]}
-                >
-                  {item.title}
-                </Text>
-                <Text
-                  numberOfLines={1}
-                  style={[type.caption, { color: colors.accentPrimary }]}
-                >
-                  {formatDevotionScheduleSummary(item.schedule)}
-                </Text>
-              </Pressable>
-            ))}
-          </ScrollView>
-        </View>
-      ) : null}
-
-      {/* Segmented Control: Liturgy | Devotions */}
+      {/* 3-Segment Top Switcher: Pray | Saved (N) | Liturgy */}
       <View
         accessibilityRole="tablist"
         style={[
@@ -586,18 +589,17 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
           },
         ]}
       >
-        {(["liturgy", "devotions"] as const).map((lens) => {
-          const isSelected = activeLens === lens;
-          const label = lens === "liturgy" ? "Liturgy" : "Devotions";
+        {lensTabs.map((tab) => {
+          const isSelected = activeLens === tab.id;
           return (
             <Pressable
-              key={lens}
+              key={tab.id}
               accessibilityRole="tab"
               accessibilityState={{ selected: isSelected }}
-              accessibilityLabel={label}
+              accessibilityLabel={tab.label}
               onPress={() => {
                 triggerHaptic("selection");
-                setActiveLens(lens);
+                setActiveLens(tab.id);
               }}
               style={({ pressed }) => [
                 styles.segmentedTab,
@@ -611,35 +613,721 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
               ]}
             >
               <Text
+                numberOfLines={1}
                 style={[
-                  type.bodyStrong,
+                  type.subhead,
                   {
                     color: isSelected ? colors.accentPrimary : colors.textSecondary,
+                    fontWeight: isSelected ? "700" : "600",
                   },
                 ]}
               >
-                {label}
+                {tab.label}
               </Text>
             </Pressable>
           );
         })}
       </View>
 
-      {activeLens === "liturgy" ? (
+      {activeLens === "devotions" ? (
+        /* ─── PRAY (DEVOTIONS) LENS — DEFAULT ────────────────────────────────── */
+        <View style={styles.sectionStack}>
+          {/* 1. Compact Today's Feast & Follow Mass Strip */}
+          <View
+            style={[
+              styles.feastStrip,
+              {
+                backgroundColor: colors.bgSurface,
+                borderColor: colors.borderSubtle,
+              },
+            ]}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={`Today's feast: ${day.title}. Tap to view Liturgical Calendar`}
+              onPress={() => {
+                triggerHaptic("light");
+                navigation.navigate("LiturgicalCalendar", {
+                  initialDateKey: day.dateKey,
+                });
+              }}
+              style={({ pressed }) => [
+                styles.feastStripMain,
+                { opacity: pressed ? 0.72 : 1 },
+              ]}
+            >
+              <View style={[styles.colorDot, { backgroundColor: swatch.dot }]} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  type.subhead,
+                  styles.feastStripTitle,
+                  { color: colors.textPrimary, fontWeight: "600" },
+                ]}
+              >
+                {day.title}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={followLiturgyLabel}
+              onPress={() => {
+                triggerHaptic("light");
+                navigation.navigate("LiturgyFollowAlong", {
+                  dateKey: day.dateKey,
+                });
+              }}
+              style={({ pressed }) => [
+                styles.feastActionChip,
+                {
+                  backgroundColor: colors.bgTintPrimary,
+                  borderColor: colors.accentPrimary,
+                  opacity: pressed ? 0.74 : 1,
+                },
+              ]}
+            >
+              <BookOpen size={14} color={colors.accentPrimary} strokeWidth={2.2} />
+              <Text
+                numberOfLines={1}
+                style={[
+                  type.caption,
+                  { color: colors.accentPrimary, fontWeight: "700" },
+                ]}
+              >
+                {effectiveProfile.canonicalCode === "cceo_1990"
+                  ? "Liturgy"
+                  : "Follow Mass"}
+              </Text>
+            </Pressable>
+          </View>
+
+          {/* Horizontal "My Saved Devotions" Shelf with 1-tap Schedule Edit & Manage All */}
+          {bookmarkedDevotions.length > 0 ? (
+            <View style={styles.shelfSection}>
+              <View style={styles.shelfHeaderBar}>
+                <View style={styles.shelfHeaderRow}>
+                  <Bookmark
+                    size={14}
+                    color={colors.accentPrimary}
+                    strokeWidth={2.2}
+                  />
+                  <Text
+                    style={[type.sectionHeader, { color: colors.textSecondary }]}
+                  >
+                    My Saved Devotions
+                  </Text>
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Manage all saved devotions and reminders"
+                  onPress={() => {
+                    triggerHaptic("selection");
+                    setActiveLens("saved");
+                  }}
+                  style={({ pressed }) => [
+                    styles.manageAllBtn,
+                    { opacity: pressed ? 0.7 : 1 },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      type.caption,
+                      { color: colors.accentPrimary, fontWeight: "700" },
+                    ]}
+                  >
+                    Manage all
+                  </Text>
+                  <ArrowRight
+                    size={14}
+                    color={colors.accentPrimary}
+                    strokeWidth={2.2}
+                  />
+                </Pressable>
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.shelfScroll}
+              >
+                {bookmarkedDevotions.map((item) => {
+                  const hasSchedule = Boolean(
+                    item.schedule?.enabled && item.schedule.frequency !== "none",
+                  );
+                  return (
+                    <View
+                      key={item.id}
+                      style={[
+                        styles.bookmarkCard,
+                        {
+                          backgroundColor: colors.bgSurface,
+                          borderColor: hasSchedule
+                            ? colors.statusGold
+                            : colors.borderSubtle,
+                        },
+                      ]}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Open ${item.title}, ${formatDevotionScheduleSummary(
+                          item.schedule,
+                        )}`}
+                        onPress={() => handleOpenBookmark(item)}
+                        style={({ pressed }) => [
+                          styles.bookmarkCardMain,
+                          { opacity: pressed ? 0.72 : 1 },
+                        ]}
+                      >
+                        <Text
+                          numberOfLines={1}
+                          style={[type.bodyStrong, { color: colors.textPrimary }]}
+                        >
+                          {item.title}
+                        </Text>
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            type.caption,
+                            {
+                              color: hasSchedule
+                                ? colors.statusGold
+                                : colors.textSecondary,
+                              fontWeight: hasSchedule ? "700" : "500",
+                            },
+                          ]}
+                        >
+                          {formatDevotionScheduleSummary(item.schedule)}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit reminder time and cadence for ${item.title}`}
+                        onPress={() => {
+                          triggerHaptic("selection");
+                          setEditingBookmark(item);
+                        }}
+                        style={({ pressed }) => [
+                          styles.bookmarkClockBtn,
+                          {
+                            borderLeftColor: colors.borderSubtle,
+                            backgroundColor: hasSchedule
+                              ? colors.bgTintGold
+                              : colors.bgSurfaceSubtle,
+                            opacity: pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        {hasSchedule ? (
+                          <Bell
+                            size={17}
+                            color={colors.statusGold}
+                            strokeWidth={2.2}
+                          />
+                        ) : (
+                          <Clock
+                            size={17}
+                            color={colors.textSecondary}
+                            strokeWidth={2.1}
+                          />
+                        )}
+                      </Pressable>
+                    </View>
+                  );
+                })}
+              </ScrollView>
+            </View>
+          ) : null}
+
+          {/* 2. Active Resume Prayer Session Banner */}
+          {showResumeBanner && prayerSession ? (
+            <Card
+              variant="tintedSuccess"
+              padding="md"
+              onPress={() => {
+                triggerHaptic("light");
+                navigation.navigate("PrayerCompanion", {
+                  initialMode: prayerSession.mode,
+                  initialMysterySet: prayerSession.mysterySet,
+                });
+              }}
+              accessibilityLabel={`Resume ${formatPrayerModeLabel(prayerSession.mode)}`}
+            >
+              <View style={styles.resumeRow}>
+                <View style={styles.flexCol}>
+                  <Text style={[type.badge, { color: colors.statusSuccess }]}>
+                    RESUME IN PROGRESS
+                  </Text>
+                  <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                    {formatPrayerModeLabel(prayerSession.mode)}
+                  </Text>
+                </View>
+                <ChevronRight size={20} color={colors.statusSuccess} />
+              </View>
+            </Card>
+          ) : null}
+
+          {/* 3. Crisp 2-Column Quick-Tile Grid */}
+          <View style={styles.tileGrid}>
+            {devotionTiles.map((tile) => (
+              <View key={tile.id} style={styles.tileGridCell}>
+                <Card
+                  padding="md"
+                  style={styles.quickTile}
+                  onPress={tile.onPress}
+                  accessibilityLabel={`${tile.title}. ${tile.subtitle}`}
+                >
+                  <View style={styles.quickTileTop}>
+                    <View
+                      style={[
+                        styles.tileIconBox,
+                        { backgroundColor: tile.iconBg },
+                      ]}
+                    >
+                      {tile.icon}
+                    </View>
+                    {tile.badge ? (
+                      <Badge
+                        label={tile.badge}
+                        tone={tile.badgeTone ?? "neutral"}
+                      />
+                    ) : null}
+                  </View>
+
+                  <View style={styles.quickTileText}>
+                    <Text
+                      style={[type.bodyStrong, { color: colors.textPrimary }]}
+                      numberOfLines={2}
+                    >
+                      {tile.title}
+                    </Text>
+                    <Text
+                      style={[type.caption, { color: colors.textSecondary }]}
+                      numberOfLines={2}
+                    >
+                      {tile.subtitle}
+                    </Text>
+                  </View>
+                </Card>
+              </View>
+            ))}
+          </View>
+
+          {/* 4. Compact Popular Chaplets 1-Tap Row */}
+          <View style={styles.popularSection}>
+            <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
+              Popular Chaplets
+            </Text>
+            <ScrollView
+              horizontal
+              showsHorizontalScrollIndicator={false}
+              contentContainerStyle={styles.popularScroll}
+            >
+              {POPULAR_CHAPLET_IDS.map((chaplet) => (
+                <Pressable
+                  key={chaplet.mode}
+                  accessibilityRole="button"
+                  accessibilityLabel={`Pray ${chaplet.label}`}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    navigation.navigate("PrayerCompanion", {
+                      initialMode: chaplet.mode,
+                    });
+                  }}
+                  style={({ pressed }) => [
+                    styles.popularChip,
+                    {
+                      backgroundColor: colors.bgSurface,
+                      borderColor: colors.borderSubtle,
+                      opacity: pressed ? 0.74 : 1,
+                    },
+                  ]}
+                >
+                  <CircleDot size={14} color={colors.accentPrimary} />
+                  <Text
+                    style={[
+                      type.subhead,
+                      { color: colors.textPrimary, fontWeight: "600" },
+                    ]}
+                  >
+                    {chaplet.label}
+                  </Text>
+                </Pressable>
+              ))}
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Browse all 18 chaplets and Rosary"
+                onPress={() => {
+                  triggerHaptic("light");
+                  navigation.navigate("PrayerCompanion", {
+                    openDirectory: true,
+                    openDirectoryToken: Date.now(),
+                  });
+                }}
+                style={({ pressed }) => [
+                  styles.popularChip,
+                  {
+                    backgroundColor: colors.bgTintPrimary,
+                    borderColor: colors.accentPrimary,
+                    opacity: pressed ? 0.74 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  style={[
+                    type.subhead,
+                    { color: colors.accentPrimary, fontWeight: "700" },
+                  ]}
+                >
+                  Browse All 18
+                </Text>
+                <ArrowRight
+                  size={14}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.2}
+                />
+              </Pressable>
+            </ScrollView>
+          </View>
+
+          {/* 5. Compact Fasting & Eucharistic Fast Shortcut Strip */}
+          <Card
+            padding="md"
+            onPress={() => {
+              triggerHaptic("light");
+              navigation.navigate("FastingCompanion");
+            }}
+            accessibilityLabel={`Fasting and Eucharistic Fast. ${day.fasting.label}. ${
+              fastStatus.active
+                ? fastStatus.headline
+                : "Plan backward from Mass time"
+            }`}
+          >
+            <View style={styles.fastSummaryRow}>
+              <View
+                style={[
+                  styles.devotionIconBox,
+                  {
+                    backgroundColor: fastStatus.active
+                      ? fastStatus.phase === "complete"
+                        ? colors.bgTintSuccess
+                        : colors.bgTintPrimary
+                      : colors.bgTintWarning,
+                  },
+                ]}
+              >
+                {fastStatus.active ? (
+                  <Timer
+                    size={20}
+                    color={
+                      fastStatus.phase === "complete"
+                        ? colors.statusSuccess
+                        : colors.accentPrimary
+                    }
+                  />
+                ) : (
+                  <UtensilsCrossed size={20} color={colors.statusWarning} />
+                )}
+              </View>
+              <View style={styles.fastSummaryText}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  Fasting &amp; Eucharistic Fast
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[type.caption, { color: colors.textSecondary }]}
+                >
+                  {fastStatus.active
+                    ? `${fastStatus.headline} · ${day.fasting.label}`
+                    : `${day.fasting.label} · Eucharistic fast timer`}
+                </Text>
+              </View>
+              <ChevronRight size={19} color={colors.textTertiary} />
+            </View>
+          </Card>
+        </View>
+      ) : activeLens === "saved" ? (
+        /* ─── SAVED (BOOKMARKS & REMINDERS MANAGER) LENS ─────────────────────── */
+        <View style={styles.sectionStack}>
+          {bookmarkedDevotions.length > 0 ? (
+            <View style={styles.savedList}>
+              <SectionHeader
+                title="Saved Devotions & Reminders"
+                subtitle="Tap any devotion to pray, or tap its reminder button to adjust cadence and time."
+              />
+
+              {bookmarkedDevotions.map((item) => {
+                const hasSchedule = Boolean(
+                  item.schedule?.enabled && item.schedule.frequency !== "none",
+                );
+                const scheduleText = hasSchedule
+                  ? `${formatDevotionScheduleSummary(item.schedule)} · Edit`
+                  : "Set Reminder";
+
+                return (
+                  <Card key={item.id} padding="md" style={styles.savedCard}>
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Pray ${item.title}`}
+                      onPress={() => handleOpenBookmark(item)}
+                      style={({ pressed }) => [
+                        styles.savedCardTopRow,
+                        { opacity: pressed ? 0.72 : 1 },
+                      ]}
+                    >
+                      <View style={styles.savedCardTextCol}>
+                        <View style={styles.badgeWrapRow}>
+                          <Badge
+                            label={formatBookmarkKindLabel(item.kind)}
+                            tone={hasSchedule ? "gold" : "neutral"}
+                          />
+                        </View>
+                        <Text
+                          style={[type.cardTitle, { color: colors.textPrimary }]}
+                        >
+                          {item.title}
+                        </Text>
+                        {item.subtitle ? (
+                          <Text
+                            numberOfLines={1}
+                            style={[
+                              type.caption,
+                              { color: colors.textSecondary },
+                            ]}
+                          >
+                            {item.subtitle}
+                          </Text>
+                        ) : null}
+                      </View>
+                      <ChevronRight size={20} color={colors.textTertiary} />
+                    </Pressable>
+
+                    <View
+                      style={[
+                        styles.savedCardActions,
+                        { borderTopColor: colors.borderSubtle },
+                      ]}
+                    >
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Edit reminder for ${item.title}: ${scheduleText}`}
+                        onPress={() => {
+                          triggerHaptic("selection");
+                          setEditingBookmark(item);
+                        }}
+                        style={({ pressed }) => [
+                          styles.editReminderPill,
+                          {
+                            backgroundColor: hasSchedule
+                              ? colors.bgTintGold
+                              : colors.bgTintPrimary,
+                            borderColor: hasSchedule
+                              ? colors.statusGold
+                              : colors.accentPrimary,
+                            opacity: pressed ? 0.75 : 1,
+                          },
+                        ]}
+                      >
+                        <Bell
+                          size={15}
+                          color={
+                            hasSchedule
+                              ? colors.statusGold
+                              : colors.accentPrimary
+                          }
+                          strokeWidth={2.2}
+                        />
+                        <Text
+                          numberOfLines={1}
+                          style={[
+                            type.caption,
+                            styles.editReminderLabel,
+                            {
+                              color: hasSchedule
+                                ? colors.statusGold
+                                : colors.accentPrimary,
+                              fontWeight: "700",
+                            },
+                          ]}
+                        >
+                          {scheduleText}
+                        </Text>
+                      </Pressable>
+
+                      <Pressable
+                        accessibilityRole="button"
+                        accessibilityLabel={`Remove ${item.title} from saved devotions`}
+                        onPress={() => {
+                          triggerHaptic("light");
+                          void removeBookmarkWithUndo(item.id);
+                        }}
+                        style={({ pressed }) => [
+                          styles.trashBtn,
+                          {
+                            backgroundColor: colors.bgSurfaceSubtle,
+                            borderColor: colors.borderSubtle,
+                            opacity: pressed ? 0.7 : 1,
+                          },
+                        ]}
+                      >
+                        <Trash2
+                          size={18}
+                          color={colors.statusDanger}
+                          strokeWidth={2.1}
+                        />
+                      </Pressable>
+                    </View>
+                  </Card>
+                );
+              })}
+            </View>
+          ) : (
+            <Card variant="subtle" padding="lg" style={styles.emptySavedCard}>
+              <View style={styles.emptySavedIconWrap}>
+                <Bookmark
+                  size={28}
+                  color={colors.accentPrimary}
+                  strokeWidth={2}
+                />
+              </View>
+              <Text
+                style={[
+                  type.cardTitle,
+                  { color: colors.textPrimary, textAlign: "center" },
+                ]}
+              >
+                Keep Your Favorite Prayers Close
+              </Text>
+              <Text
+                style={[
+                  type.subhead,
+                  { color: colors.textSecondary, textAlign: "center" },
+                ]}
+              >
+                Tap the bookmark icon on any prayer, chaplet, or canonical hour
+                to save it here and set gentle daily, weekly, or monthly
+                reminders.
+              </Text>
+              <View style={styles.emptyQuickActions}>
+                <Button
+                  title="Browse 18 Chaplets"
+                  variant="primary"
+                  size="md"
+                  fullWidth
+                  icon={<CircleDot size={17} color={colors.onAccentFill} />}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    navigation.navigate("PrayerCompanion", {
+                      openDirectory: true,
+                      openDirectoryToken: Date.now(),
+                    });
+                  }}
+                />
+                <Button
+                  title="Browse Prayers & Litanies"
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  icon={<ScrollText size={17} color={colors.textPrimary} />}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    navigation.navigate("Prayers");
+                  }}
+                />
+                <Button
+                  title="Hours & Angelus"
+                  variant="secondary"
+                  size="md"
+                  fullWidth
+                  icon={<Sunrise size={17} color={colors.textPrimary} />}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    navigation.navigate("DailyOffice");
+                  }}
+                />
+              </View>
+            </Card>
+          )}
+
+          {/* Angelus Bells & Daily Office Reminders Summary Card */}
+          <Card padding="lg" style={styles.cardGap}>
+            <View style={styles.angelusHeaderRow}>
+              <View
+                style={[
+                  styles.devotionIconBox,
+                  { backgroundColor: colors.bgTintGold },
+                ]}
+              >
+                <Bell size={20} color={colors.statusGold} strokeWidth={2.2} />
+              </View>
+              <View style={styles.flexCol}>
+                <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                  Angelus Bells &amp; Daily Office Reminders
+                </Text>
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  Gentle 6 AM / 12 PM / 6 PM Angelus bells, Liturgy of the
+                  Hours, and confession reminders.
+                </Text>
+              </View>
+            </View>
+
+            <View style={styles.buttonPairRow}>
+              <Button
+                title={day.isEastertide ? "Regina Caeli" : "Angelus & Hours"}
+                variant="secondary"
+                size="md"
+                style={styles.flexButton}
+                icon={<Sun size={16} color={colors.textPrimary} />}
+                onPress={() => {
+                  triggerHaptic("light");
+                  navigation.navigate("DailyOffice", {
+                    initialHour: "angelus",
+                  });
+                }}
+              />
+              <Button
+                title="Reminder Settings"
+                variant="secondary"
+                size="md"
+                style={styles.flexButton}
+                icon={
+                  <SlidersHorizontal size={16} color={colors.textPrimary} />
+                }
+                onPress={() => {
+                  triggerHaptic("light");
+                  navigation.navigate("Settings", {
+                    initialSection: "reminders",
+                  });
+                }}
+              />
+            </View>
+          </Card>
+        </View>
+      ) : (
+        /* ─── LITURGY LENS ───────────────────────────────────────────────────── */
         <View style={styles.sectionStack}>
           {/* 1. Today's Liturgical Feast Card */}
           <Card padding="lg" style={styles.liturgicalCard}>
-            <View style={[styles.colorAccentBar, { backgroundColor: swatch.dot }]} />
+            <View
+              style={[styles.colorAccentBar, { backgroundColor: swatch.dot }]}
+            />
 
             <View style={styles.liturgicalCardBody}>
               <View style={styles.badgeWrapRow}>
                 <View
                   style={[
                     styles.colorChip,
-                    { backgroundColor: swatch.tint, borderColor: colors.borderSubtle },
+                    {
+                      backgroundColor: swatch.tint,
+                      borderColor: colors.borderSubtle,
+                    },
                   ]}
                 >
-                  <View style={[styles.colorDot, { backgroundColor: swatch.dot }]} />
+                  <View
+                    style={[styles.colorDot, { backgroundColor: swatch.dot }]}
+                  />
                   <Text style={[type.badge, { color: swatch.accent }]}>
                     {day.seasonName}
                   </Text>
@@ -690,38 +1378,28 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
                 </View>
               ) : null}
 
-              <View style={styles.buttonPairRow}>
-                <Button
-                  title={followLiturgyLabel}
-                  variant="primary"
-                  size="md"
-                  style={styles.flexButton}
-                  icon={<BookOpen size={17} color={colors.onAccentFill} />}
-                  onPress={() => {
-                    triggerHaptic("light");
-                    navigation.navigate("LiturgyFollowAlong", { dateKey: day.dateKey });
-                  }}
-                />
-                <Button
-                  title="Liturgical Calendar"
-                  variant="secondary"
-                  size="md"
-                  style={styles.flexButton}
-                  icon={<CalendarDays size={17} color={colors.textPrimary} />}
-                  onPress={() => {
-                    triggerHaptic("light");
-                    navigation.navigate("LiturgicalCalendar", {
-                      initialDateKey: day.dateKey,
-                    });
-                  }}
-                />
-              </View>
+              <Button
+                title={followLiturgyLabel}
+                variant="primary"
+                size="md"
+                fullWidth
+                icon={<BookOpen size={17} color={colors.onAccentFill} />}
+                onPress={() => {
+                  triggerHaptic("light");
+                  navigation.navigate("LiturgyFollowAlong", {
+                    dateKey: day.dateKey,
+                  });
+                }}
+              />
             </View>
           </Card>
 
           {/* 2. Today's Readings & Lectio Divina Card */}
           <Card padding="lg" style={styles.cardGap}>
-            <SectionHeader title="Today's Mass Readings" subtitle={lectionary.title} />
+            <SectionHeader
+              title="Today's Mass Readings"
+              subtitle={lectionary.title}
+            />
 
             <View style={styles.readingsList}>
               {lectionary.firstReading ? (
@@ -897,150 +1575,20 @@ export function PrayHubScreen({ navigation, route }: PrayHubScreenProps) {
             </View>
           </Card>
         </View>
-      ) : (
-        /* ─── DEVOTIONS LENS ─────────────────────────────────────────────────── */
-        <View style={styles.sectionStack}>
-          {/* Resume Active Prayer Session Banner */}
-          {prayerSession ? (
-            <Card
-              variant="tintedSuccess"
-              padding="md"
-              onPress={() => {
-                triggerHaptic("light");
-                navigation.navigate("PrayerCompanion", {
-                  initialMode: prayerSession.mode,
-                  initialMysterySet: prayerSession.mysterySet,
-                });
-              }}
-              accessibilityLabel={`Resume ${formatPrayerModeLabel(prayerSession.mode)}`}
-            >
-              <View style={styles.resumeRow}>
-                <View style={styles.flexCol}>
-                  <Text style={[type.badge, { color: colors.statusSuccess }]}>
-                    RESUME IN PROGRESS
-                  </Text>
-                  <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
-                    {formatPrayerModeLabel(prayerSession.mode)}
-                  </Text>
-                </View>
-                <ChevronRight size={20} color={colors.statusSuccess} />
-              </View>
-            </Card>
-          ) : null}
-
-          {/* Crisp 2-Column Quick-Tile Grid above the fold */}
-          <View style={styles.tileGrid}>
-            {devotionTiles.map((tile) => (
-              <View key={tile.id} style={styles.tileGridCell}>
-                <Card
-                  padding="md"
-                  style={styles.quickTile}
-                  onPress={tile.onPress}
-                  accessibilityLabel={`${tile.title}. ${tile.subtitle}`}
-                >
-                  <View style={styles.quickTileTop}>
-                    <View
-                      style={[
-                        styles.tileIconBox,
-                        { backgroundColor: tile.iconBg },
-                      ]}
-                    >
-                      {tile.icon}
-                    </View>
-                    {tile.badge ? (
-                      <Badge
-                        label={tile.badge}
-                        tone={tile.badgeTone ?? "neutral"}
-                      />
-                    ) : null}
-                  </View>
-
-                  <View style={styles.quickTileText}>
-                    <Text
-                      style={[type.bodyStrong, { color: colors.textPrimary }]}
-                      numberOfLines={2}
-                    >
-                      {tile.title}
-                    </Text>
-                    <Text
-                      style={[type.caption, { color: colors.textSecondary }]}
-                      numberOfLines={2}
-                    >
-                      {tile.subtitle}
-                    </Text>
-                  </View>
-                </Card>
-              </View>
-            ))}
-          </View>
-
-          {/* Compact Popular Chaplets 1-Tap Row */}
-          <View style={styles.popularSection}>
-            <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
-              Popular Chaplets
-            </Text>
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.popularScroll}
-            >
-              {POPULAR_CHAPLET_IDS.map((chaplet) => (
-                <Pressable
-                  key={chaplet.mode}
-                  accessibilityRole="button"
-                  accessibilityLabel={`Pray ${chaplet.label}`}
-                  onPress={() => {
-                    triggerHaptic("light");
-                    navigation.navigate("PrayerCompanion", {
-                      initialMode: chaplet.mode,
-                    });
-                  }}
-                  style={({ pressed }) => [
-                    styles.popularChip,
-                    {
-                      backgroundColor: colors.bgSurface,
-                      borderColor: colors.borderSubtle,
-                      opacity: pressed ? 0.74 : 1,
-                    },
-                  ]}
-                >
-                  <CircleDot size={14} color={colors.accentPrimary} />
-                  <Text style={[type.subhead, { color: colors.textPrimary, fontWeight: "600" }]}>
-                    {chaplet.label}
-                  </Text>
-                </Pressable>
-              ))}
-
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Browse all 18 chaplets and Rosary"
-                onPress={() => {
-                  triggerHaptic("light");
-                  navigation.navigate("PrayerCompanion", { openDirectory: true });
-                }}
-                style={({ pressed }) => [
-                  styles.popularChip,
-                  {
-                    backgroundColor: colors.bgTintPrimary,
-                    borderColor: colors.accentPrimary,
-                    opacity: pressed ? 0.74 : 1,
-                  },
-                ]}
-              >
-                <Text
-                  style={[
-                    type.subhead,
-                    { color: colors.accentPrimary, fontWeight: "700" },
-                  ]}
-                >
-                  Browse All 18
-                </Text>
-                <ArrowRight size={14} color={colors.accentPrimary} strokeWidth={2.2} />
-              </Pressable>
-            </ScrollView>
-          </View>
-        </View>
       )}
+
+      {/* Mounted Bookmark & Reminder Editor Modal (Adult Mode Only) */}
+      {editingBookmark ? (
+        <DevotionScheduleModal
+          visible={Boolean(editingBookmark)}
+          onClose={() => setEditingBookmark(null)}
+          kind={editingBookmark.kind}
+          targetId={editingBookmark.targetId}
+          title={editingBookmark.title}
+          subtitle={editingBookmark.subtitle}
+          defaultReminderOn={true}
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -1075,29 +1623,158 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  feastStrip: {
+    flexDirection: "row",
+    alignItems: "center",
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    paddingVertical: spacing.xs,
+    gap: spacing.sm,
+    minHeight: 52,
+  },
+  feastStripMain: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    minHeight: layout.minTouchTarget,
+  },
+  feastStripTitle: {
+    flex: 1,
+  },
+  feastActionChip: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
   shelfSection: {
     gap: spacing.xs,
+  },
+  shelfHeaderBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
   },
   shelfHeaderRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
   },
+  manageAllBtn: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.xs,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+  },
   shelfScroll: {
     gap: spacing.sm,
     paddingVertical: 2,
   },
   bookmarkCard: {
-    minWidth: 152,
-    maxWidth: 210,
-    minHeight: 54,
-    justifyContent: "center",
-    paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    flexDirection: "row",
+    alignItems: "stretch",
+    minWidth: 184,
+    maxWidth: 244,
+    minHeight: 56,
     borderRadius: radii.md,
     borderCurve: "continuous",
     borderWidth: 1,
+    overflow: "hidden",
+  },
+  bookmarkCardMain: {
+    flex: 1,
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
     gap: 2,
+  },
+  bookmarkClockBtn: {
+    width: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
+    borderLeftWidth: StyleSheet.hairlineWidth,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  savedList: {
+    gap: spacing.md,
+  },
+  savedCard: {
+    gap: spacing.sm,
+  },
+  savedCardTopRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    minHeight: layout.minTouchTarget,
+  },
+  savedCardTextCol: {
+    flex: 1,
+    gap: 4,
+  },
+  savedCardActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingTop: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  editReminderPill: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+  },
+  editReminderLabel: {
+    flex: 1,
+  },
+  trashBtn: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  emptySavedCard: {
+    alignItems: "center",
+    gap: spacing.md,
+  },
+  emptySavedIconWrap: {
+    width: 56,
+    height: 56,
+    borderRadius: radii.pill,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  emptyQuickActions: {
+    width: "100%",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  angelusHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.md,
   },
   segmentedTrack: {
     flexDirection: "row",
@@ -1116,7 +1793,7 @@ const styles = StyleSheet.create({
     borderColor: "transparent",
     alignItems: "center",
     justifyContent: "center",
-    paddingHorizontal: spacing.md,
+    paddingHorizontal: spacing.sm,
   },
   sectionStack: {
     gap: spacing.lg,

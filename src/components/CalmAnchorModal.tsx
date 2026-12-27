@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import Animated, {
@@ -56,7 +56,14 @@ const KID_PHASES: readonly BreathPhase[] = [
 export function CalmAnchorModal({ navigation }: Props) {
   const { colors, type } = useTheme();
   const effectiveProfile = useEffectiveProfile();
-  const { settings, logTemptationWithUndo, triggerHaptic, showToast } = useAppStore();
+  const {
+    settings,
+    temptationLogs,
+    logTemptationWithUndo,
+    deleteTemptationWithUndo,
+    triggerHaptic,
+    showToast,
+  } = useAppStore();
 
   const { reduceMotionEnabled } = useSanctuaryMode({
     tag: "calm-anchor",
@@ -84,12 +91,31 @@ export function CalmAnchorModal({ navigation }: Props) {
   const [expandedPrayerId, setExpandedPrayerId] = useState<string | null>(
     content.prayers[0]?.id ?? null,
   );
-  const [loggedMoment, setLoggedMoment] = useState(false);
+  const [loggedTemptationId, setLoggedTemptationId] = useState<string | null>(
+    null,
+  );
 
   const breathScale = useSharedValue(0.74);
 
   const currentPhase = phases[breathState.phaseIndex % phases.length] ?? phases[0];
   const secondsLeft = breathState.secondsLeft;
+  const secondsLeftRef = useRef(secondsLeft);
+  secondsLeftRef.current = secondsLeft;
+
+  const isMomentLogged = Boolean(
+    loggedTemptationId &&
+      temptationLogs.some((item) => item.id === loggedTemptationId),
+  );
+
+  // If the user undoes the temptation log via toast, clear local tracking cleanly.
+  useEffect(() => {
+    if (
+      loggedTemptationId &&
+      !temptationLogs.some((item) => item.id === loggedTemptationId)
+    ) {
+      setLoggedTemptationId(null);
+    }
+  }, [loggedTemptationId, temptationLogs]);
 
   // Reset breathing state cleanly if Kid Mode toggles while mounted
   useEffect(() => {
@@ -100,29 +126,25 @@ export function CalmAnchorModal({ navigation }: Props) {
     });
   }, [phases]);
 
-  // Sync kid breath count purely when a breathing cycle completes
-  useEffect(() => {
-    if (!isKidMode || breathState.completedCycles === 0) {
-      return;
-    }
-    setKidBreathsDone((count) => Math.min(3, count + 1));
-  }, [isKidMode, breathState.completedCycles]);
-
   // Reset expanded prayer when content changes
   useEffect(() => {
     setExpandedPrayerId(content.prayers[0]?.id ?? null);
   }, [content.prayers]);
 
-  // Smooth breathing scale animation (disabled immediately when Reduce Motion is enabled)
+  // Smooth breathing scale animation (disabled immediately when Reduce Motion is enabled).
+  // Uses remaining secondsLeft on resume so mid-phase resume completes cleanly in sync.
   useEffect(() => {
     if (reduceMotionEnabled || !isBreathingActive) {
       cancelAnimation(breathScale);
-      breathScale.value = 0.88;
+      if (reduceMotionEnabled) {
+        breathScale.value = 0.88;
+      }
       return;
     }
 
+    const remainingMs = Math.max(300, secondsLeftRef.current * 1000);
     breathScale.value = withTiming(currentPhase.targetScale, {
-      duration: currentPhase.durationSec * 1000,
+      duration: remainingMs,
       easing: Easing.inOut(Easing.sin),
     });
 
@@ -163,12 +185,22 @@ export function CalmAnchorModal({ navigation }: Props) {
   }));
 
   const handleLogTemptation = async () => {
-    if (loggedMoment) {
+    if (isMomentLogged) {
       return;
     }
     triggerHaptic("light");
-    await logTemptationWithUndo("Paused in Calm Anchor");
-    setLoggedMoment(true);
+    const created = await logTemptationWithUndo("Paused in Calm Anchor");
+    setLoggedTemptationId(created.id);
+  };
+
+  const handleUndoLoggedTemptation = async () => {
+    if (!loggedTemptationId) {
+      return;
+    }
+    const idToRemove = loggedTemptationId;
+    triggerHaptic("selection");
+    setLoggedTemptationId(null);
+    await deleteTemptationWithUndo(idToRemove);
   };
 
   const handlePrayCompanion = () => {
@@ -186,6 +218,7 @@ export function CalmAnchorModal({ navigation }: Props) {
         params: {
           screen: "PrayerCompanion",
           params: { initialMode: targetMode },
+          initial: false,
         },
       },
       { pop: true },
@@ -350,21 +383,29 @@ export function CalmAnchorModal({ navigation }: Props) {
               <View
                 accessible
                 accessibilityLiveRegion="polite"
-                accessibilityLabel={`${
-                  isKidMode ? currentPhase.kidLabel : currentPhase.label
-                }, ${secondsLeft} seconds`}
+                accessibilityLabel={
+                  !isBreathingActive
+                    ? "Breathing guide paused"
+                    : isKidMode
+                      ? currentPhase.kidLabel
+                      : currentPhase.label
+                }
                 style={styles.orbFrame}
               >
                 <Animated.View
                   style={[
                     styles.breathOrbOuter,
                     {
-                      backgroundColor: isKidMode
-                        ? colors.bgTintGold
-                        : colors.bgTintPrimary,
-                      borderColor: isKidMode
-                        ? colors.statusGold
-                        : colors.accentPrimary,
+                      backgroundColor: !isBreathingActive
+                        ? colors.bgSurfaceSubtle
+                        : isKidMode
+                          ? colors.bgTintGold
+                          : colors.bgTintPrimary,
+                      borderColor: !isBreathingActive
+                        ? colors.borderInteractive
+                        : isKidMode
+                          ? colors.statusGold
+                          : colors.accentPrimary,
                     },
                     orbAnimatedStyle,
                   ]}
@@ -378,27 +419,48 @@ export function CalmAnchorModal({ navigation }: Props) {
                       },
                     ]}
                   >
-                    <Text
-                      style={[
-                        type.metric,
-                        {
-                          color: isKidMode
-                            ? colors.statusGold
-                            : colors.accentPrimary,
-                        },
-                      ]}
-                    >
-                      {secondsLeft}
-                    </Text>
-                    <Text
-                      style={[
-                        type.caption,
-                        styles.orbPhaseLabel,
-                        { color: colors.textPrimary },
-                      ]}
-                    >
-                      {isKidMode ? currentPhase.kidLabel : currentPhase.label}
-                    </Text>
+                    {isBreathingActive ? (
+                      <>
+                        <Text
+                          style={[
+                            type.metric,
+                            {
+                              color: isKidMode
+                                ? colors.statusGold
+                                : colors.accentPrimary,
+                            },
+                          ]}
+                        >
+                          {secondsLeft}
+                        </Text>
+                        <Text
+                          style={[
+                            type.caption,
+                            styles.orbPhaseLabel,
+                            { color: colors.textPrimary },
+                          ]}
+                        >
+                          {isKidMode ? currentPhase.kidLabel : currentPhase.label}
+                        </Text>
+                      </>
+                    ) : (
+                      <>
+                        <Pause
+                          size={20}
+                          color={colors.textSecondary}
+                          strokeWidth={2.2}
+                        />
+                        <Text
+                          style={[
+                            type.bodyStrong,
+                            styles.orbPhaseLabel,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          Paused
+                        </Text>
+                      </>
+                    )}
                   </View>
                 </Animated.View>
               </View>
@@ -504,9 +566,6 @@ export function CalmAnchorModal({ navigation }: Props) {
           <View style={styles.kidPrayerBody}>
             <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
               Talk to Jesus
-            </Text>
-            <Text style={[type.prayerBody, { color: colors.textPrimary }]}>
-              “Jesus, hold my hand and help my heart feel peaceful. Amen.”
             </Text>
 
             {content.prayers.map((prayer) => {
@@ -727,7 +786,11 @@ export function CalmAnchorModal({ navigation }: Props) {
         ) : (
           <>
             <Button
-              title="Pray 1 Decade / 10 Knots"
+              title={
+                effectiveProfile.features.supportsChotkiDefault
+                  ? "Open Byzantine Chotki"
+                  : "Pray the Holy Rosary"
+              }
               variant="primary"
               size="lg"
               fullWidth
@@ -737,27 +800,72 @@ export function CalmAnchorModal({ navigation }: Props) {
               }
             />
 
-            <Button
-              title={
-                loggedMoment
-                  ? "Temptation Time Logged Calmly"
-                  : "Log Temptation Time"
-              }
-              variant="secondary"
-              size="md"
-              fullWidth
-              disabled={loggedMoment}
-              onPress={() => {
-                void handleLogTemptation();
-              }}
-              icon={
-                loggedMoment ? (
-                  <Check size={18} color={colors.statusSuccess} strokeWidth={2.4} />
-                ) : (
+            {isMomentLogged ? (
+              <View
+                style={[
+                  styles.loggedConfirmationRow,
+                  {
+                    backgroundColor: colors.bgTintSuccess,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
+              >
+                <View style={styles.loggedLabelGroup}>
+                  <Check
+                    size={18}
+                    color={colors.statusSuccess}
+                    strokeWidth={2.4}
+                  />
+                  <Text
+                    style={[
+                      type.bodyStrong,
+                      styles.flexCol,
+                      { color: colors.textPrimary },
+                    ]}
+                  >
+                    Temptation time logged calmly
+                  </Text>
+                </View>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Undo temptation log"
+                  onPress={() => {
+                    void handleUndoLoggedTemptation();
+                  }}
+                  style={({ pressed }) => [
+                    styles.inlineUndoPill,
+                    {
+                      backgroundColor: colors.bgSurface,
+                      borderColor: colors.borderInteractive,
+                      opacity: pressed ? 0.76 : 1,
+                    },
+                  ]}
+                >
+                  <Text
+                    style={[
+                      type.caption,
+                      { color: colors.accentPrimary, fontWeight: "700" },
+                    ]}
+                  >
+                    Undo
+                  </Text>
+                </Pressable>
+              </View>
+            ) : (
+              <Button
+                title="Log Temptation Time"
+                variant="secondary"
+                size="md"
+                fullWidth
+                onPress={() => {
+                  void handleLogTemptation();
+                }}
+                icon={
                   <Clock size={18} color={colors.textPrimary} strokeWidth={2.1} />
-                )
-              }
-            />
+                }
+              />
+            )}
 
             <Button
               title="Return in Peace"
@@ -954,5 +1062,34 @@ const styles = StyleSheet.create({
   },
   exitsGroup: {
     gap: spacing.sm,
+  },
+  loggedConfirmationRow: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    paddingLeft: spacing.md,
+    paddingRight: spacing.xs,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  loggedLabelGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  inlineUndoPill: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
 });

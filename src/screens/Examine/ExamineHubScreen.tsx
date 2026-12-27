@@ -284,6 +284,11 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
             .join(", ")}.`
         : "Includes all adult states of life. Pick your specific vocation in Settings to personalize.";
 
+    const vocationTileFootnote =
+      activeAdultVocations.length > 0
+        ? activeAdultVocations.map((item) => VOCATION_LABELS[item]).join(" · ")
+        : "All adult states";
+
     const adultPresets: PresetDefinition[] = [
       {
         preset: "quick",
@@ -308,6 +313,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
         preset: "vocation",
         title: "State of Life",
         description: vocationDescription,
+        footnote: vocationTileFootnote,
         questionCount: vocationCount,
         estimatedMinutes: formatEstimatedTime("vocation", vocationCount),
         showVocationSettingsLink: true,
@@ -384,7 +390,8 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
     navigation.navigate("ExamineSession", {
       preset: activeDraftInfo.draft.presetId,
       resumeDraft: true,
-      initialView: settings.defaultExamenView,
+      initialView:
+        activeDraftInfo.draft.viewMode ?? settings.defaultExamenView,
     });
   };
 
@@ -643,80 +650,7 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
         </View>
       </View>
 
-      {/* Collapsible Before Examination Prayer Card */}
-      {beforeExamenPrayer ? (
-        <Card variant="subtle" padding="md" style={styles.prayerCard}>
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`${beforeExamenPrayer.title}, ${
-              prayerExpanded ? "expanded, tap to collapse" : "collapsed, tap to read prayer"
-            }`}
-            accessibilityState={{ expanded: prayerExpanded }}
-            onPress={() => {
-              triggerHaptic("selection");
-              setPrayerExpanded((prev) => !prev);
-            }}
-            style={({ pressed }) => [
-              styles.prayerHeaderRow,
-              { opacity: pressed ? 0.75 : 1 },
-            ]}
-          >
-            <View
-              style={[
-                styles.prayerIconWrap,
-                {
-                  backgroundColor: colors.bgTintGold,
-                  borderColor: colors.borderSubtle,
-                },
-              ]}
-              accessibilityElementsHidden
-              importantForAccessibility="no-hide-descendants"
-            >
-              <BookOpen size={18} color={colors.statusGold} strokeWidth={2} />
-            </View>
-            <View style={styles.prayerTitleCol}>
-              <Text style={[type.caption, { color: colors.statusGold }]}>
-                BEFORE EXAMINATION
-              </Text>
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                {beforeExamenPrayer.title}
-              </Text>
-              {beforeExamenPrayer.subtitle ? (
-                <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  {beforeExamenPrayer.subtitle}
-                </Text>
-              ) : null}
-            </View>
-            <View style={styles.chevronTouch}>
-              {prayerExpanded ? (
-                <ChevronUp size={20} color={colors.textSecondary} strokeWidth={2.2} />
-              ) : (
-                <ChevronDown size={20} color={colors.textSecondary} strokeWidth={2.2} />
-              )}
-            </View>
-          </Pressable>
-
-          {prayerExpanded ? (
-            <View
-              style={[
-                styles.prayerBodyWrap,
-                { borderTopColor: colors.borderSubtle },
-              ]}
-            >
-              <Text style={[type.prayerBody, { color: colors.textPrimary }]}>
-                {beforeExamenPrayer.text}
-              </Text>
-              {beforeExamenPrayer.source ? (
-                <Text style={[type.caption, { color: colors.textTertiary }]}>
-                  {beforeExamenPrayer.source}
-                </Text>
-              ) : null}
-            </View>
-          ) : null}
-        </Card>
-      ) : null}
-
-      {/* Examination Presets */}
+      {/* Primary Examination Presets (above the fold) */}
       <View style={styles.sectionBlock}>
         <SectionHeader
           title={settings.kidModeEnabled ? "Choose Your Guide" : "Examination Guides"}
@@ -807,109 +741,185 @@ export function ExamineHubScreen({ navigation }: ExamineHubScreenProps) {
             </Card>
           ))}
         </View>
-
-        {secondaryPresets.length > 0 ? (
-          <View style={styles.secondarySection}>
-            <Text
-              accessibilityRole="header"
-              style={[type.caption, { color: colors.textSecondary }]}
-            >
-              MORE EXAMINATION GUIDES
-            </Text>
-
-            <View style={styles.compactGrid}>
-              {secondaryPresets.map((item) => (
-                <Card
-                  key={item.preset}
-                  variant="default"
-                  padding="md"
-                  onPress={() => handleStartPreset(item.preset)}
-                  accessibilityLabel={`${item.title}, ${item.questionCount} questions, ${item.estimatedMinutes}`}
-                  accessibilityHint="Opens examination session"
-                  style={styles.compactTile}
-                >
-                  <View style={styles.compactTileTop}>
-                    <View
-                      style={[
-                        styles.compactIconMedallion,
-                        {
-                          backgroundColor: colors.bgTintGold,
-                          borderColor: colors.borderSubtle,
-                        },
-                      ]}
-                      accessibilityElementsHidden
-                      importantForAccessibility="no-hide-descendants"
-                    >
-                      {renderPresetIcon(item.preset, false)}
-                    </View>
-                    <ChevronRight
-                      size={16}
-                      color={colors.textTertiary}
-                      strokeWidth={2}
-                    />
-                  </View>
-
-                  <Text
-                    numberOfLines={2}
-                    style={[type.bodyStrong, { color: colors.textPrimary }]}
-                  >
-                    {item.title}
-                  </Text>
-
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    {item.questionCount}{" "}
-                    {item.questionCount === 1 ? "q" : "qs"} · {item.estimatedMinutes}
-                  </Text>
-
-                  {item.highlightBadge ? (
-                    <View style={styles.compactTileBadge}>
-                      <Badge label={item.highlightBadge} tone="gold" />
-                    </View>
-                  ) : item.footnote ? (
-                    <Text
-                      numberOfLines={1}
-                      style={[type.caption, { color: colors.accentPrimary }]}
-                    >
-                      {item.footnote}
-                    </Text>
-                  ) : null}
-                </Card>
-              ))}
-            </View>
-
-            {hasVocationPreset ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel="Customize state of life vocations in Settings"
-                onPress={() => {
-                  triggerHaptic("selection");
-                  navigation.navigate("Settings");
-                }}
-                style={({ pressed }) => [
-                  styles.vocationCustomizeBtn,
-                  {
-                    backgroundColor: pressed
-                      ? colors.bgSurfaceSubtle
-                      : "transparent",
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <SlidersHorizontal
-                  size={15}
-                  color={colors.accentPrimary}
-                  strokeWidth={2.1}
-                />
-                <Text style={[type.caption, { color: colors.accentPrimary }]}>
-                  {activeAdultVocations.length > 0
-                    ? "Edit active vocations in Settings"
-                    : "Select your state of life in Settings"}
-                </Text>
-              </Pressable>
-            ) : null}
-          </View>
-        ) : null}
       </View>
+
+      {/* Collapsible Before Examination Prayer Card */}
+      {beforeExamenPrayer ? (
+        <Card variant="subtle" padding="md" style={styles.prayerCard}>
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={`${beforeExamenPrayer.title}, ${
+              prayerExpanded ? "expanded, tap to collapse" : "collapsed, tap to read prayer"
+            }`}
+            accessibilityState={{ expanded: prayerExpanded }}
+            onPress={() => {
+              triggerHaptic("selection");
+              setPrayerExpanded((prev) => !prev);
+            }}
+            style={({ pressed }) => [
+              styles.prayerHeaderRow,
+              { opacity: pressed ? 0.75 : 1 },
+            ]}
+          >
+            <View
+              style={[
+                styles.prayerIconWrap,
+                {
+                  backgroundColor: colors.bgTintGold,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              <BookOpen size={18} color={colors.statusGold} strokeWidth={2} />
+            </View>
+            <View style={styles.prayerTitleCol}>
+              <Text style={[type.caption, { color: colors.statusGold }]}>
+                BEFORE EXAMINATION
+              </Text>
+              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                {beforeExamenPrayer.title}
+              </Text>
+              {beforeExamenPrayer.subtitle ? (
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  {beforeExamenPrayer.subtitle}
+                </Text>
+              ) : null}
+            </View>
+            <View style={styles.chevronTouch}>
+              {prayerExpanded ? (
+                <ChevronUp size={20} color={colors.textSecondary} strokeWidth={2.2} />
+              ) : (
+                <ChevronDown size={20} color={colors.textSecondary} strokeWidth={2.2} />
+              )}
+            </View>
+          </Pressable>
+
+          {prayerExpanded ? (
+            <View
+              style={[
+                styles.prayerBodyWrap,
+                { borderTopColor: colors.borderSubtle },
+              ]}
+            >
+              <Text style={[type.prayerBody, { color: colors.textPrimary }]}>
+                {beforeExamenPrayer.text}
+              </Text>
+              {beforeExamenPrayer.source ? (
+                <Text style={[type.caption, { color: colors.textTertiary }]}>
+                  {beforeExamenPrayer.source}
+                </Text>
+              ) : null}
+            </View>
+          ) : null}
+        </Card>
+      ) : null}
+
+      {/* Secondary Examination Guides */}
+      {secondaryPresets.length > 0 ? (
+        <View style={styles.secondarySection}>
+          <Text
+            accessibilityRole="header"
+            style={[type.caption, { color: colors.textSecondary }]}
+          >
+            MORE EXAMINATION GUIDES
+          </Text>
+
+          <View style={styles.compactGrid}>
+            {secondaryPresets.map((item) => (
+              <Card
+                key={item.preset}
+                variant="default"
+                padding="md"
+                onPress={() => handleStartPreset(item.preset)}
+                accessibilityLabel={`${item.title}, ${item.questionCount} questions, ${item.estimatedMinutes}${
+                  item.footnote ? `, ${item.footnote}` : ""
+                }`}
+                accessibilityHint="Opens examination session"
+                style={styles.compactTile}
+              >
+                <View style={styles.compactTileTop}>
+                  <View
+                    style={[
+                      styles.compactIconMedallion,
+                      {
+                        backgroundColor: colors.bgTintGold,
+                        borderColor: colors.borderSubtle,
+                      },
+                    ]}
+                    accessibilityElementsHidden
+                    importantForAccessibility="no-hide-descendants"
+                  >
+                    {renderPresetIcon(item.preset, false)}
+                  </View>
+                  <ChevronRight
+                    size={16}
+                    color={colors.textTertiary}
+                    strokeWidth={2}
+                  />
+                </View>
+
+                <Text
+                  numberOfLines={2}
+                  style={[type.bodyStrong, { color: colors.textPrimary }]}
+                >
+                  {item.title}
+                </Text>
+
+                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                  {item.questionCount}{" "}
+                  {item.questionCount === 1 ? "q" : "qs"} · {item.estimatedMinutes}
+                </Text>
+
+                {item.highlightBadge ? (
+                  <View style={styles.compactTileBadge}>
+                    <Badge label={item.highlightBadge} tone="gold" />
+                  </View>
+                ) : item.footnote ? (
+                  <Text
+                    numberOfLines={1}
+                    style={[type.caption, { color: colors.accentPrimary }]}
+                  >
+                    {item.footnote}
+                  </Text>
+                ) : null}
+              </Card>
+            ))}
+          </View>
+
+          {hasVocationPreset ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Customize state of life vocations in Settings"
+              onPress={() => {
+                triggerHaptic("selection");
+                navigation.navigate("Settings");
+              }}
+              style={({ pressed }) => [
+                styles.vocationCustomizeBtn,
+                {
+                  backgroundColor: pressed
+                    ? colors.bgSurfaceSubtle
+                    : "transparent",
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <SlidersHorizontal
+                size={15}
+                color={colors.accentPrimary}
+                strokeWidth={2.1}
+              />
+              <Text style={[type.caption, { color: colors.accentPrimary }]}>
+                {activeAdultVocations.length > 0
+                  ? "Edit active vocations in Settings"
+                  : "Select your state of life in Settings"}
+              </Text>
+            </Pressable>
+          ) : null}
+        </View>
+      ) : null}
 
       {/* Subtle link to Particular Examen & Virtue Focus (hidden in Kid Mode) */}
       {!settings.kidModeEnabled ? (
@@ -1078,8 +1088,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
   },
   compactTile: {
-    flexBasis: "47%",
-    flexGrow: 1,
+    width: "48.5%",
     minHeight: 118,
     gap: spacing.xs,
   },

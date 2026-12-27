@@ -194,6 +194,8 @@ export interface ExamenDraft {
   responses: Record<string, ExamenResponse>;
   /** Saved position in Guided Cards mode so resuming returns to the same card. */
   cardIndex?: number;
+  /** Saved view mode so resuming returns to Checklist vs Guided Cards cleanly. */
+  viewMode?: "checklist" | "cards";
 }
 
 export type ExamenPresetId =
@@ -428,9 +430,12 @@ export interface AngelusBellsConfig {
 export interface LectioDraft {
   dateKey: string;
   highlightedVerseKeys: string[];
+  customPhrase?: string;
   meditatio: string;
   oratio: string;
+  contemplatioNote?: string;
   actio: string;
+  savedEntryId?: string;
   updatedAt: string;
 }
 

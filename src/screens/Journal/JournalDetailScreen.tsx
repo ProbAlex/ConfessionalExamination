@@ -1,5 +1,5 @@
-import React, { useCallback, useLayoutEffect, useMemo } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import React, { useCallback, useLayoutEffect, useMemo, useState } from "react";
+import { Alert, Platform, Pressable, StyleSheet, Text, View } from "react-native";
 import { useBottomTabBarHeight } from "@react-navigation/bottom-tabs";
 import { useNavigation, useRoute, type RouteProp } from "@react-navigation/native";
 import type { NativeStackNavigationProp } from "@react-navigation/native-stack";
@@ -17,6 +17,7 @@ import {
   Minus,
   Pencil,
   ScrollText,
+  Share2,
   Sun,
   Target,
   Trash2,
@@ -24,6 +25,7 @@ import {
 } from "lucide-react-native";
 
 import { Badge, type BadgeTone } from "@/components/Badge";
+import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
 import { EmptyState } from "@/components/EmptyState";
 import { Screen } from "@/components/Screen";
@@ -31,6 +33,7 @@ import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import type { JournalStackParamList } from "@/navigation/types";
 import {
   JOURNAL_MODE_LABELS,
+  exportJournalFile,
   getOrderedJournalSections,
   parseLocalDateOrIso,
 } from "@/services/domain";
@@ -157,10 +160,11 @@ export function JournalDetailScreen() {
     useNavigation<NativeStackNavigationProp<JournalStackParamList, "JournalDetail">>();
   const route = useRoute<RouteProp<JournalStackParamList, "JournalDetail">>();
   const { colors, type } = useTheme();
-  const { journalEntries, deleteJournalEntryWithUndo, triggerHaptic } =
+  const { journalEntries, deleteJournalEntryWithUndo, triggerHaptic, showToast } =
     useAppStore();
   const effectiveProfile = useEffectiveProfile();
   const tabBarHeight = useSafeBottomTabBarHeight();
+  const [isExporting, setIsExporting] = useState(false);
 
   const entry = useMemo(
     () => journalEntries.find((item) => item.id === route.params.entryId),
@@ -180,13 +184,56 @@ export function JournalDetailScreen() {
     navigation.navigate("JournalEditor", { entryId: entry.id });
   }, [entry, navigation, triggerHaptic]);
 
+  const handleExportEntry = useCallback(async () => {
+    if (!entry || isExporting) {
+      return;
+    }
+    triggerHaptic("light");
+    setIsExporting(true);
+    try {
+      const result = await exportJournalFile([entry]);
+      if (result.ok) {
+        showToast(
+          Platform.OS === "web"
+            ? "Reflection downloaded as Markdown"
+            : "Reflection exported",
+        );
+      } else {
+        showToast(result.reason ?? "Could not export reflection");
+      }
+    } finally {
+      setIsExporting(false);
+    }
+  }, [entry, isExporting, showToast, triggerHaptic]);
+
   const handleDelete = useCallback(() => {
     if (!entry) {
       return;
     }
-    triggerHaptic("warning");
-    void deleteJournalEntryWithUndo(entry.id);
-    navigation.goBack();
+    const performDelete = () => {
+      triggerHaptic("warning");
+      void deleteJournalEntryWithUndo(entry.id);
+      navigation.goBack();
+    };
+
+    const title = "Delete Journal Entry?";
+    const message = "You can undo briefly after deleting.";
+
+    if (Platform.OS === "web") {
+      const confirmed =
+        typeof window !== "undefined" && typeof window.confirm === "function"
+          ? window.confirm(`${title}\n\n${message}`)
+          : true;
+      if (confirmed) {
+        performDelete();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: "Cancel", style: "cancel" },
+      { text: "Delete", style: "destructive", onPress: performDelete },
+    ]);
   }, [deleteJournalEntryWithUndo, entry, navigation, triggerHaptic]);
 
   useLayoutEffect(() => {
@@ -216,40 +263,48 @@ export function JournalDetailScreen() {
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                 />
-                <Text style={[type.bodyStrong, { color: colors.accentPrimary }]}>
+                <Text style={[type.subhead, { color: colors.accentPrimary, fontWeight: "600" }]}>
                   Edit
                 </Text>
               </Pressable>
 
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel="Delete journal entry"
-                accessibilityState={{ disabled: false }}
-                onPress={handleDelete}
+                accessibilityLabel="Export journal entry as Markdown"
+                accessibilityState={{ disabled: isExporting, busy: isExporting }}
+                disabled={isExporting}
+                onPress={() => void handleExportEntry()}
                 style={({ pressed }) => [
-                  styles.actionButton,
+                  styles.iconActionButton,
                   {
-                    backgroundColor: pressed ? colors.bgTintDanger : "transparent",
-                    opacity: pressed ? 0.75 : 1,
+                    backgroundColor: pressed
+                      ? colors.bgSurfaceSubtle
+                      : "transparent",
+                    opacity: isExporting ? 0.45 : pressed ? 0.75 : 1,
                   },
                 ]}
               >
-                <Trash2
-                  size={16}
-                  color={colors.statusDanger}
+                <Share2
+                  size={18}
+                  color={colors.accentPrimary}
                   strokeWidth={2.1}
                   accessibilityElementsHidden
                   importantForAccessibility="no-hide-descendants"
                 />
-                <Text style={[type.bodyStrong, { color: colors.statusDanger }]}>
-                  Delete
-                </Text>
               </Pressable>
             </View>
           )
         : undefined,
     });
-  }, [colors, entry, handleDelete, handleEdit, navigation, type.bodyStrong]);
+  }, [
+    colors,
+    entry,
+    handleEdit,
+    handleExportEntry,
+    isExporting,
+    navigation,
+    type.subhead,
+  ]);
 
   if (!entry) {
     return (
@@ -438,6 +493,30 @@ export function JournalDetailScreen() {
           </View>
         </Card>
       ) : null}
+
+      {/* Bottom Destructive Delete Entry Action (guarded by confirmation Alert) */}
+      <View style={styles.deleteSection}>
+        <Button
+          title="Delete Entry"
+          variant="danger"
+          size="md"
+          fullWidth
+          icon={
+            <Trash2
+              size={17}
+              color={
+                colors.scheme === "light"
+                  ? colors.onAccentFill
+                  : colors.statusDanger
+              }
+              strokeWidth={2.1}
+            />
+          }
+          onPress={handleDelete}
+          accessibilityLabel="Delete this journal entry"
+          accessibilityHint="Prompts for confirmation before removing this reflection"
+        />
+      </View>
     </Screen>
   );
 }
@@ -448,7 +527,7 @@ const styles = StyleSheet.create({
   headerActions: {
     flexDirection: "row",
     alignItems: "center",
-    gap: spacing.xs,
+    gap: 2,
   },
   actionButton: {
     flexDirection: "row",
@@ -460,6 +539,17 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.sm,
     borderRadius: radii.sm,
     borderCurve: "continuous",
+  },
+  iconActionButton: {
+    alignItems: "center",
+    justifyContent: "center",
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    borderRadius: radii.sm,
+    borderCurve: "continuous",
+  },
+  deleteSection: {
+    marginTop: spacing.md,
   },
   emptyWrap: {
     flex: 1,

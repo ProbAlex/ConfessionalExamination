@@ -185,13 +185,27 @@ jest.mock("expo-file-system", () => {
 });
 
 jest.mock("expo-application", () => ({
-  nativeApplicationVersion: "3.1.0",
+  nativeApplicationVersion: "3.1.1",
   nativeBuildVersion: "1",
 }));
 
 jest.mock("expo-constants", () => ({
   __esModule: true,
   default: {
-    expoConfig: { version: "3.1.0" },
+    expoConfig: { version: "3.1.1" },
   },
 }));
+
+jest.mock("expo-status-bar", () => ({
+  StatusBar: () => null,
+}));
+
+jest.mock("@react-native-community/datetimepicker", () => {
+  const ReactActual = require("react") as typeof import("react");
+  const { View } = require("react-native") as typeof import("react-native");
+  return {
+    __esModule: true,
+    default: (props: Record<string, unknown>) =>
+      ReactActual.createElement(View, { testID: "mock-datetimepicker", ...props }),
+  };
+});

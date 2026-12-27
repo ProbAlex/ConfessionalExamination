@@ -24,6 +24,7 @@ import {
   ShieldCheck,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react-native";
 
 import { Badge, type BadgeTone } from "@/components/Badge";
@@ -87,6 +88,8 @@ export function PatternsScreen({ navigation }: Props) {
     setActiveVirtue,
     renewVirtueIntention,
     logVirtueCheckIn,
+    deleteVirtueCheckIn,
+    clearVirtueFocus,
     clearGranularData,
     triggerHaptic,
     showToast,
@@ -97,7 +100,7 @@ export function PatternsScreen({ navigation }: Props) {
     settings.spiritualityId === "hesychast";
 
   const [showAllVirtues, setShowAllVirtues] = useState(false);
-  const [virtuePickerOpen, setVirtuePickerOpen] = useState(!virtueFocus);
+  const [virtuePickerOpen, setVirtuePickerOpen] = useState(false);
   const [intentionDraft, setIntentionDraft] = useState(
     virtueFocus?.intentionNote ?? "",
   );
@@ -112,6 +115,7 @@ export function PatternsScreen({ navigation }: Props) {
   const intentionDraftRef = useRef(intentionDraft);
   const savedIntentionRef = useRef(virtueFocus?.intentionNote ?? "");
   const hasActiveVirtueRef = useRef(Boolean(virtueFocus));
+  const virtueFocusRef = useRef(virtueFocus);
 
   useEffect(() => {
     noteDraftRef.current = noteDraft;
@@ -123,6 +127,7 @@ export function PatternsScreen({ navigation }: Props) {
 
   useEffect(() => {
     hasActiveVirtueRef.current = Boolean(virtueFocus);
+    virtueFocusRef.current = virtueFocus;
   }, [virtueFocus]);
 
   useEffect(() => {
@@ -149,7 +154,7 @@ export function PatternsScreen({ navigation }: Props) {
         hasActiveVirtueRef.current &&
         intentionDraftRef.current.trim() !== savedIntentionRef.current.trim()
       ) {
-        void renewVirtueIntention(intentionDraftRef.current);
+        void renewVirtueIntention(intentionDraftRef.current, false);
       }
     };
   }, [renewVirtueIntention, setHabitualSinsNote]);
@@ -184,18 +189,47 @@ export function PatternsScreen({ navigation }: Props) {
       .slice(0, 6);
   }, [virtueFocus]);
 
+  const todayCheckIn = useMemo(() => {
+    if (!virtueFocus) {
+      return null;
+    }
+    return (
+      virtueFocus.checkIns.find(
+        (item) =>
+          item.virtueId === virtueFocus.activeVirtueId &&
+          item.date === todayKey,
+      ) ?? null
+    );
+  }, [todayKey, virtueFocus]);
+
   const handleSelectVirtue = async (pairing: VirtuePairing) => {
     triggerHaptic("success");
-    await setActiveVirtue(pairing.id, intentionDraft.trim() || undefined);
+    const isDifferentVirtue = virtueFocus?.activeVirtueId !== pairing.id;
+    if (isDifferentVirtue) {
+      setIntentionDraft("");
+      savedIntentionRef.current = "";
+      await setActiveVirtue(pairing.id, undefined);
+    } else {
+      await setActiveVirtue(pairing.id, intentionDraft.trim() || undefined);
+    }
     setVirtuePickerOpen(false);
     showToast(`Virtue focus set to ${pairing.virtue}`);
+  };
+
+  const handleClearVirtueFocus = async () => {
+    triggerHaptic("selection");
+    setIntentionDraft("");
+    savedIntentionRef.current = "";
+    setVirtuePickerOpen(false);
+    await clearVirtueFocus();
+    showToast("Virtue focus cleared — choose again anytime");
   };
 
   const handleRenewIntention = async () => {
     triggerHaptic("light");
     const trimmed = intentionDraft.trim();
     savedIntentionRef.current = trimmed;
-    await renewVirtueIntention(trimmed);
+    await renewVirtueIntention(trimmed, true);
     showToast("Morning intention renewed in grace");
   };
 
@@ -206,14 +240,26 @@ export function PatternsScreen({ navigation }: Props) {
     const trimmed = intentionDraft.trim();
     if (trimmed !== savedIntentionRef.current.trim()) {
       savedIntentionRef.current = trimmed;
-      void renewVirtueIntention(trimmed);
+      void renewVirtueIntention(trimmed, false);
     }
   };
 
   const handleVirtueCheckIn = async (outcome: VirtueReflectionOutcome) => {
+    const prevTopId = virtueFocusRef.current?.checkIns[0]?.id;
     triggerHaptic("success");
     await logVirtueCheckIn(outcome);
-    showToast(`Reflection noted: ${OUTCOME_META[outcome].label}`);
+    showToast(`Reflection noted: ${OUTCOME_META[outcome].label}`, () => {
+      const latest = virtueFocusRef.current?.checkIns[0];
+      if (latest && latest.id !== prevTopId) {
+        void deleteVirtueCheckIn(latest.id);
+      }
+    });
+  };
+
+  const handleDeleteCheckIn = async (id: string) => {
+    triggerHaptic("light");
+    await deleteVirtueCheckIn(id);
+    showToast("Reflection removed");
   };
 
   const handleSaveNote = async () => {
@@ -339,12 +385,13 @@ export function PatternsScreen({ navigation }: Props) {
     triggerHaptic("selection");
 
     const questionLines: string[] = [];
+    const liveIntention = intentionDraft.trim();
     if (activeVirtue) {
       questionLines.push(
         `Particular Examen focus: ${activeVirtue.virtue} (growing beyond ${activeVirtue.vice}).`,
       );
-      if (virtueFocus?.intentionNote) {
-        questionLines.push(`Morning intention: ${virtueFocus.intentionNote}`);
+      if (liveIntention) {
+        questionLines.push(`Morning intention: ${liveIntention}`);
       }
     }
     if (distribution.peakHour !== null) {
@@ -380,6 +427,7 @@ export function PatternsScreen({ navigation }: Props) {
           takeaways: takeawayLines.join("\n\n"),
         },
       },
+      initial: false,
     });
   };
 
@@ -387,8 +435,48 @@ export function PatternsScreen({ navigation }: Props) {
     ? temptationLogs
     : temptationLogs.slice(0, 10);
 
+  if (settings.kidModeEnabled) {
+    return (
+      <Screen contentPaddingBottom={spacing.xxl}>
+        <Card variant="tintedGold" padding="lg">
+          <View style={styles.kidGuardBody}>
+            <Sparkles size={26} color={colors.statusGold} strokeWidth={2} />
+            <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+              Virtue &amp; Patterns (Adult Tools)
+            </Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>
+              This section is for older teens and adults practicing the Particular Examen.
+              If you ever feel worried or tempted, you can take 3 slow breaths and talk to Jesus right now!
+            </Text>
+            <Button
+              title="Open Peaceful Pause"
+              variant="primary"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                triggerHaptic("light");
+                navigation.navigate("CalmAnchor");
+              }}
+              icon={<Shield size={19} color={colors.onAccentFill} strokeWidth={2.2} />}
+            />
+            <Button
+              title="Go Back"
+              variant="secondary"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                triggerHaptic("selection");
+                navigation.goBack();
+              }}
+            />
+          </View>
+        </Card>
+      </Screen>
+    );
+  }
+
   return (
-    <Screen contentPaddingBottom={spacing.xxl}>
+    <Screen keyboardVerticalOffset={96} contentPaddingBottom={spacing.xxl}>
       {/* Compassionate CCC 2847 & 1735 Pastoral Note + Calm Anchor CTA */}
       <Card variant="tintedPrimary" padding="md">
         <View style={styles.pastoralCardBody}>
@@ -433,14 +521,14 @@ export function PatternsScreen({ navigation }: Props) {
             title="Current Virtue Focus"
             subtitle="Particular Examen — grow gently in one virtue at a time (no streaks or guilt)"
             actionLabel={
-              activeVirtue
-                ? virtuePickerOpen
-                  ? "Done"
-                  : "Change"
-                : undefined
+              virtuePickerOpen
+                ? "Done"
+                : activeVirtue
+                  ? "Change"
+                  : undefined
             }
             onActionPress={
-              activeVirtue
+              activeVirtue || virtuePickerOpen
                 ? () => {
                     triggerHaptic("selection");
                     setVirtuePickerOpen((prev) => !prev);
@@ -532,7 +620,7 @@ export function PatternsScreen({ navigation }: Props) {
                 />
 
                 <Button
-                  title="Renew Intention"
+                  title="Renew Morning Intention"
                   variant="secondary"
                   size="sm"
                   onPress={() => {
@@ -550,9 +638,24 @@ export function PatternsScreen({ navigation }: Props) {
 
               {/* Evening Qualitative Check-In (Non-Punitive) */}
               <View style={styles.subSection}>
-                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                  Evening Reflection
-                </Text>
+                <View style={styles.morningHeaderRow}>
+                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                    Evening Reflection
+                  </Text>
+                  {todayCheckIn ? (
+                    <Badge
+                      label="Logged today"
+                      tone="success"
+                      icon={
+                        <Check
+                          size={12}
+                          color={colors.statusSuccess}
+                          strokeWidth={2.5}
+                        />
+                      }
+                    />
+                  ) : null}
+                </View>
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
                   Offer your day honestly to God — every honest step counts as growth in grace.
                 </Text>
@@ -564,39 +667,52 @@ export function PatternsScreen({ navigation }: Props) {
                       "kept_trying",
                       "entrusted_to_mercy",
                     ] as const
-                  ).map((outcome) => (
-                    <Pressable
-                      key={outcome}
-                      accessibilityRole="button"
-                      accessibilityLabel={`Log evening reflection: ${OUTCOME_META[outcome].label}`}
-                      onPress={() => {
-                        void handleVirtueCheckIn(outcome);
-                      }}
-                      style={({ pressed }) => [
-                        styles.checkInOption,
-                        {
-                          backgroundColor: colors.bgSurfaceSubtle,
-                          borderColor: colors.borderInteractive,
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Text
-                        style={[
-                          type.subhead,
-                          { color: colors.textPrimary, fontWeight: "600" },
+                  ).map((outcome) => {
+                    const isLoggedToday = todayCheckIn?.outcome === outcome;
+                    return (
+                      <Pressable
+                        key={outcome}
+                        accessibilityRole="button"
+                        accessibilityLabel={`Log evening reflection: ${OUTCOME_META[outcome].label}`}
+                        accessibilityState={{ selected: isLoggedToday }}
+                        onPress={() => {
+                          void handleVirtueCheckIn(outcome);
+                        }}
+                        style={({ pressed }) => [
+                          styles.checkInOption,
+                          {
+                            backgroundColor: isLoggedToday
+                              ? colors.bgTintPrimary
+                              : colors.bgSurfaceSubtle,
+                            borderColor: isLoggedToday
+                              ? colors.accentPrimary
+                              : colors.borderInteractive,
+                            opacity: pressed ? 0.78 : 1,
+                          },
                         ]}
                       >
-                        {OUTCOME_META[outcome].label}
-                      </Text>
-                    </Pressable>
-                  ))}
+                        <Text
+                          style={[
+                            type.subhead,
+                            {
+                              color: isLoggedToday
+                                ? colors.accentPrimary
+                                : colors.textPrimary,
+                              fontWeight: isLoggedToday ? "700" : "600",
+                            },
+                          ]}
+                        >
+                          {OUTCOME_META[outcome].label}
+                        </Text>
+                      </Pressable>
+                    );
+                  })}
                 </View>
 
                 {recentCheckIns.length > 0 ? (
                   <View style={styles.recentReflectionsBlock}>
                     <Text style={[type.caption, { color: colors.textSecondary }]}>
-                      Recent reflections
+                      Recent reflections · Tap any chip to remove
                     </Text>
                     <View style={styles.reflectionChipsRow}>
                       {recentCheckIns.map((item) => {
@@ -606,22 +722,83 @@ export function PatternsScreen({ navigation }: Props) {
                           : item.date;
                         const meta = OUTCOME_META[item.outcome];
                         return (
-                          <Badge
+                          <Pressable
                             key={item.id}
-                            label={`${shortDate} · ${meta.label}`}
-                            tone={meta.tone}
-                          />
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove reflection from ${shortDate}: ${meta.label}`}
+                            onPress={() => {
+                              void handleDeleteCheckIn(item.id);
+                            }}
+                            style={({ pressed }) => [
+                              styles.reflectionChipBtn,
+                              {
+                                backgroundColor: colors.bgSurfaceSubtle,
+                                borderColor: colors.borderSubtle,
+                                opacity: pressed ? 0.7 : 1,
+                              },
+                            ]}
+                          >
+                            <Badge
+                              label={`${shortDate} · ${meta.label}`}
+                              tone={meta.tone}
+                            />
+                            <X
+                              size={14}
+                              color={colors.textTertiary}
+                              strokeWidth={2.2}
+                            />
+                          </Pressable>
                         );
                       })}
                     </View>
                   </View>
                 ) : null}
               </View>
+
+              <View style={styles.clearFocusRow}>
+                <Button
+                  title="Clear Focus"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => {
+                    void handleClearVirtueFocus();
+                  }}
+                  icon={<X size={15} color={colors.textSecondary} strokeWidth={2.2} />}
+                />
+              </View>
+            </View>
+          ) : !activeVirtue && !virtuePickerOpen ? (
+            <View style={styles.emptyVirtueBody}>
+              <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                Select one Catholic virtue to practice gently each morning and review in peace each evening.
+              </Text>
+              <Button
+                title="Choose a Virtue Focus"
+                variant="primary"
+                fullWidth
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setVirtuePickerOpen(true);
+                }}
+                icon={
+                  <Sparkles
+                    size={17}
+                    color={colors.onAccentFill}
+                    strokeWidth={2.2}
+                  />
+                }
+              />
             </View>
           ) : (
             <View style={styles.pickerBody}>
               <View style={styles.pickerToggleRow}>
-                <Text style={[type.caption, { color: colors.textSecondary }]}>
+                <Text
+                  style={[
+                    type.caption,
+                    styles.flexCol,
+                    { color: colors.textSecondary },
+                  ]}
+                >
                   {showAllVirtues
                     ? "Showing all 15 Catholic virtue traditions"
                     : prefersEasternPassions
@@ -708,6 +885,19 @@ export function PatternsScreen({ navigation }: Props) {
                   );
                 })}
               </View>
+
+              {activeVirtue ? (
+                <Button
+                  title="Clear Focus"
+                  variant="ghost"
+                  size="sm"
+                  fullWidth
+                  onPress={() => {
+                    void handleClearVirtueFocus();
+                  }}
+                  icon={<X size={15} color={colors.textSecondary} strokeWidth={2.2} />}
+                />
+              ) : null}
             </View>
           )}
 
@@ -1058,6 +1248,27 @@ export function PatternsScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  kidGuardBody: {
+    gap: spacing.md,
+    alignItems: "flex-start",
+  },
+  emptyVirtueBody: {
+    gap: spacing.md,
+  },
+  clearFocusRow: {
+    alignItems: "flex-start",
+  },
+  reflectionChipBtn: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingLeft: spacing.xs,
+    paddingRight: spacing.sm,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
   pastoralCardBody: {
     gap: spacing.md,
   },

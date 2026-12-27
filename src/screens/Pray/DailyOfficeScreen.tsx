@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -7,9 +8,13 @@ import {
   Text,
   View,
 } from "react-native";
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { StatusBar } from "expo-status-bar";
 import {
   Bell,
   BellRing,
@@ -127,6 +132,33 @@ function getDefaultHourForTimeOfDay(): CanonicalHourId {
 function stepReminderTime(time: ReminderTime, deltaMinutes: number): ReminderTime {
   const total = (time.hour * 60 + time.minute + deltaMinutes + 24 * 60) % (24 * 60);
   return { hour: Math.floor(total / 60), minute: total % 60 };
+}
+
+function reminderTimeToDate(time: ReminderTime): Date {
+  const d = new Date();
+  d.setHours(time.hour, time.minute, 0, 0);
+  return d;
+}
+
+function formatAngelusBellsSummary(bells: AngelusBellsConfig): string {
+  const slots: Array<{ enabled: boolean; time: ReminderTime }> = [
+    bells.morning,
+    bells.noon,
+    bells.evening,
+  ];
+  if (bells.enabled) {
+    const activeTimes = slots
+      .filter((s) => s.enabled)
+      .map((s) => formatSlotTime12h(s.time.hour, s.time.minute));
+    if (activeTimes.length > 0) {
+      return `${activeTimes.join(" · ")} · Bells On`;
+    }
+    return "Bells On · No bell slots enabled";
+  }
+  const configuredTimes = slots.map((s) =>
+    formatSlotTime12h(s.time.hour, s.time.minute),
+  );
+  return configuredTimes.join(" · ");
 }
 
 function estimateReadingMinutes(steps: ComplineStep[]): number {
@@ -272,8 +304,28 @@ function DailyOfficeContent({
   const [bellsPermissionNotice, setBellsPermissionNotice] = useState<
     string | null
   >(null);
+  const [activeBellPickerSlot, setActiveBellPickerSlot] =
+    useState<AngelusBellKey | null>(null);
 
   const userToggledOledRef = useRef(false);
+  const autoOledAppliedRef = useRef(
+    activeHour === "compline" && settings.boothAlwaysOled && sanctuary.isOled,
+  );
+  const bodyScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const hourStripRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const hourPillLayoutsRef = useRef<
+    Partial<Record<CanonicalHourId, { x: number; width: number }>>
+  >({});
+  const prevHourRef = useRef<CanonicalHourId>(activeHour);
+
+  // Keep native stack header synced with Sanctuary OLED mode
+  useEffect(() => {
+    navigation.setOptions?.({
+      headerStyle: { backgroundColor: colors.bgCanvas },
+      headerTitleStyle: { color: colors.textPrimary, fontWeight: "600" },
+      headerTintColor: colors.accentPrimary,
+    });
+  }, [navigation, colors.bgCanvas, colors.textPrimary, colors.accentPrimary]);
 
   useEffect(() => {
     const resolved = resolveCanonicalHourParam(route.params?.initialHour);
@@ -283,7 +335,7 @@ function DailyOfficeContent({
   }, [route.params?.initialHour]);
 
   // Gently apply OLED Sanctuary mode when switching to bedtime Compline if preferred,
-  // unless the user manually toggled OLED on this screen.
+  // and restore non-OLED when leaving Compline unless the user manually toggled OLED.
   useEffect(() => {
     if (
       activeHour === "compline" &&
@@ -291,9 +343,36 @@ function DailyOfficeContent({
       !userToggledOledRef.current &&
       !sanctuary.isOled
     ) {
+      autoOledAppliedRef.current = true;
       sanctuary.setIsOled(true);
+    } else if (
+      activeHour !== "compline" &&
+      autoOledAppliedRef.current &&
+      !userToggledOledRef.current
+    ) {
+      autoOledAppliedRef.current = false;
+      sanctuary.setIsOled(false);
     }
   }, [activeHour, settings.boothAlwaysOled, sanctuary]);
+
+  // Auto-scroll horizontal hour pill strip to active pill & reset prayer scroll to top on hour change
+  useEffect(() => {
+    const pillLayout = hourPillLayoutsRef.current[activeHour];
+    if (pillLayout) {
+      hourStripRef.current?.scrollTo({
+        x: Math.max(0, pillLayout.x - spacing.lg),
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+    if (prevHourRef.current !== activeHour) {
+      prevHourRef.current = activeHour;
+      setActiveBellPickerSlot(null);
+      bodyScrollRef.current?.scrollTo({
+        y: 0,
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+  }, [activeHour, sanctuary.reduceMotionEnabled]);
 
   const isEasternRite =
     effectiveProfile.riteId === "byzantine_catholic" ||
@@ -334,6 +413,7 @@ function DailyOfficeContent({
 
   const handleToggleOled = () => {
     userToggledOledRef.current = true;
+    autoOledAppliedRef.current = false;
     triggerHaptic("selection");
     sanctuary.toggleOled();
   };
@@ -367,6 +447,9 @@ function DailyOfficeContent({
         return;
       }
       setBellsExpanded(true);
+    } else {
+      setBellsExpanded(false);
+      setActiveBellPickerSlot(null);
     }
     await updateAngelusBells({
       ...angelusBells,
@@ -376,6 +459,9 @@ function DailyOfficeContent({
 
   const handleToggleBellSlot = async (slot: AngelusBellKey, nextVal: boolean) => {
     triggerHaptic("selection");
+    if (!nextVal && activeBellPickerSlot === slot) {
+      setActiveBellPickerSlot(null);
+    }
     await updateAngelusBells({
       ...angelusBells,
       [slot]: {
@@ -397,6 +483,25 @@ function DailyOfficeContent({
         time: stepReminderTime(angelusBells[slot].time, deltaMinutes),
       },
     });
+  };
+
+  const handleBellNativeTimeChange = (
+    slot: AngelusBellKey,
+    event: DateTimePickerEvent,
+    selected?: Date,
+  ) => {
+    if (Platform.OS === "android") {
+      setActiveBellPickerSlot(null);
+    }
+    if (event.type === "set" && selected) {
+      void updateAngelusBells({
+        ...angelusBells,
+        [slot]: {
+          ...angelusBells[slot],
+          time: { hour: selected.getHours(), minute: selected.getMinutes() },
+        },
+      });
+    }
   };
 
   const renderAntiphonCallout = (label: string, text: string) => (
@@ -544,9 +649,13 @@ function DailyOfficeContent({
               ) : (
                 <View style={styles.scriptureBody}>
                   <Text
-                    style={[type.prayerQuote, { color: colors.textSecondary }]}
+                    numberOfLines={1}
+                    ellipsizeMode="tail"
+                    style={[type.caption, { color: colors.textSecondary }]}
                   >
-                    {parsedEnglish ? parsedEnglish.body : step.text}
+                    {passage.verses[0]
+                      ? `${passage.verses[0].verse} ${passage.verses[0].text}`
+                      : "Tap to expand full Scripture passage"}
                   </Text>
                 </View>
               )}
@@ -688,192 +797,509 @@ function DailyOfficeContent({
     { key: "evening", label: "Evening Bell", defaultHint: "Traditional 6:00 PM" },
   ];
 
-  return (
-    <Screen scrollable contentPaddingBottom={spacing.xxl}>
-      {/* Liturgical Context Banner */}
-      <Card variant="subtle" padding="md">
-        <View style={styles.contextCol}>
-          <View style={styles.badgeRow}>
-            <Badge label={effectiveProfile.rite.shortName} tone="primary" />
-            <Badge label={day.seasonName} tone="gold" />
-          </View>
-          <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
-            {day.title}
-          </Text>
-        </View>
-      </Card>
+  const angelusBellsSummary = useMemo(
+    () => formatAngelusBellsSummary(angelusBells),
+    [angelusBells],
+  );
 
-      {/* Row 1: Canonical Hours (Liturgy of the Hours — 6 Hours) */}
-      <View style={styles.selectorGroup}>
-        <Text
-          style={[
-            type.caption,
-            styles.groupEyebrow,
-            { color: colors.textTertiary },
-          ]}
-        >
-          LITURGY OF THE HOURS · 6 CANONICAL HOURS
-        </Text>
-        <ScrollView
-          horizontal
-          showsHorizontalScrollIndicator={false}
-          contentContainerStyle={styles.hourScrollContent}
-        >
-          {CANONICAL_HOUR_PILLS.map((meta) => {
-            const active = activeHour === meta.id;
-            const iconColor = active
-              ? colors.onAccentFill
-              : colors.textSecondary;
-            return (
-              <Pressable
-                key={meta.id}
-                accessibilityRole="tab"
-                accessibilityLabel={`${meta.title}, ${meta.timeLabel}`}
-                accessibilityState={{ selected: active }}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setActiveHour(meta.id);
-                }}
-                style={({ pressed }) => [
-                  styles.hourPill,
-                  {
-                    minHeight: touchMinHeight,
-                    backgroundColor: active
-                      ? colors.accentFill
-                      : colors.bgSurface,
-                    borderColor: active
-                      ? colors.accentFill
-                      : colors.borderSubtle,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                {getHourIcon(meta.id, iconColor, 16)}
-                <View style={styles.hourPillTextCol}>
-                  <Text
-                    style={[
-                      type.subhead,
-                      {
-                        color: active
-                          ? colors.onAccentFill
-                          : colors.textPrimary,
-                        fontWeight: active ? "700" : "600",
-                      },
-                    ]}
-                  >
-                    {meta.shortLabel}
-                  </Text>
-                  <Text
-                    style={[
-                      type.caption,
-                      {
-                        color: active
-                          ? colors.onAccentFill
-                          : colors.textTertiary,
-                        fontSize: 11,
-                      },
-                    ]}
-                  >
-                    {getShortPillTimeLabel(meta.id)}
-                  </Text>
-                </View>
-              </Pressable>
-            );
-          })}
-        </ScrollView>
-      </View>
+  const schedulePillLabel =
+    hasBookmarkSchedule && bookmarkItem?.schedule
+      ? `${formatDevotionScheduleSummary(bookmarkItem.schedule)} · Edit`
+      : "Bookmark & Remind";
 
-      {/* Row 2: Marian Devotion (Clearly separated from Canonical Hours) */}
-      <View style={styles.selectorGroup}>
-        <Text
-          style={[
-            type.caption,
-            styles.groupEyebrow,
-            { color: colors.textTertiary },
-          ]}
-        >
-          MARIAN DEVOTION · SEPARATE FROM CANONICAL HOURS
-        </Text>
-        <Pressable
-          accessibilityRole="tab"
-          accessibilityLabel={`${angelusTitle}, 3 times daily Marian devotion`}
-          accessibilityState={{ selected: activeHour === "angelus" }}
-          onPress={() => {
-            triggerHaptic("selection");
-            setActiveHour("angelus");
-          }}
-          style={({ pressed }) => [
-            styles.angelusPill,
-            {
-              minHeight: touchMinHeight,
-              backgroundColor:
-                activeHour === "angelus"
-                  ? colors.bgTintGold
-                  : colors.bgSurface,
-              borderColor:
-                activeHour === "angelus"
-                  ? colors.statusGold
-                  : colors.borderSubtle,
-              opacity: pressed ? 0.8 : 1,
-            },
-          ]}
-        >
-          <View style={styles.angelusPillLeft}>
-            {angelusBells.enabled ? (
+  const renderAngelusBellsCard = () => (
+    <Card variant="subtle" padding="md">
+      <View style={styles.bellsCol}>
+        <View style={styles.bellsTopRow}>
+          {angelusBells.enabled ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                bellsExpanded
+                  ? "Collapse Angelus Bells schedule"
+                  : "Expand Angelus Bells schedule"
+              }
+              accessibilityState={{ expanded: bellsExpanded }}
+              onPress={() => {
+                triggerHaptic("selection");
+                setBellsExpanded((prev) => !prev);
+              }}
+              style={[styles.bellsToggleHit, { minHeight: touchMinHeight }]}
+            >
               <BellRing
                 size={18}
-                color={
-                  activeHour === "angelus"
-                    ? colors.statusGold
-                    : colors.accentPrimary
-                }
+                color={colors.statusGold}
                 strokeWidth={2.2}
               />
-            ) : (
+              <View style={styles.flexCol}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  Angelus / Regina Caeli Bells
+                </Text>
+                <Text
+                  numberOfLines={1}
+                  style={[type.caption, { color: colors.textSecondary }]}
+                >
+                  {angelusBellsSummary}
+                </Text>
+              </View>
+              {bellsExpanded ? (
+                <ChevronUp
+                  size={18}
+                  color={colors.textSecondary}
+                  strokeWidth={2.2}
+                />
+              ) : (
+                <ChevronDown
+                  size={18}
+                  color={colors.textSecondary}
+                  strokeWidth={2.2}
+                />
+              )}
+            </Pressable>
+          ) : (
+            <View style={[styles.bellsToggleHit, { minHeight: touchMinHeight }]}>
               <Bell
                 size={18}
-                color={
-                  activeHour === "angelus"
-                    ? colors.statusGold
-                    : colors.textSecondary
-                }
+                color={colors.accentPrimary}
                 strokeWidth={2.1}
               />
-            )}
-            <View style={styles.flexCol}>
-              <Text
-                style={[
-                  type.bodyStrong,
-                  {
-                    color:
-                      activeHour === "angelus"
-                        ? colors.statusGold
-                        : colors.textPrimary,
-                  },
-                ]}
-              >
-                {angelusTitle}
-              </Text>
-              <Text style={[type.caption, { color: colors.textSecondary }]}>
-                6:00 AM · 12:00 PM · 6:00 PM
-                {angelusBells.enabled ? " · Bells On" : ""}
-              </Text>
+              <View style={styles.flexCol}>
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  Angelus / Regina Caeli Bells
+                </Text>
+                <Text
+                  numberOfLines={2}
+                  style={[type.caption, { color: colors.textSecondary }]}
+                >
+                  Auto-switches to Regina Caeli in Eastertide
+                </Text>
+              </View>
             </View>
-          </View>
-          <Badge
-            label="3× Daily Marian Devotion"
-            tone={activeHour === "angelus" ? "gold" : "neutral"}
+          )}
+
+          <Switch
+            value={angelusBells.enabled}
+            onValueChange={(val) => void handleToggleAngelusMaster(val)}
+            trackColor={{
+              false: colors.borderInteractive,
+              true: colors.accentPrimary,
+            }}
+            thumbColor={colors.bgSurface}
+            accessibilityLabel="Enable Angelus and Regina Caeli bell reminders"
           />
-        </Pressable>
+        </View>
+
+        {bellsPermissionNotice ? (
+          <Text style={[type.caption, { color: colors.statusWarning }]}>
+            {bellsPermissionNotice}
+          </Text>
+        ) : null}
+
+        {bellsExpanded && angelusBells.enabled ? (
+          <View style={styles.bellSlotsWrap}>
+            {bellSlots.map((slot) => {
+              const cfg = angelusBells[slot.key];
+              const isPickerOpen = activeBellPickerSlot === slot.key;
+              return (
+                <View
+                  key={slot.key}
+                  style={[
+                    styles.bellSlotCard,
+                    {
+                      backgroundColor: colors.bgSurface,
+                      borderColor: colors.borderSubtle,
+                    },
+                  ]}
+                >
+                  <View style={styles.bellSlotTop}>
+                    <View style={styles.flexCol}>
+                      <Text
+                        style={[
+                          type.bodyStrong,
+                          { color: colors.textPrimary },
+                        ]}
+                      >
+                        {slot.label}
+                      </Text>
+                      <Text
+                        style={[
+                          type.caption,
+                          { color: colors.textTertiary },
+                        ]}
+                      >
+                        {slot.defaultHint}
+                      </Text>
+                    </View>
+                    <Switch
+                      value={cfg.enabled}
+                      onValueChange={(val) =>
+                        void handleToggleBellSlot(slot.key, val)
+                      }
+                      trackColor={{
+                        false: colors.borderInteractive,
+                        true: colors.accentPrimary,
+                      }}
+                      thumbColor={colors.bgSurface}
+                      accessibilityLabel={`Enable ${slot.label} reminder`}
+                    />
+                  </View>
+
+                  {cfg.enabled ? (
+                    <>
+                      <View style={styles.stepperRow}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${slot.label} 15 minutes earlier`}
+                          onPress={() =>
+                            void handleStepBellTime(slot.key, -15)
+                          }
+                          style={[
+                            styles.stepperBtn,
+                            {
+                              minHeight: touchMinHeight,
+                              minWidth: touchMinHeight,
+                              backgroundColor: colors.bgSurfaceSubtle,
+                              borderColor: colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Minus
+                            size={16}
+                            color={colors.textPrimary}
+                            strokeWidth={2.2}
+                          />
+                          <Text
+                            style={[
+                              type.caption,
+                              {
+                                color: colors.textPrimary,
+                                fontWeight: "700",
+                              },
+                            ]}
+                          >
+                            15m
+                          </Text>
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${slot.label} time ${formatSlotTime12h(
+                            cfg.time.hour,
+                            cfg.time.minute,
+                          )}. Tap to pick exact time`}
+                          onPress={() => {
+                            if (Platform.OS === "web") {
+                              return;
+                            }
+                            triggerHaptic("selection");
+                            setActiveBellPickerSlot((prev) =>
+                              prev === slot.key ? null : slot.key,
+                            );
+                          }}
+                          style={({ pressed }) => [
+                            styles.timeReadoutBtn,
+                            {
+                              minHeight: touchMinHeight,
+                              opacity: pressed ? 0.72 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              type.cardTitle,
+                              { color: colors.textPrimary, fontWeight: "700" },
+                            ]}
+                          >
+                            {formatSlotTime12h(cfg.time.hour, cfg.time.minute)}
+                          </Text>
+                          {Platform.OS !== "web" ? (
+                            <Text
+                              style={[
+                                type.caption,
+                                {
+                                  color: colors.accentPrimary,
+                                  fontWeight: "600",
+                                },
+                              ]}
+                            >
+                              {isPickerOpen ? "Hide" : "Pick"}
+                            </Text>
+                          ) : null}
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`${slot.label} 15 minutes later`}
+                          onPress={() =>
+                            void handleStepBellTime(slot.key, 15)
+                          }
+                          style={[
+                            styles.stepperBtn,
+                            {
+                              minHeight: touchMinHeight,
+                              minWidth: touchMinHeight,
+                              backgroundColor: colors.bgSurfaceSubtle,
+                              borderColor: colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <Plus
+                            size={16}
+                            color={colors.textPrimary}
+                            strokeWidth={2.2}
+                          />
+                          <Text
+                            style={[
+                              type.caption,
+                              {
+                                color: colors.textPrimary,
+                                fontWeight: "700",
+                              },
+                            ]}
+                          >
+                            15m
+                          </Text>
+                        </Pressable>
+                      </View>
+
+                      {Platform.OS !== "web" && isPickerOpen ? (
+                        <View
+                          style={[
+                            styles.nativePickerWrap,
+                            {
+                              backgroundColor: colors.bgSurfaceSubtle,
+                              borderColor: colors.borderSubtle,
+                            },
+                          ]}
+                        >
+                          <DateTimePicker
+                            value={reminderTimeToDate(cfg.time)}
+                            mode="time"
+                            display={Platform.OS === "ios" ? "spinner" : "default"}
+                            onChange={(e, d) =>
+                              handleBellNativeTimeChange(slot.key, e, d)
+                            }
+                            themeVariant={colors.scheme}
+                          />
+                        </View>
+                      ) : null}
+                    </>
+                  ) : null}
+                </View>
+              );
+            })}
+          </View>
+        ) : null}
+      </View>
+    </Card>
+  );
+
+  return (
+    <Screen
+      scrollable
+      scrollRef={bodyScrollRef}
+      contentPaddingBottom={spacing.xxl}
+    >
+      <StatusBar style={colors.scheme === "dark" ? "light" : "dark"} />
+
+      {/* Sleek 1-Line Liturgical Context Bar */}
+      <View
+        style={[
+          styles.compactContextBar,
+          {
+            backgroundColor: colors.bgSurfaceSubtle,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <Badge label={effectiveProfile.rite.shortName} tone="primary" />
+        <Text
+          numberOfLines={1}
+          ellipsizeMode="tail"
+          style={[
+            type.subhead,
+            styles.compactContextText,
+            { color: colors.textPrimary },
+          ]}
+        >
+          {day.title}
+        </Text>
+        <Text
+          numberOfLines={1}
+          style={[type.caption, { color: colors.statusGold, fontWeight: "700" }]}
+        >
+          {day.seasonName}
+        </Text>
       </View>
 
-      {/* Utility Bar: Bookmark & Schedule, Parallel Text, Sanctuary OLED, Dimmer */}
-      <View style={styles.toolsRow}>
+      {/* Row 1: Canonical Hours (6 Canonical Hours) */}
+      <ScrollView
+        ref={hourStripRef}
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.hourScrollContent}
+      >
+        {CANONICAL_HOUR_PILLS.map((meta) => {
+          const active = activeHour === meta.id;
+          const iconColor = active
+            ? colors.onAccentFill
+            : colors.textSecondary;
+          return (
+            <Pressable
+              key={meta.id}
+              onLayout={(e) => {
+                const { x, width } = e.nativeEvent.layout;
+                hourPillLayoutsRef.current[meta.id] = { x, width };
+                if (activeHour === meta.id) {
+                  hourStripRef.current?.scrollTo({
+                    x: Math.max(0, x - spacing.lg),
+                    animated: false,
+                  });
+                }
+              }}
+              accessibilityRole="tab"
+              accessibilityLabel={`${meta.title}, ${meta.timeLabel}`}
+              accessibilityState={{ selected: active }}
+              onPress={() => {
+                triggerHaptic("selection");
+                setActiveHour(meta.id);
+              }}
+              style={({ pressed }) => [
+                styles.hourPill,
+                {
+                  minHeight: touchMinHeight,
+                  backgroundColor: active
+                    ? colors.accentFill
+                    : colors.bgSurface,
+                  borderColor: active
+                    ? colors.accentFill
+                    : colors.borderSubtle,
+                  opacity: pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              {getHourIcon(meta.id, iconColor, 16)}
+              <View style={styles.hourPillTextCol}>
+                <Text
+                  style={[
+                    type.subhead,
+                    {
+                      color: active
+                        ? colors.onAccentFill
+                        : colors.textPrimary,
+                      fontWeight: active ? "700" : "600",
+                    },
+                  ]}
+                >
+                  {meta.shortLabel}
+                </Text>
+                <Text
+                  style={[
+                    type.caption,
+                    {
+                      color: active
+                        ? colors.onAccentFill
+                        : colors.textTertiary,
+                      fontSize: 11,
+                    },
+                  ]}
+                >
+                  {getShortPillTimeLabel(meta.id)}
+                </Text>
+              </View>
+            </Pressable>
+          );
+        })}
+      </ScrollView>
+
+      {/* Row 2: Compact Marian Devotion Strip (Separate from Canonical Hours) */}
+      <Pressable
+        accessibilityRole="tab"
+        accessibilityLabel={`${angelusTitle}, Marian devotion, ${angelusBellsSummary}`}
+        accessibilityState={{ selected: activeHour === "angelus" }}
+        onPress={() => {
+          triggerHaptic("selection");
+          setActiveHour("angelus");
+        }}
+        style={({ pressed }) => [
+          styles.angelusPill,
+          {
+            minHeight: touchMinHeight,
+            backgroundColor:
+              activeHour === "angelus"
+                ? colors.bgTintGold
+                : colors.bgSurface,
+            borderColor:
+              activeHour === "angelus"
+                ? colors.statusGold
+                : colors.borderSubtle,
+            opacity: pressed ? 0.8 : 1,
+          },
+        ]}
+      >
+        <View style={styles.angelusPillLeft}>
+          {angelusBells.enabled ? (
+            <BellRing
+              size={16}
+              color={
+                activeHour === "angelus"
+                  ? colors.statusGold
+                  : colors.accentPrimary
+              }
+              strokeWidth={2.2}
+            />
+          ) : (
+            <Bell
+              size={16}
+              color={
+                activeHour === "angelus"
+                  ? colors.statusGold
+                  : colors.textSecondary
+              }
+              strokeWidth={2.1}
+            />
+          )}
+          <View style={styles.flexCol}>
+            <Text
+              numberOfLines={1}
+              style={[
+                type.subhead,
+                {
+                  color:
+                    activeHour === "angelus"
+                      ? colors.statusGold
+                      : colors.textPrimary,
+                  fontWeight: "700",
+                },
+              ]}
+            >
+              {angelusTitle}
+            </Text>
+            <Text
+              numberOfLines={1}
+              style={[type.caption, { color: colors.textSecondary }]}
+            >
+              {angelusBellsSummary}
+            </Text>
+          </View>
+        </View>
+        <Badge
+          label="Marian Devotion"
+          tone={activeHour === "angelus" ? "gold" : "neutral"}
+        />
+      </Pressable>
+
+      {/* Compact Single-Row Utility Bar */}
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.toolsScrollContent}
+      >
         <Pressable
           accessibilityRole="button"
           accessibilityLabel={
-            isBookmarked
-              ? `Manage bookmark and schedule for ${order.title}`
+            hasBookmarkSchedule
+              ? `Edit reminder schedule for ${order.title}`
               : `Bookmark and schedule ${order.title}`
           }
           onPress={() => {
@@ -884,38 +1310,45 @@ function DailyOfficeContent({
             styles.toolPill,
             {
               minHeight: touchMinHeight,
-              backgroundColor: isBookmarked
-                ? colors.bgTintPrimary
-                : colors.bgSurface,
-              borderColor: isBookmarked
-                ? colors.accentPrimary
-                : colors.borderSubtle,
+              backgroundColor:
+                isBookmarked || hasBookmarkSchedule
+                  ? colors.bgTintPrimary
+                  : colors.bgSurface,
+              borderColor:
+                isBookmarked || hasBookmarkSchedule
+                  ? colors.accentPrimary
+                  : colors.borderSubtle,
               opacity: pressed ? 0.78 : 1,
             },
           ]}
         >
           <Bookmark
             size={15}
-            color={isBookmarked ? colors.accentPrimary : colors.textSecondary}
-            fill={isBookmarked ? colors.accentPrimary : "none"}
+            color={
+              isBookmarked || hasBookmarkSchedule
+                ? colors.accentPrimary
+                : colors.textSecondary
+            }
+            fill={
+              isBookmarked || hasBookmarkSchedule
+                ? colors.accentPrimary
+                : "none"
+            }
             strokeWidth={2.2}
           />
           <Text
             style={[
               type.caption,
               {
-                color: isBookmarked
-                  ? colors.accentPrimary
-                  : colors.textSecondary,
+                color:
+                  isBookmarked || hasBookmarkSchedule
+                    ? colors.accentPrimary
+                    : colors.textSecondary,
                 fontWeight: "700",
               },
             ]}
           >
-            {hasBookmarkSchedule
-              ? "Scheduled"
-              : isBookmarked
-                ? "Bookmarked"
-                : "Bookmark & Schedule"}
+            {schedulePillLabel}
           </Text>
           {hasBookmarkSchedule ? (
             <View
@@ -1087,12 +1520,12 @@ function DailyOfficeContent({
               ]}
             >
               {useRomanComplineOverride
-                ? "Viewing Roman Compline · Switch to Eastern"
-                : "Also View Roman Compline"}
+                ? "Roman Compline · Switch to Eastern"
+                : "View Roman Compline"}
             </Text>
           </Pressable>
         ) : null}
-      </View>
+      </ScrollView>
 
       {/* Active Hour / Devotion Header Card */}
       <Card
@@ -1121,238 +1554,16 @@ function DailyOfficeContent({
           <Text style={[type.subhead, { color: colors.textSecondary }]}>
             {order.subtitle}
           </Text>
-          {hasBookmarkSchedule && bookmarkItem?.schedule ? (
-            <Text style={[type.caption, { color: colors.statusGold }]}>
-              Reminder: {formatDevotionScheduleSummary(bookmarkItem.schedule)}
-            </Text>
-          ) : null}
         </View>
       </Card>
+
+      {/* Angelus Bells Control Card ABOVE the Angelus prayer steps */}
+      {activeHour === "angelus" ? renderAngelusBellsCard() : null}
 
       {/* Order Steps */}
       <View style={styles.sectionStack}>
         {order.steps.map((step, index) => renderStep(step, index))}
       </View>
-
-      {/* Inline Angelus Bells Control Card (on angelus view) */}
-      {activeHour === "angelus" ? (
-        <Card variant="subtle" padding="md">
-          <View style={styles.bellsCol}>
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Toggle Angelus Bells reminder controls"
-              accessibilityState={{ expanded: bellsExpanded }}
-              onPress={() => {
-                triggerHaptic("selection");
-                setBellsExpanded((prev) => !prev);
-              }}
-              style={[styles.bellsHeaderRow, { minHeight: touchMinHeight }]}
-            >
-              <View style={styles.angelusPillLeft}>
-                <BellRing
-                  size={18}
-                  color={
-                    angelusBells.enabled
-                      ? colors.statusGold
-                      : colors.accentPrimary
-                  }
-                  strokeWidth={2.2}
-                />
-                <View style={styles.flexCol}>
-                  <Text
-                    style={[type.cardTitle, { color: colors.textPrimary }]}
-                  >
-                    Angelus Bells Reminders
-                  </Text>
-                  <Text
-                    style={[type.caption, { color: colors.textSecondary }]}
-                  >
-                    Automatically switches to Regina Caeli during Eastertide.
-                  </Text>
-                </View>
-              </View>
-              {bellsExpanded ? (
-                <ChevronUp
-                  size={18}
-                  color={colors.textSecondary}
-                  strokeWidth={2.2}
-                />
-              ) : (
-                <ChevronDown
-                  size={18}
-                  color={colors.textSecondary}
-                  strokeWidth={2.2}
-                />
-              )}
-            </Pressable>
-
-            <View
-              style={[
-                styles.bellMasterRow,
-                { borderTopColor: colors.borderSubtle },
-              ]}
-            >
-              <Text
-                style={[
-                  type.bodyStrong,
-                  styles.flexCol,
-                  { color: colors.textPrimary },
-                ]}
-              >
-                Enable Angelus / Regina Caeli Bells
-              </Text>
-              <Switch
-                value={angelusBells.enabled}
-                onValueChange={(val) => void handleToggleAngelusMaster(val)}
-                trackColor={{
-                  false: colors.borderInteractive,
-                  true: colors.accentPrimary,
-                }}
-                thumbColor={colors.bgSurface}
-              />
-            </View>
-
-            {bellsPermissionNotice ? (
-              <Text style={[type.caption, { color: colors.statusWarning }]}>
-                {bellsPermissionNotice}
-              </Text>
-            ) : null}
-
-            {bellsExpanded && angelusBells.enabled ? (
-              <View style={styles.bellSlotsWrap}>
-                {bellSlots.map((slot) => {
-                  const cfg = angelusBells[slot.key];
-                  return (
-                    <View
-                      key={slot.key}
-                      style={[
-                        styles.bellSlotCard,
-                        {
-                          backgroundColor: colors.bgSurface,
-                          borderColor: colors.borderSubtle,
-                        },
-                      ]}
-                    >
-                      <View style={styles.bellSlotTop}>
-                        <View style={styles.flexCol}>
-                          <Text
-                            style={[
-                              type.bodyStrong,
-                              { color: colors.textPrimary },
-                            ]}
-                          >
-                            {slot.label}
-                          </Text>
-                          <Text
-                            style={[
-                              type.caption,
-                              { color: colors.textTertiary },
-                            ]}
-                          >
-                            {slot.defaultHint}
-                          </Text>
-                        </View>
-                        <Switch
-                          value={cfg.enabled}
-                          onValueChange={(val) =>
-                            void handleToggleBellSlot(slot.key, val)
-                          }
-                          trackColor={{
-                            false: colors.borderInteractive,
-                            true: colors.accentPrimary,
-                          }}
-                          thumbColor={colors.bgSurface}
-                        />
-                      </View>
-
-                      {cfg.enabled ? (
-                        <View style={styles.stepperRow}>
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${slot.label} 15 minutes earlier`}
-                            onPress={() =>
-                              void handleStepBellTime(slot.key, -15)
-                            }
-                            style={[
-                              styles.stepperBtn,
-                              {
-                                minHeight: touchMinHeight,
-                                minWidth: touchMinHeight,
-                                backgroundColor: colors.bgSurfaceSubtle,
-                                borderColor: colors.borderSubtle,
-                              },
-                            ]}
-                          >
-                            <Minus
-                              size={16}
-                              color={colors.textPrimary}
-                              strokeWidth={2.2}
-                            />
-                            <Text
-                              style={[
-                                type.caption,
-                                {
-                                  color: colors.textPrimary,
-                                  fontWeight: "700",
-                                },
-                              ]}
-                            >
-                              15m
-                            </Text>
-                          </Pressable>
-
-                          <Text
-                            style={[
-                              type.cardTitle,
-                              { color: colors.textPrimary, fontWeight: "700" },
-                            ]}
-                          >
-                            {formatSlotTime12h(cfg.time.hour, cfg.time.minute)}
-                          </Text>
-
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`${slot.label} 15 minutes later`}
-                            onPress={() =>
-                              void handleStepBellTime(slot.key, 15)
-                            }
-                            style={[
-                              styles.stepperBtn,
-                              {
-                                minHeight: touchMinHeight,
-                                minWidth: touchMinHeight,
-                                backgroundColor: colors.bgSurfaceSubtle,
-                                borderColor: colors.borderSubtle,
-                              },
-                            ]}
-                          >
-                            <Plus
-                              size={16}
-                              color={colors.textPrimary}
-                              strokeWidth={2.2}
-                            />
-                            <Text
-                              style={[
-                                type.caption,
-                                {
-                                  color: colors.textPrimary,
-                                  fontWeight: "700",
-                                },
-                              ]}
-                            >
-                              15m
-                            </Text>
-                          </Pressable>
-                        </View>
-                      ) : null}
-                    </View>
-                  );
-                })}
-              </View>
-            ) : null}
-          </View>
-        </Card>
-      ) : null}
 
       {/* Today's Gospel Companion on Lauds (Preserves Morning Lectio Link) */}
       {activeHour === "lauds" ? (
@@ -1515,6 +1726,7 @@ function DailyOfficeContent({
         targetId={activeHour}
         title={order.title}
         subtitle={order.subtitle}
+        defaultReminderOn={true}
       />
     </Screen>
   );
@@ -1547,6 +1759,20 @@ export function DailyOfficeScreen(props: Props) {
 }
 
 const styles = StyleSheet.create({
+  compactContextBar: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  compactContextText: {
+    flex: 1,
+    fontWeight: "600",
+  },
   contextCol: {
     gap: spacing.xs,
   },
@@ -1554,14 +1780,6 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     flexWrap: "wrap",
     gap: spacing.xs,
-  },
-  selectorGroup: {
-    gap: spacing.xs,
-  },
-  groupEyebrow: {
-    fontWeight: "700",
-    letterSpacing: 0.5,
-    paddingHorizontal: spacing.xs,
   },
   hourScrollContent: {
     gap: spacing.sm,
@@ -1587,22 +1805,19 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
-    flexWrap: "wrap",
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
-    paddingVertical: spacing.sm,
+    paddingVertical: spacing.xs,
   },
   angelusPillLeft: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.sm,
     flex: 1,
-    minWidth: 180,
   },
-  toolsRow: {
-    flexDirection: "row",
-    flexWrap: "wrap",
+  toolsScrollContent: {
     gap: spacing.sm,
+    paddingRight: spacing.xs,
   },
   toolPill: {
     paddingHorizontal: spacing.md,
@@ -1695,19 +1910,17 @@ const styles = StyleSheet.create({
   bellsCol: {
     gap: spacing.sm,
   },
-  bellsHeaderRow: {
+  bellsTopRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.sm,
   },
-  bellMasterRow: {
+  bellsToggleHit: {
+    flex: 1,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    gap: spacing.md,
-    paddingTop: spacing.sm,
-    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
   },
   bellSlotsWrap: {
     gap: spacing.sm,
@@ -1741,6 +1954,20 @@ const styles = StyleSheet.create({
     borderRadius: radii.md,
     borderCurve: "continuous",
     borderWidth: 1,
+  },
+  timeReadoutBtn: {
+    flex: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 2,
+    paddingHorizontal: spacing.xs,
+  },
+  nativePickerWrap: {
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    overflow: "hidden",
+    alignItems: "center",
   },
   reminderFooterRow: {
     flexDirection: "row",

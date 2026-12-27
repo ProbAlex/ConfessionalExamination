@@ -11,6 +11,8 @@ import {
   TextInput,
   View,
   useWindowDimensions,
+  type NativeScrollEvent,
+  type NativeSyntheticEvent,
 } from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import { format } from "date-fns";
@@ -271,9 +273,24 @@ function InlineReadingBlock({
       ) : null}
 
       {passage && passage.verses.length > 0 ? (
-        <Text style={[type.prayerBody, { color: colors.textPrimary }]}>
-          {passage.verses.map((v) => `${v.verse} ${v.text}`).join(" ")}
-        </Text>
+        <View style={styles.versesStack}>
+          {passage.verses.map((v) => (
+            <Text
+              key={`${v.chapter}:${v.verse}`}
+              style={[type.prayerBody, { color: colors.textPrimary }]}
+            >
+              <Text
+                style={[
+                  type.caption,
+                  { color: colors.textTertiary, fontWeight: "700" },
+                ]}
+              >
+                {v.verse}{" "}
+              </Text>
+              {v.text}
+            </Text>
+          ))}
+        </View>
       ) : (
         <Text style={[type.prayerQuote, { color: colors.textSecondary }]}>
           Please follow {slot.citation} in your parish Lectionary or missalette.
@@ -320,7 +337,7 @@ interface CustomMissalNoteBoxProps {
   sectionId: string;
   sectionTitle: string;
   savedText: string;
-  onSave: (text: string) => Promise<void>;
+  onSave: (text: string, previousSavedText?: string) => Promise<void>;
 }
 
 function CustomMissalNoteBox({
@@ -343,7 +360,7 @@ function CustomMissalNoteBox({
   const handleSave = async () => {
     setSaving(true);
     try {
-      await onSave(draft);
+      await onSave(draft, savedText);
     } finally {
       setSaving(false);
     }
@@ -352,8 +369,9 @@ function CustomMissalNoteBox({
   const handleClear = async () => {
     setSaving(true);
     try {
+      const previous = savedText;
       setDraft("");
-      await onSave("");
+      await onSave("", previous);
     } finally {
       setSaving(false);
     }
@@ -384,7 +402,11 @@ function CustomMissalNoteBox({
           <Text style={[type.subhead, { color: colors.textPrimary, fontWeight: "600" }]}>
             Personal Missal Note
           </Text>
-          {hasSaved ? <Badge label="Saved" tone="success" /> : null}
+          {isDirty ? (
+            <Badge label="Unsaved" tone="warning" />
+          ) : hasSaved ? (
+            <Badge label="Saved" tone="success" />
+          ) : null}
         </View>
         {expanded ? (
           <ChevronUp size={18} color={colors.textSecondary} />
@@ -654,6 +676,7 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
     saveCustomMissalNote,
     updateSettings,
     isDevotionBookmarked,
+    getBookmarkedDevotion,
     triggerHaptic,
     showToast,
   } = useAppStore();
@@ -668,9 +691,16 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
   const [bookmarkModalOpen, setBookmarkModalOpen] = useState<boolean>(false);
 
   const isLiturgyBookmarked = isDevotionBookmarked("liturgy", "liturgy");
+  const liturgyBookmark = getBookmarkedDevotion("liturgy", "liturgy");
+  const hasLiturgySchedule = Boolean(
+    liturgyBookmark?.schedule?.enabled &&
+      liturgyBookmark.schedule.frequency !== "none",
+  );
 
   const scrollViewRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const jumpStripRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const sectionOffsetsRef = useRef<Record<string, number>>({});
+  const jumpChipLayoutsRef = useRef<Record<string, { x: number; width: number }>>({});
 
   const order = useMemo(
     () =>
@@ -686,11 +716,28 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
     [day.color, colors],
   );
 
+  // Reset activeSectionId cleanly when sections change (e.g., rite switch)
   useEffect(() => {
-    if (order.sections.length > 0 && !activeSectionId) {
+    if (order.sections.length === 0) {
+      return;
+    }
+    const stillValid = order.sections.some((s) => s.id === activeSectionId);
+    if (!stillValid) {
+      sectionOffsetsRef.current = {};
       setActiveSectionId(order.sections[0].id);
     }
   }, [order.sections, activeSectionId]);
+
+  // Keep the active section jump chip scrolled into view
+  useEffect(() => {
+    const chipLayout = jumpChipLayoutsRef.current[activeSectionId];
+    if (chipLayout) {
+      jumpStripRef.current?.scrollTo({
+        x: Math.max(0, chipLayout.x - spacing.lg),
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+  }, [activeSectionId, sanctuary.reduceMotionEnabled]);
 
   const missalNoteBySection = useMemo(() => {
     const map: Record<string, string> = {};
@@ -738,11 +785,41 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
     [triggerHaptic, updateSettings],
   );
 
+  const handleBodyScroll = useCallback(
+    (event: NativeSyntheticEvent<NativeScrollEvent>) => {
+      const y = event.nativeEvent.contentOffset.y + 88;
+      let currentId = order.sections[0]?.id ?? "";
+      for (const section of order.sections) {
+        const offset = sectionOffsetsRef.current[section.id];
+        if (typeof offset === "number" && offset <= y) {
+          currentId = section.id;
+        }
+      }
+      if (currentId && currentId !== activeSectionId) {
+        setActiveSectionId(currentId);
+      }
+    },
+    [order.sections, activeSectionId],
+  );
+
   const handleSaveNote = useCallback(
-    async (sectionId: string, text: string) => {
+    async (sectionId: string, text: string, previousSavedText?: string) => {
       await saveCustomMissalNote(day.riteId, sectionId, text);
-      triggerHaptic("success");
-      showToast(text.trim() ? "Personal missal note saved" : "Missal note cleared");
+      if (text.trim()) {
+        triggerHaptic("success");
+        showToast("Personal missal note saved");
+      } else if (previousSavedText?.trim()) {
+        triggerHaptic("light");
+        showToast(
+          "Missal note cleared",
+          () => {
+            void saveCustomMissalNote(day.riteId, sectionId, previousSavedText);
+          },
+          "Undo",
+        );
+      } else {
+        showToast("Missal note cleared");
+      }
     },
     [day.riteId, saveCustomMissalNote, showToast, triggerHaptic],
   );
@@ -765,7 +842,7 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
     >
       <StatusBar style={colors.scheme === "dark" ? "light" : "dark"} />
 
-      {/* Top Sanctuary Toolbar */}
+      {/* Top Sanctuary Toolbar — 2 Clean Rows so 375pt Never Crushes */}
       <View
         style={[
           styles.toolbarOuter,
@@ -775,6 +852,7 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
           },
         ]}
       >
+        {/* Row 1: Back (44pt) · Full-Width Centered Title + Color Dot · Bookmark (44pt) */}
         <View style={[styles.toolbarInner, { maxWidth }]}>
           <Pressable
             accessibilityRole="button"
@@ -813,7 +891,62 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
             </Text>
           </View>
 
-          <View style={styles.toolbarRight}>
+          {!settings.kidModeEnabled ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={
+                hasLiturgySchedule
+                  ? "Edit scheduled Mass and Liturgy reminder"
+                  : isLiturgyBookmarked
+                    ? "Edit saved Mass and Liturgy bookmark"
+                    : "Bookmark Mass and Liturgy follow-along"
+              }
+              onPress={() => {
+                triggerHaptic("selection");
+                setBookmarkModalOpen(true);
+              }}
+              style={({ pressed }) => [
+                styles.toolButton,
+                {
+                  backgroundColor: isLiturgyBookmarked
+                    ? colors.bgTintGold
+                    : colors.bgSurface,
+                  borderColor: isLiturgyBookmarked
+                    ? colors.statusGold
+                    : colors.borderSubtle,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              <Bookmark
+                size={18}
+                color={isLiturgyBookmarked ? colors.statusGold : colors.textSecondary}
+                fill={isLiturgyBookmarked ? colors.statusGold : "none"}
+              />
+              {hasLiturgySchedule ? (
+                <View
+                  style={[
+                    styles.bookmarkScheduleDot,
+                    {
+                      backgroundColor: colors.statusGold,
+                      borderColor: colors.bgCanvas,
+                    },
+                  ]}
+                />
+              ) : null}
+            </Pressable>
+          ) : (
+            <View style={styles.toolSpacer} />
+          )}
+        </View>
+
+        {/* Row 2: Compact Horizontal Utility Bar (Parallel · OLED · Dim) */}
+        <View style={[styles.utilityRowOuter, { maxWidth }]}>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.utilityRowContent}
+          >
             {order.parallelLanguageLabel ? (
               <Pressable
                 accessibilityRole="button"
@@ -856,36 +989,6 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
 
             <Pressable
               accessibilityRole="button"
-              accessibilityState={{ selected: sanctuary.isDimmed }}
-              accessibilityLabel={
-                sanctuary.isDimmed ? "Restore screen brightness" : "Dim screen for church pew"
-              }
-              onPress={() => {
-                triggerHaptic("selection");
-                void sanctuary.toggleDimmer();
-              }}
-              style={({ pressed }) => [
-                styles.toolButton,
-                {
-                  backgroundColor: sanctuary.isDimmed
-                    ? colors.bgTintGold
-                    : colors.bgSurface,
-                  borderColor: sanctuary.isDimmed
-                    ? colors.statusGold
-                    : colors.borderSubtle,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              {sanctuary.isDimmed ? (
-                <SunDim size={19} color={colors.statusGold} />
-              ) : (
-                <Sun size={19} color={colors.textSecondary} />
-              )}
-            </Pressable>
-
-            <Pressable
-              accessibilityRole="button"
               accessibilityState={{ selected: sanctuary.isOled }}
               accessibilityLabel={
                 sanctuary.isOled
@@ -897,7 +1000,7 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
                 sanctuary.toggleOled();
               }}
               style={({ pressed }) => [
-                styles.toolButton,
+                styles.toolPillButton,
                 {
                   backgroundColor: sanctuary.isOled
                     ? colors.bgTintPrimary
@@ -910,49 +1013,73 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
               ]}
             >
               <Moon
-                size={18}
+                size={15}
                 color={sanctuary.isOled ? colors.accentPrimary : colors.textSecondary}
               />
-            </Pressable>
-
-            {!settings.kidModeEnabled ? (
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  isLiturgyBookmarked
-                    ? "Edit saved Mass and Liturgy reminder"
-                    : "Bookmark Mass and Liturgy follow-along"
-                }
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setBookmarkModalOpen(true);
-                }}
-                style={({ pressed }) => [
-                  styles.toolButton,
+              <Text
+                style={[
+                  type.caption,
                   {
-                    backgroundColor: isLiturgyBookmarked
-                      ? colors.bgTintGold
-                      : colors.bgSurface,
-                    borderColor: isLiturgyBookmarked
-                      ? colors.statusGold
-                      : colors.borderSubtle,
-                    opacity: pressed ? 0.72 : 1,
+                    color: sanctuary.isOled
+                      ? colors.accentPrimary
+                      : colors.textSecondary,
+                    fontWeight: "700",
                   },
                 ]}
               >
-                <Bookmark
-                  size={18}
-                  color={isLiturgyBookmarked ? colors.statusGold : colors.textSecondary}
-                  fill={isLiturgyBookmarked ? colors.statusGold : "none"}
-                />
-              </Pressable>
-            ) : null}
-          </View>
+                {sanctuary.isOled ? "OLED On" : "OLED"}
+              </Text>
+            </Pressable>
+
+            <Pressable
+              accessibilityRole="button"
+              accessibilityState={{ selected: sanctuary.isDimmed }}
+              accessibilityLabel={
+                sanctuary.isDimmed ? "Restore screen brightness" : "Dim screen for church pew"
+              }
+              onPress={() => {
+                triggerHaptic("selection");
+                void sanctuary.toggleDimmer();
+              }}
+              style={({ pressed }) => [
+                styles.toolPillButton,
+                {
+                  backgroundColor: sanctuary.isDimmed
+                    ? colors.bgTintGold
+                    : colors.bgSurface,
+                  borderColor: sanctuary.isDimmed
+                    ? colors.statusGold
+                    : colors.borderSubtle,
+                  opacity: pressed ? 0.72 : 1,
+                },
+              ]}
+            >
+              {sanctuary.isDimmed ? (
+                <SunDim size={16} color={colors.statusGold} />
+              ) : (
+                <Sun size={16} color={colors.textSecondary} />
+              )}
+              <Text
+                style={[
+                  type.caption,
+                  {
+                    color: sanctuary.isDimmed
+                      ? colors.statusGold
+                      : colors.textSecondary,
+                    fontWeight: "700",
+                  },
+                ]}
+              >
+                {sanctuary.isDimmed ? "Dimmed" : "Dim"}
+              </Text>
+            </Pressable>
+          </ScrollView>
         </View>
 
         {/* Horizontal Section Jump Chips */}
         <View style={[styles.jumpStripOuter, { maxWidth }]}>
           <ScrollView
+            ref={jumpStripRef}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.jumpStripContent}
@@ -962,6 +1089,12 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
               return (
                 <Pressable
                   key={section.id}
+                  onLayout={(e) => {
+                    jumpChipLayoutsRef.current[section.id] = {
+                      x: e.nativeEvent.layout.x,
+                      width: e.nativeEvent.layout.width,
+                    };
+                  }}
                   accessibilityRole="button"
                   accessibilityState={{ selected: isActive }}
                   accessibilityLabel={`Jump to ${section.title}`}
@@ -1001,6 +1134,7 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
       <KeyboardAvoidingView
         style={styles.flex}
         behavior={Platform.OS === "ios" ? "padding" : undefined}
+        keyboardVerticalOffset={Platform.OS === "ios" ? 100 : 0}
       >
         <ScrollView
           ref={scrollViewRef}
@@ -1008,6 +1142,8 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
           contentContainerStyle={[styles.scrollContent, { maxWidth }]}
           keyboardShouldPersistTaps="handled"
           keyboardDismissMode="interactive"
+          onScroll={handleBodyScroll}
+          scrollEventThrottle={100}
         >
           {/* Day Header Banner */}
           <Card padding="lg" style={styles.dayBannerCard}>
@@ -1130,13 +1266,15 @@ function LiturgyFollowAlongInner({ day, sanctuary, onGoBack }: InnerProps) {
                 ))}
               </View>
 
-              <CustomMissalNoteBox
-                riteId={day.riteId}
-                sectionId={section.id}
-                sectionTitle={section.title}
-                savedText={missalNoteBySection[section.id] ?? ""}
-                onSave={(text) => handleSaveNote(section.id, text)}
-              />
+              {!settings.kidModeEnabled ? (
+                <CustomMissalNoteBox
+                  riteId={day.riteId}
+                  sectionId={section.id}
+                  sectionTitle={section.title}
+                  savedText={missalNoteBySection[section.id] ?? ""}
+                  onSave={(text, prev) => handleSaveNote(section.id, text, prev)}
+                />
+              ) : null}
             </View>
           ))}
 
@@ -1229,16 +1367,25 @@ const styles = StyleSheet.create({
   },
   toolbarCenter: {
     flex: 1,
+    alignItems: "center",
     gap: 1,
   },
   toolbarTitleRow: {
     flexDirection: "row",
     alignItems: "center",
+    justifyContent: "center",
     gap: spacing.xs,
   },
-  toolbarRight: {
-    flexDirection: "row",
-    alignItems: "center",
+  toolSpacer: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+  },
+  utilityRowOuter: {
+    width: "100%",
+  },
+  utilityRowContent: {
+    paddingHorizontal: spacing.md,
+    paddingBottom: spacing.xs,
     gap: spacing.xs,
   },
   toolButton: {
@@ -1249,17 +1396,27 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     alignItems: "center",
     justifyContent: "center",
+    position: "relative",
+  },
+  bookmarkScheduleDot: {
+    position: "absolute",
+    top: 7,
+    right: 7,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   toolPillButton: {
     minHeight: layout.minTouchTarget,
-    paddingHorizontal: spacing.sm,
+    paddingHorizontal: spacing.md,
     borderRadius: radii.md,
     borderCurve: "continuous",
     borderWidth: 1,
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "center",
-    gap: 4,
+    gap: spacing.xs,
   },
   jumpStripOuter: {
     width: "100%",
@@ -1401,6 +1558,9 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     borderWidth: 1,
     gap: spacing.md,
+  },
+  versesStack: {
+    gap: spacing.xs,
   },
   emptyReadingNote: {
     marginTop: spacing.xs,

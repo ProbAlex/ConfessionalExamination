@@ -1,5 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  Alert,
+  Keyboard,
   KeyboardAvoidingView,
   Platform,
   Pressable,
@@ -310,19 +312,28 @@ function splitConfessStepText(
   step: RiteStep | undefined,
   riteId: LiturgicalRiteId,
   kidModeEnabled: boolean,
+  elapsedPhrase: string,
 ): { openingFormula?: string; closingFormula: string } {
   const fallbackClosing = getClosingConfessionSentence(riteId, kidModeEnabled);
   if (!step) {
     return { closingFormula: fallbackClosing };
   }
 
-  const markerMatch = /\n\n\[[^\]]+\]\s*/.exec(step.text);
+  const hydratedText = step.text.replace(
+    /\{\{ELAPSED_PHRASE\}\}/g,
+    elapsedPhrase,
+  );
+  const markerMatch = /\n*\s*\[[^\]]+\]\s*/.exec(hydratedText);
   if (!markerMatch) {
-    return { closingFormula: fallbackClosing };
+    const trimmed = hydratedText.trim();
+    return {
+      openingFormula: trimmed || undefined,
+      closingFormula: fallbackClosing,
+    };
   }
 
-  const opening = step.text.slice(0, markerMatch.index).trim();
-  const closing = step.text
+  const opening = hydratedText.slice(0, markerMatch.index).trim();
+  const closing = hydratedText
     .slice(markerMatch.index + markerMatch[0].length)
     .trim();
 
@@ -566,6 +577,24 @@ function BoothModeInner() {
     settings.autoClearSinListOnConfession,
   );
   const [isRecording, setIsRecording] = useState(false);
+  const [isKeyboardVisible, setIsKeyboardVisible] = useState(false);
+
+  useEffect(() => {
+    const showEvent =
+      Platform.OS === "ios" ? "keyboardWillShow" : "keyboardDidShow";
+    const hideEvent =
+      Platform.OS === "ios" ? "keyboardWillHide" : "keyboardDidHide";
+    const showSub = Keyboard.addListener(showEvent, () =>
+      setIsKeyboardVisible(true),
+    );
+    const hideSub = Keyboard.addListener(hideEvent, () =>
+      setIsKeyboardVisible(false),
+    );
+    return () => {
+      showSub.remove();
+      hideSub.remove();
+    };
+  }, []);
 
   // Sync rite / contrition / parallel defaults if settings change while mounted
   useEffect(() => {
@@ -672,7 +701,7 @@ function BoothModeInner() {
     [activeStep, triggerHaptic],
   );
 
-  const handleClose = useCallback(() => {
+  const performClose = useCallback(() => {
     triggerHaptic("light");
     if (navigation.canGoBack()) {
       navigation.goBack();
@@ -687,6 +716,35 @@ function BoothModeInner() {
       );
     }
   }, [navigation, triggerHaptic]);
+
+  const handleClose = useCallback(() => {
+    const hasUnsavedNotes =
+      penanceText.trim().length > 0 || counselText.trim().length > 0;
+    if (!hasUnsavedNotes) {
+      performClose();
+      return;
+    }
+
+    const title = "Unsaved Penance Notes";
+    const message =
+      "You entered penance or counsel notes that haven't been recorded yet. Discard them and close Booth Mode?";
+
+    if (Platform.OS === "web") {
+      const confirmed =
+        typeof window !== "undefined" && typeof window.confirm === "function"
+          ? window.confirm(`${title}\n\n${message}`)
+          : true;
+      if (confirmed) {
+        performClose();
+      }
+      return;
+    }
+
+    Alert.alert(title, message, [
+      { text: "Keep Editing", style: "cancel" },
+      { text: "Discard & Close", style: "destructive", onPress: performClose },
+    ]);
+  }, [counselText, penanceText, performClose]);
 
   const handleToggleDimmer = useCallback(async () => {
     triggerHaptic("selection");
@@ -789,9 +847,11 @@ function BoothModeInner() {
           partitionedRite.confessStep,
           effectiveProfile.riteId,
           settings.kidModeEnabled,
+          elapsed.boothPhrase,
         ),
       [
         effectiveProfile.riteId,
+        elapsed.boothPhrase,
         partitionedRite.confessStep,
         settings.kidModeEnabled,
       ],
@@ -888,44 +948,6 @@ function BoothModeInner() {
             </Pressable>
 
             <View style={styles.rightControls}>
-              {parallelPillCode && activeRite.parallelLanguageLabel ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showParallelText
-                      ? `Hide parallel ${activeRite.parallelLanguageLabel} text`
-                      : `Show parallel ${activeRite.parallelLanguageLabel} text`
-                  }
-                  accessibilityState={{ selected: showParallelText }}
-                  onPress={handleToggleParallelText}
-                  style={({ pressed }) => [
-                    styles.parallelTogglePill,
-                    {
-                      backgroundColor: showParallelText
-                        ? colors.bgTintGold
-                        : colors.bgSurface,
-                      borderColor: showParallelText
-                        ? colors.statusGold
-                        : colors.borderSubtle,
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                >
-                  <Text
-                    style={[
-                      type.badge,
-                      {
-                        color: showParallelText
-                          ? colors.statusGold
-                          : colors.textSecondary,
-                      },
-                    ]}
-                  >
-                    {parallelPillCode}
-                  </Text>
-                </Pressable>
-              ) : null}
-
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel={
@@ -1050,6 +1072,53 @@ function BoothModeInner() {
                   </Pressable>
                 );
               })}
+
+              {parallelPillCode && activeRite.parallelLanguageLabel ? (
+                <Pressable
+                  accessibilityRole="switch"
+                  accessibilityState={{ checked: showParallelText }}
+                  accessibilityLabel={`Show parallel ${activeRite.parallelLanguageLabel} text`}
+                  onPress={handleToggleParallelText}
+                  style={({ pressed }) => [
+                    styles.parallelPanelToggleRow,
+                    {
+                      backgroundColor: showParallelText
+                        ? colors.bgTintGold
+                        : colors.bgSurfaceSubtle,
+                      borderColor: showParallelText
+                        ? colors.statusGold
+                        : colors.borderSubtle,
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <View style={styles.riteOptionTextCol}>
+                    <Text
+                      style={[
+                        type.bodyStrong,
+                        {
+                          color: showParallelText
+                            ? colors.statusGold
+                            : colors.textPrimary,
+                        },
+                      ]}
+                    >
+                      Parallel {activeRite.parallelLanguageLabel} ({parallelPillCode})
+                    </Text>
+                    <Text
+                      style={[type.caption, { color: colors.textSecondary }]}
+                    >
+                      {showParallelText
+                        ? "Shown alongside vernacular text"
+                        : "Hidden — tap to display"}
+                    </Text>
+                  </View>
+                  <Badge
+                    label={showParallelText ? "On" : "Off"}
+                    tone={showParallelText ? "gold" : "neutral"}
+                  />
+                </Pressable>
+              ) : null}
             </View>
           ) : null}
 
@@ -1125,12 +1194,55 @@ function BoothModeInner() {
           {activeStep === 0 ? (
             <View style={styles.stepSection}>
               <View style={styles.stepHeadingBlock}>
-                <Text
-                  accessibilityRole="header"
-                  style={[type.screenTitle, { color: colors.textPrimary }]}
-                >
-                  {activeRite.title}
-                </Text>
+                <View style={styles.stepHeadingRow}>
+                  <Text
+                    accessibilityRole="header"
+                    style={[
+                      type.screenTitle,
+                      styles.stepHeadingTitle,
+                      { color: colors.textPrimary },
+                    ]}
+                  >
+                    {activeRite.title}
+                  </Text>
+                  {parallelPillCode && activeRite.parallelLanguageLabel ? (
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={
+                        showParallelText
+                          ? `Hide parallel ${activeRite.parallelLanguageLabel} text`
+                          : `Show parallel ${activeRite.parallelLanguageLabel} text`
+                      }
+                      accessibilityState={{ selected: showParallelText }}
+                      onPress={handleToggleParallelText}
+                      style={({ pressed }) => [
+                        styles.parallelTogglePill,
+                        {
+                          backgroundColor: showParallelText
+                            ? colors.bgTintGold
+                            : colors.bgSurface,
+                          borderColor: showParallelText
+                            ? colors.statusGold
+                            : colors.borderSubtle,
+                          opacity: pressed ? 0.75 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          type.badge,
+                          {
+                            color: showParallelText
+                              ? colors.statusGold
+                              : colors.textSecondary,
+                          },
+                        ]}
+                      >
+                        {parallelPillCode}
+                      </Text>
+                    </Pressable>
+                  ) : null}
+                </View>
                 <Text style={[type.caption, { color: colors.textTertiary }]}>
                   {activeRite.source}
                 </Text>
@@ -1217,7 +1329,7 @@ function BoothModeInner() {
                     <Text
                       style={[type.prayerBody, { color: colors.textPrimary }]}
                     >
-                      &ldquo;{confessOpeningFormula}&rdquo;
+                      {confessOpeningFormula}
                     </Text>
                   ) : null}
 
@@ -1332,23 +1444,22 @@ function BoothModeInner() {
                         key={sin.id}
                         accessibilityRole="checkbox"
                         accessibilityState={{ checked: spoken }}
-                        accessibilityLabel={`${sentence}. ${classification.label}. ${
-                          spoken ? "Marked as spoken" : "Not yet spoken"
-                        }`}
+                        accessibilityLabel={`${sentence}.${
+                          settings.kidModeEnabled ? "" : ` ${classification.label}.`
+                        } ${spoken ? "Marked as spoken" : "Not yet spoken"}`}
                         accessibilityHint="Tap to toggle whether this item has been spoken"
                         onPress={() => handleToggleSpoken(sin.id)}
                         style={({ pressed }) => [
                           styles.boothSinRow,
                           {
                             backgroundColor: spoken
-                              ? colors.bgSurfaceSubtle
+                              ? colors.bgCanvas
                               : colors.bgSurface,
                             borderColor: spoken
-                              ? colors.statusSuccess
-                              : classification.isGrave
+                              ? colors.borderSubtle
+                              : classification.isGrave && !settings.kidModeEnabled
                                 ? colors.statusDanger
-                                : colors.borderSubtle,
-                            // Keep full opacity so dimmed OLED booths (18%) remain crisp and legible.
+                                : colors.borderInteractive,
                             opacity: pressed ? 0.85 : 1,
                           },
                         ]}
@@ -1361,39 +1472,54 @@ function BoothModeInner() {
                           {spoken ? (
                             <CheckCircle2
                               size={24}
-                              color={colors.statusSuccess}
-                              strokeWidth={2.2}
+                              color={colors.textTertiary}
+                              strokeWidth={2}
                             />
                           ) : (
                             <Circle
                               size={24}
-                              color={colors.borderInteractive}
+                              color={
+                                classification.isGrave && !settings.kidModeEnabled
+                                  ? colors.statusDanger
+                                  : colors.borderInteractive
+                              }
                               strokeWidth={2}
                             />
                           )}
                         </View>
 
                         <View style={styles.boothSinTextCol}>
-                          <View style={styles.boothSinBadges}>
-                            <Badge
-                              label={classification.shortLabel}
-                              tone={badgeTone}
-                              icon={getSeverityIcon(classification.tone, colors)}
-                            />
-                            {spoken ? (
-                              <Badge
-                                label="Spoken"
-                                tone="success"
-                                icon={
-                                  <Check
-                                    size={12}
-                                    color={colors.statusSuccess}
-                                    strokeWidth={2.5}
-                                  />
-                                }
-                              />
-                            ) : null}
-                          </View>
+                          {!settings.kidModeEnabled || spoken ? (
+                            <View style={styles.boothSinBadges}>
+                              {!settings.kidModeEnabled ? (
+                                <Badge
+                                  label={classification.shortLabel}
+                                  tone={spoken ? "neutral" : badgeTone}
+                                  icon={
+                                    spoken
+                                      ? undefined
+                                      : getSeverityIcon(
+                                          classification.tone,
+                                          colors,
+                                        )
+                                  }
+                                />
+                              ) : null}
+                              {spoken ? (
+                                <Badge
+                                  label="Spoken"
+                                  tone="neutral"
+                                  icon={
+                                    <Check
+                                      size={12}
+                                      color={colors.textTertiary}
+                                      strokeWidth={2.2}
+                                    />
+                                  }
+                                />
+                              ) : null}
+                            </View>
+                          ) : null}
 
                           <Text
                             style={[
@@ -1413,7 +1539,11 @@ function BoothModeInner() {
                             <Text
                               style={[
                                 type.subhead,
-                                { color: colors.textSecondary },
+                                {
+                                  color: spoken
+                                    ? colors.textTertiary
+                                    : colors.textSecondary,
+                                },
                               ]}
                             >
                               {sin.circumstances}
@@ -1670,7 +1800,11 @@ function BoothModeInner() {
                   <TextInput
                     value={penanceText}
                     onChangeText={setPenanceText}
-                    placeholder="e.g., Three Hail Marys, One Decade of the Rosary, or Psalm 51"
+                    placeholder={
+                      settings.kidModeEnabled
+                        ? "e.g., Say 3 Hail Marys or an Our Father"
+                        : "e.g., Three Hail Marys, One Decade of the Rosary, or Psalm 51"
+                    }
                     placeholderTextColor={colors.textTertiary}
                     autoCorrect={false}
                     importantForAutofill="no"
@@ -1690,17 +1824,27 @@ function BoothModeInner() {
 
                 <View style={styles.fieldGroup}>
                   <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    Confessor&apos;s Counsel (Optional)
+                    {settings.kidModeEnabled
+                      ? "What Father Said (Optional)"
+                      : "Confessor's Counsel (Optional)"}
                   </Text>
                   <TextInput
                     value={counselText}
                     onChangeText={setCounselText}
-                    placeholder="Optional scripture verse, encouragement, or guidance"
+                    placeholder={
+                      settings.kidModeEnabled
+                        ? "Something kind Father reminded you to remember"
+                        : "Optional scripture verse, encouragement, or guidance"
+                    }
                     placeholderTextColor={colors.textTertiary}
                     autoCorrect={false}
                     importantForAutofill="no"
                     multiline
-                    accessibilityLabel="Confessor's counsel, optional"
+                    accessibilityLabel={
+                      settings.kidModeEnabled
+                        ? "What Father said, optional"
+                        : "Confessor's counsel, optional"
+                    }
                     style={[
                       type.body,
                       styles.boothInput,
@@ -1723,9 +1867,9 @@ function BoothModeInner() {
                   ]}
                 >
                   <Text style={[type.subhead, { color: colors.textPrimary }]}>
-                    Absolution forgives your sins immediately (CCC §1449).
-                    Recording now resets your elapsed cadence and saves any
-                    penance above to Today.
+                    {settings.kidModeEnabled
+                      ? "Jesus forgives all your sins right away when Father gives absolution! Saving now remembers your prayers for Today."
+                      : "Absolution forgives your sins immediately (CCC §1449). Recording now resets your elapsed cadence and saves any penance above to Today."}
                   </Text>
                 </View>
 
@@ -1792,108 +1936,110 @@ function BoothModeInner() {
             </View>
           ) : null}
         </ScrollView>
-      </KeyboardAvoidingView>
 
-      {/* Bottom Prev / Next Step Navigation Bar */}
-      <View
-        style={[
-          styles.bottomBarOuter,
-          {
-            backgroundColor: colors.bgSurface,
-            borderTopColor: colors.borderSubtle,
-            paddingBottom: Math.max(insets.bottom, spacing.md),
-          },
-        ]}
-      >
+        {/* Bottom Prev / Next Step Navigation Bar (inside KeyboardAvoidingView so no dead gap opens above keyboard) */}
         <View
           style={[
-            styles.bottomBarInner,
-            { maxWidth: layout.maxContentWidth },
+            styles.bottomBarOuter,
+            {
+              backgroundColor: colors.bgSurface,
+              borderTopColor: colors.borderSubtle,
+              paddingBottom: isKeyboardVisible
+                ? spacing.sm
+                : Math.max(insets.bottom, spacing.md),
+            },
           ]}
         >
-          {activeStep > 0 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Previous step: ${
-                STEP_TABS[activeStep - 1].shortName
-              }`}
-              accessibilityState={{ disabled: false }}
-              onPress={() =>
-                handleStepChange((activeStep - 1) as BoothStepIndex)
-              }
-              style={({ pressed }) => [
-                styles.navStepButton,
-                {
-                  backgroundColor: colors.bgSurfaceSubtle,
-                  borderColor: colors.borderInteractive,
-                  opacity: pressed ? 0.75 : 1,
-                },
-              ]}
-            >
-              <ChevronLeft
-                size={18}
-                color={colors.textPrimary}
-                strokeWidth={2.2}
-              />
-              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                {STEP_TABS[activeStep - 1].shortName}
-              </Text>
-            </Pressable>
-          ) : (
-            <View style={styles.navSpacer} />
-          )}
+          <View
+            style={[
+              styles.bottomBarInner,
+              { maxWidth: layout.maxContentWidth },
+            ]}
+          >
+            {activeStep > 0 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Previous step: ${
+                  STEP_TABS[activeStep - 1].shortName
+                }`}
+                accessibilityState={{ disabled: false }}
+                onPress={() =>
+                  handleStepChange((activeStep - 1) as BoothStepIndex)
+                }
+                style={({ pressed }) => [
+                  styles.navStepButton,
+                  {
+                    backgroundColor: colors.bgSurfaceSubtle,
+                    borderColor: colors.borderInteractive,
+                    opacity: pressed ? 0.75 : 1,
+                  },
+                ]}
+              >
+                <ChevronLeft
+                  size={18}
+                  color={colors.textPrimary}
+                  strokeWidth={2.2}
+                />
+                <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                  {STEP_TABS[activeStep - 1].shortName}
+                </Text>
+              </Pressable>
+            ) : (
+              <View style={styles.navSpacer} />
+            )}
 
-          {activeStep < 3 ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={`Next step: ${
-                STEP_TABS[activeStep + 1].shortName
-              }`}
-              accessibilityState={{ disabled: false }}
-              onPress={() =>
-                handleStepChange((activeStep + 1) as BoothStepIndex)
-              }
-              style={({ pressed }) => [
-                styles.navStepButton,
-                styles.navStepButtonPrimary,
-                {
-                  backgroundColor: colors.accentFill,
-                  borderColor: colors.accentFill,
-                  opacity: pressed ? 0.78 : 1,
-                },
-              ]}
-            >
-              <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>
-                {activeStep === 2 ? "Finish Confession" : `Next: ${STEP_TABS[activeStep + 1].shortName}`}
-              </Text>
-              <ChevronRight
-                size={18}
-                color={colors.onAccentFill}
-                strokeWidth={2.2}
-              />
-            </Pressable>
-          ) : (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel="Exit Booth Mode without recording"
-              accessibilityState={{ disabled: false }}
-              onPress={handleClose}
-              style={({ pressed }) => [
-                styles.navStepButton,
-                {
-                  backgroundColor: "transparent",
-                  borderColor: colors.borderSubtle,
-                  opacity: pressed ? 0.72 : 1,
-                },
-              ]}
-            >
-              <Text style={[type.bodyStrong, { color: colors.textSecondary }]}>
-                Close
-              </Text>
-            </Pressable>
-          )}
+            {activeStep < 3 ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Next step: ${
+                  STEP_TABS[activeStep + 1].shortName
+                }`}
+                accessibilityState={{ disabled: false }}
+                onPress={() =>
+                  handleStepChange((activeStep + 1) as BoothStepIndex)
+                }
+                style={({ pressed }) => [
+                  styles.navStepButton,
+                  styles.navStepButtonPrimary,
+                  {
+                    backgroundColor: colors.accentFill,
+                    borderColor: colors.accentFill,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>
+                  {activeStep === 2 ? "Finish Confession" : `Next: ${STEP_TABS[activeStep + 1].shortName}`}
+                </Text>
+                <ChevronRight
+                  size={18}
+                  color={colors.onAccentFill}
+                  strokeWidth={2.2}
+                />
+              </Pressable>
+            ) : (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Exit Booth Mode without recording"
+                accessibilityState={{ disabled: false }}
+                onPress={handleClose}
+                style={({ pressed }) => [
+                  styles.navStepButton,
+                  {
+                    backgroundColor: "transparent",
+                    borderColor: colors.borderSubtle,
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Text style={[type.bodyStrong, { color: colors.textSecondary }]}>
+                  Close
+                </Text>
+              </Pressable>
+            )}
+          </View>
         </View>
-      </View>
+      </KeyboardAvoidingView>
 
       {/* Quick Last-Minute Add Modal */}
       <QuickLogSinModal
@@ -2031,6 +2177,18 @@ const styles = StyleSheet.create({
     flex: 1,
     gap: 2,
   },
+  parallelPanelToggleRow: {
+    minHeight: 52,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.md,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
   stepTabsRow: {
     flexDirection: "row",
     alignItems: "center",
@@ -2063,6 +2221,15 @@ const styles = StyleSheet.create({
   },
   stepHeadingBlock: {
     gap: spacing.xs,
+  },
+  stepHeadingRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  stepHeadingTitle: {
+    flex: 1,
   },
   riteCard: {
     gap: spacing.md,

@@ -3,7 +3,13 @@ import { addDays } from "date-fns";
 import * as Notifications from "expo-notifications";
 
 import { getLiturgicalDay } from "@/liturgy/calendars";
-import { computeNextParishConfessionSlot } from "@/services/domain";
+import {
+  computeNextParishConfessionSlot,
+  FASTING_EVE_TIME,
+  HOLY_DAY_EVE_TIME,
+  SUNDAY_MORNING_TIME,
+  SUNDAY_VIGIL_TIME,
+} from "@/services/domain";
 import { storage, storageKeys } from "@/services/storage";
 import type {
   AppNotificationGroup,
@@ -39,6 +45,7 @@ export type NotificationRouteTarget =
   | "pray_chaplet"
   | "pray_prayer"
   | "pray_liturgy"
+  | "pray_liturgy_tomorrow"
   | "pray_intentions";
 
 export interface NotificationRoutePayload {
@@ -67,6 +74,8 @@ export interface NotificationSyncSnapshot {
   parishSchedules?: ParishConfessionSlot[];
   hasActiveNovenaReminder?: boolean;
   novenaReminderTime?: ReminderTime;
+  /** Supports multiple active novenas with distinct daily reminder times. */
+  novenaReminderTimes?: ReminderTime[];
   bookmarkedDevotions?: BookmarkedDevotion[];
 }
 
@@ -325,7 +334,7 @@ function buildNotificationCopy(
         return {
           title: "Grace & Peace",
           body: "Prepare peacefully for tomorrow's or today's gathering.",
-          target: "pray_liturgy",
+          target: variant === "vigil" ? "pray_liturgy_tomorrow" : "pray_liturgy",
         };
       case "bookmarked_devotions":
         return {
@@ -452,12 +461,14 @@ function buildNotificationCopy(
           variant === "vigil"
             ? "Preview tomorrow's Sunday Mass readings and Eucharistic fast."
             : "Rejoice on Sunday — follow Holy Mass and today's Gospel.",
-        target: "pray_liturgy",
+        target: variant === "vigil" ? "pray_liturgy_tomorrow" : "pray_liturgy",
       };
     case "bookmarked_devotions":
       return {
-        title: "Scheduled Devotion",
-        body: "Take a quiet moment for your bookmarked Catholic devotion.",
+        title: variant ? variant : "Scheduled Devotion",
+        body: variant
+          ? `Take a quiet moment to pray ${variant}.`
+          : "Take a quiet moment for your bookmarked Catholic devotion.",
         target: "pray_hub",
       };
     case "eucharistic_fast":
@@ -886,6 +897,7 @@ async function performSyncAllNotifications(
     parishSchedules,
     hasActiveNovenaReminder,
     novenaReminderTime,
+    novenaReminderTimes,
     bookmarkedDevotions,
   } = snapshot;
   const discreet = settings.discreetNotifications;
@@ -897,10 +909,13 @@ async function performSyncAllNotifications(
   }
 
   const angelusEnabled =
+    !isKidMode &&
     Boolean(settings.angelusBells?.enabled) &&
     (settings.angelusBells.morning.enabled ||
       settings.angelusBells.noon.enabled ||
       settings.angelusBells.evening.enabled);
+
+  const dailyOfficeEnabled = !isKidMode && settings.dailyOfficeReminderEnabled;
 
   const hasParishReminder =
     !isKidMode &&
@@ -927,7 +942,7 @@ async function performSyncAllNotifications(
     (!isKidMode && settings.confessionReminderEnabled) ||
     (!isKidMode && settings.graveSinReminderEnabled) ||
     settings.penanceReminderEnabled ||
-    settings.dailyOfficeReminderEnabled ||
+    dailyOfficeEnabled ||
     angelusEnabled ||
     (!isKidMode && settings.fastingReminderEnabled) ||
     (!isKidMode && settings.holyDayReminderEnabled) ||
@@ -1032,8 +1047,8 @@ async function performSyncAllNotifications(
     }
   }
 
-  // 5. Daily Office (Morning Prayer & Night Prayer / Compline — DAILY triggers)
-  if (settings.dailyOfficeReminderEnabled) {
+  // 5. Daily Office (Morning Prayer & Night Prayer / Compline — DAILY triggers; adult mode)
+  if (dailyOfficeEnabled) {
     const morningTime = settings.dailyOfficeMorningTime ?? { hour: 7, minute: 30 };
     const complineTime = settings.dailyOfficeComplineTime ?? { hour: 21, minute: 30 };
     const morningId = await scheduleDailyTrigger(
@@ -1182,99 +1197,53 @@ async function performSyncAllNotifications(
     }
   }
 
-  // 9. Sunday Mass Vigil & Morning Prep (WEEKLY)
+  // 9. Sunday Mass Vigil & Morning Prep (WEEKLY — synced with shared domain constants)
   if (!isKidMode) {
     if (settings.sundayVigilReminderEnabled) {
-      const id = await scheduleWeeklyTrigger("sunday_prep", 6, 16, 30, discreet, budget, {
-        variant: "vigil",
-      });
+      const id = await scheduleWeeklyTrigger(
+        "sunday_prep",
+        6,
+        SUNDAY_VIGIL_TIME.hour,
+        SUNDAY_VIGIL_TIME.minute,
+        discreet,
+        budget,
+        { variant: "vigil" },
+      );
       if (id) {
         tracked.sunday_prep.push(id);
       }
     }
     if (settings.sundayMorningReminderEnabled) {
-      const id = await scheduleWeeklyTrigger("sunday_prep", 0, 7, 30, discreet, budget, {
-        variant: "morning",
-      });
+      const id = await scheduleWeeklyTrigger(
+        "sunday_prep",
+        0,
+        SUNDAY_MORNING_TIME.hour,
+        SUNDAY_MORNING_TIME.minute,
+        discreet,
+        budget,
+        { variant: "morning" },
+      );
       if (id) {
         tracked.sunday_prep.push(id);
       }
     }
   }
 
-  // 10. Active 9-Day Novena gentle daily prayer cue (customizable time, default 9:00 AM; adult mode)
+  // 10. Active 9-Day Novenas gentle daily prayer cues (supports multiple distinct reminder times!)
   if (!isKidMode && hasActiveNovenaReminder) {
-    const time = novenaReminderTime ?? { hour: 9, minute: 0 };
-    const id = await scheduleDailyTrigger("novena", time.hour, time.minute, discreet, budget);
-    if (id) {
-      tracked.novena.push(id);
-    }
-  }
-
-  // 11. Bookmarked Devotions (Daily / Weekly / Monthly schedules, routing directly to that devotion!)
-  for (const bookmark of scheduledBookmarks) {
-    const sched = bookmark.schedule;
-    if (!sched || !sched.enabled) {
-      continue;
-    }
-    const customTarget = routeTargetForBookmark(bookmark.kind);
-    const extraData = {
-      bookmarkKind: bookmark.kind,
-      bookmarkTargetId: bookmark.targetId,
-    };
-
-    if (sched.frequency === "daily") {
-      const id = await scheduleDailyTrigger(
-        "bookmarked_devotions",
-        sched.time.hour,
-        sched.time.minute,
-        discreet,
-        budget,
-        { customTarget, extraData },
-      );
+    const timesToSchedule =
+      Array.isArray(novenaReminderTimes) && novenaReminderTimes.length > 0
+        ? novenaReminderTimes
+        : [novenaReminderTime ?? { hour: 9, minute: 0 }];
+    for (const time of timesToSchedule.slice(0, 6)) {
+      const id = await scheduleDailyTrigger("novena", time.hour, time.minute, discreet, budget);
       if (id) {
-        tracked.bookmarked_devotions.push(id);
-      }
-    } else if (sched.frequency === "weekly") {
-      const days =
-        Array.isArray(sched.weekdays) && sched.weekdays.length > 0
-          ? sched.weekdays
-          : [0];
-      for (const dow of days) {
-        const id = await scheduleWeeklyTrigger(
-          "bookmarked_devotions",
-          dow,
-          sched.time.hour,
-          sched.time.minute,
-          discreet,
-          budget,
-          { customTarget, extraData },
-        );
-        if (id) {
-          tracked.bookmarked_devotions.push(id);
-        }
-      }
-    } else if (sched.frequency === "monthly") {
-      const nextOccurrence = getNextMonthlyOccurrence(
-        sched.dayOfMonth ?? 1,
-        sched.time.hour,
-        sched.time.minute,
-        now,
-      );
-      const id = await scheduleDateNotification(
-        "bookmarked_devotions",
-        nextOccurrence,
-        discreet,
-        budget,
-        { customTarget, extraData },
-      );
-      if (id) {
-        tracked.bookmarked_devotions.push(id);
+        tracked.novena.push(id);
       }
     }
   }
 
-  // 12. Calendar-Driven Holy Days of Obligation (Next 60 Days — Rite & Region Aware!)
+  // 11. Calendar-Driven Holy Days of Obligation (Next 60 Days — scheduled BEFORE unbounded bookmarks so never starved)
   if (!isKidMode && settings.holyDayReminderEnabled) {
     const morningTime = settings.holyDayReminderTime ?? { hour: 7, minute: 30 };
     for (let offset = 0; offset <= 60 && canScheduleMore(budget); offset += 1) {
@@ -1288,8 +1257,8 @@ async function performSyncAllNotifications(
           probe.getFullYear(),
           probe.getMonth(),
           probe.getDate() - 1,
-          17,
-          0,
+          HOLY_DAY_EVE_TIME.hour,
+          HOLY_DAY_EVE_TIME.minute,
           0,
           0,
         );
@@ -1326,9 +1295,9 @@ async function performSyncAllNotifications(
     }
   }
 
-  // 13. Calendar-Driven Fasting & Abstinence Reminders (Next 21 Days — Rite & Region Aware!)
+  // 12. Calendar-Driven Fasting & Abstinence Reminders (Next 21 Days — Rite & Region Aware!)
   if (!isKidMode && settings.fastingReminderEnabled) {
-    const morningTime = settings.fastingReminderTime ?? { hour: 7, minute: 0 };
+    const morningTime = settings.fastingReminderTime ?? { hour: 7, minute: 30 };
     let scheduledFastingDays = 0;
     const MAX_FASTING_DAYS = 10;
 
@@ -1355,8 +1324,8 @@ async function performSyncAllNotifications(
           probe.getFullYear(),
           probe.getMonth(),
           probe.getDate() - 1,
-          20,
-          0,
+          FASTING_EVE_TIME.hour,
+          FASTING_EVE_TIME.minute,
           0,
           0,
         );
@@ -1396,6 +1365,88 @@ async function performSyncAllNotifications(
       );
       if (morningId) {
         tracked.fasting_calendar.push(morningId);
+      }
+    }
+  }
+
+  // 13. Bookmarked Devotions (Daily / Weekly / Monthly schedules, routing directly to that devotion!)
+  for (const bookmark of scheduledBookmarks) {
+    const sched = bookmark.schedule;
+    if (!sched || !sched.enabled) {
+      continue;
+    }
+    const customTarget = routeTargetForBookmark(bookmark.kind);
+    const extraData = {
+      bookmarkKind: bookmark.kind,
+      bookmarkTargetId: bookmark.targetId,
+    };
+    // Always keep discreet mode strictly neutral (never emit custom/catalog title when discreet=true)
+    const nonDiscreetVariant = undefined;
+
+    if (sched.frequency === "daily") {
+      const id = await scheduleDailyTrigger(
+        "bookmarked_devotions",
+        sched.time.hour,
+        sched.time.minute,
+        discreet,
+        budget,
+        { variant: nonDiscreetVariant, customTarget, extraData },
+      );
+      if (id) {
+        tracked.bookmarked_devotions.push(id);
+      }
+    } else if (sched.frequency === "weekly") {
+      const days =
+        Array.isArray(sched.weekdays) && sched.weekdays.length > 0
+          ? sched.weekdays
+          : [0];
+      for (const dow of days) {
+        const id = await scheduleWeeklyTrigger(
+          "bookmarked_devotions",
+          dow,
+          sched.time.hour,
+          sched.time.minute,
+          discreet,
+          budget,
+          { variant: nonDiscreetVariant, customTarget, extraData },
+        );
+        if (id) {
+          tracked.bookmarked_devotions.push(id);
+        }
+      }
+    } else if (sched.frequency === "monthly") {
+      const firstOccurrence = getNextMonthlyOccurrence(
+        sched.dayOfMonth ?? 1,
+        sched.time.hour,
+        sched.time.minute,
+        now,
+      );
+      const id1 = await scheduleDateNotification(
+        "bookmarked_devotions",
+        firstOccurrence,
+        discreet,
+        budget,
+        { variant: nonDiscreetVariant, customTarget, extraData },
+      );
+      if (id1) {
+        tracked.bookmarked_devotions.push(id1);
+      }
+      // Also schedule the following month so monthly reminders persist even if app isn't opened that month.
+      const secondOccurrence = getNextMonthlyOccurrence(
+        sched.dayOfMonth ?? 1,
+        sched.time.hour,
+        sched.time.minute,
+        new Date(firstOccurrence.getTime() + 60_000),
+      );
+      const id2 = await scheduleDateNotification(
+        "bookmarked_devotions",
+        secondOccurrence,
+        discreet,
+        budget,
+        { variant: nonDiscreetVariant, customTarget, extraData },
+      );
+      if (id2) {
+        tracked.bookmarked_devotions.push(id2);
       }
     }
   }
@@ -1471,6 +1522,7 @@ const VALID_TARGETS = new Set<NotificationRouteTarget>([
   "pray_chaplet",
   "pray_prayer",
   "pray_liturgy",
+  "pray_liturgy_tomorrow",
   "pray_intentions",
 ]);
 
@@ -1520,7 +1572,9 @@ function resolveNotificationPayload(
     return { target: "pray_calendar", dateKey };
   }
   if (group === "sunday_prep") {
-    return { target: "pray_liturgy" };
+    return {
+      target: data?.variant === "vigil" ? "pray_liturgy_tomorrow" : "pray_liturgy",
+    };
   }
   if (group === "novena") {
     return { target: "pray_intentions" };
@@ -1555,10 +1609,14 @@ export function registerNotificationTapRouting(
       return;
     }
     const id = response.notification.request.identifier;
-    if (id && id === lastHandledNotificationId) {
+    const deliveryDate = response.notification.date ?? "";
+    const actionId = response.actionIdentifier ?? "";
+    // Composite key includes delivery timestamp so repeating DAILY/WEEKLY triggers route on every occurrence.
+    const responseKey = `${id}:${deliveryDate}:${actionId}`;
+    if (id && responseKey === lastHandledNotificationId) {
       return;
     }
-    lastHandledNotificationId = id;
+    lastHandledNotificationId = responseKey;
     const data = response.notification.request.content.data as Record<string, unknown> | undefined;
     onRoute(resolveNotificationPayload(data));
   };

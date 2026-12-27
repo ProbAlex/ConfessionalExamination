@@ -26,6 +26,15 @@ import type {
  */
 export const INDULGENCE_WINDOW_DAYS = 20;
 
+/**
+ * Shared local notification default times imported by both notifications.ts and SettingsScreen.tsx
+ * so displayed UI copy and actual OS trigger times can never drift.
+ */
+export const FASTING_EVE_TIME: ReminderTime = { hour: 20, minute: 0 };
+export const HOLY_DAY_EVE_TIME: ReminderTime = { hour: 17, minute: 0 };
+export const SUNDAY_VIGIL_TIME: ReminderTime = { hour: 16, minute: 30 };
+export const SUNDAY_MORNING_TIME: ReminderTime = { hour: 7, minute: 30 };
+
 let idSequence = 0;
 
 const warnDev = (context: string, error: unknown): void => {
@@ -330,7 +339,11 @@ export function computeNextParishConfessionSlot(
 export type PenancePrayTarget =
   | { screen: "PrayerCompanion"; params: { mode: PrayerCompanionMode } }
   | { screen: "StationsOfTheCross" }
-  | { screen: "DailyOffice"; params?: { initialHour?: "lauds" | "compline" | "angelus" } }
+  | {
+      screen: "DailyOffice";
+      params?: { initialHour?: "lauds" | "vespers" | "compline" | "angelus" };
+    }
+  | { screen: "LectioDivina" }
   | { screen: "Prayers"; params?: { initialCategory?: string } };
 
 /**
@@ -416,13 +429,21 @@ export function resolvePenancePrayTarget(
   if (lower.includes("compline") || lower.includes("night prayer")) {
     return { screen: "DailyOffice", params: { initialHour: "compline" } };
   }
-  if (lower.includes("lauds") || lower.includes("morning prayer") || lower.includes("vespers") || lower.includes("psalm")) {
+  if (lower.includes("vespers") || lower.includes("evening prayer")) {
+    return { screen: "DailyOffice", params: { initialHour: "vespers" } };
+  }
+  if (lower.includes("lauds") || lower.includes("morning prayer")) {
     return { screen: "DailyOffice", params: { initialHour: "lauds" } };
+  }
+  if (lower.includes("lectio") || lower.includes("gospel") || lower.includes("scripture")) {
+    return { screen: "LectioDivina" };
   }
   if (lower.includes("litany")) {
     return { screen: "Prayers", params: { initialCategory: "litany" } };
   }
   if (
+    lower.includes("psalm") ||
+    lower.includes("miserere") ||
     lower.includes("hail mary") ||
     lower.includes("our father") ||
     lower.includes("glory be") ||

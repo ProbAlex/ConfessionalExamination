@@ -8,11 +8,12 @@ import {
   type Theme as NavigationTheme,
 } from "@react-navigation/native";
 import { createNativeStackNavigator } from "@react-navigation/native-stack";
+import { FullWindowOverlay } from "react-native-screens";
 import {
+  BookHeart,
   BookOpen,
   ClipboardCheck,
   Compass,
-  Flame,
   ScrollText,
 } from "lucide-react-native";
 
@@ -46,7 +47,11 @@ import { PrayersScreen } from "@/screens/Today/PrayersScreen";
 import { TodayScreen } from "@/screens/Today/TodayScreen";
 import { useTheme } from "@/theme";
 
-import { flushPendingNotificationRoute, navigationRef } from "./navigationRef";
+import {
+  flushPendingNotificationRoute,
+  navigationRef,
+  setNavigationKidMode,
+} from "./navigationRef";
 import type {
   ConfessStackParamList,
   ExamineStackParamList,
@@ -164,6 +169,11 @@ function PrayNavigator() {
         name="Prayers"
         component={PrayersScreen}
         options={{ title: "Prayers & Rites" }}
+      />
+      <PrayStack.Screen
+        name="PrayerIntentions"
+        component={PrayerIntentionsScreen}
+        options={{ title: "Intentions & Novenas" }}
       />
       <PrayStack.Screen
         name="KidGoodnightExamen"
@@ -288,7 +298,7 @@ function MainTabsNavigator() {
             return <Compass color={color} size={size} strokeWidth={strokeWidth} />;
           }
           if (route.name === "PrayTab") {
-            return <Flame color={color} size={size} strokeWidth={strokeWidth} />;
+            return <BookHeart color={color} size={size} strokeWidth={strokeWidth} />;
           }
           if (route.name === "ExamineTab") {
             return <ClipboardCheck color={color} size={size} strokeWidth={strokeWidth} />;
@@ -361,6 +371,10 @@ export function RootNavigator() {
   const { colors } = useTheme();
   const { settings, toast, dismissToast } = useAppStore();
   const prevOnboardingRef = useRef(settings.hasCompletedOnboarding);
+
+  useEffect(() => {
+    setNavigationKidMode(settings.kidModeEnabled);
+  }, [settings.kidModeEnabled]);
 
   useEffect(() => {
     const wasOnboarded = prevOnboardingRef.current;
@@ -438,7 +452,7 @@ export function RootNavigator() {
             name="CalmAnchor"
             component={CalmAnchorModal}
             options={{
-              presentation: Platform.OS === "ios" ? "modal" : "fullScreenModal",
+              presentation: "fullScreenModal",
               animation: "fade",
               headerShown: false,
             }}
@@ -446,14 +460,29 @@ export function RootNavigator() {
         </RootStack.Navigator>
       </NavigationContainer>
 
-      <UndoSnackbar
-        visible={Boolean(toast)}
-        message={toast?.message ?? ""}
-        undoLabel={toast?.undoLabel}
-        onUndo={toast?.onUndo}
-        onDismiss={dismissToast}
-        bottomOffset={72}
-      />
+      {Platform.OS === "ios" && toast && typeof FullWindowOverlay === "function" ? (
+        <FullWindowOverlay>
+          <View pointerEvents="box-none" style={{ flex: 1 }}>
+            <UndoSnackbar
+              visible={Boolean(toast)}
+              message={toast?.message ?? ""}
+              undoLabel={toast?.undoLabel}
+              onUndo={toast?.onUndo}
+              onDismiss={dismissToast}
+              bottomOffset={72}
+            />
+          </View>
+        </FullWindowOverlay>
+      ) : (
+        <UndoSnackbar
+          visible={Boolean(toast)}
+          message={toast?.message ?? ""}
+          undoLabel={toast?.undoLabel}
+          onUndo={toast?.onUndo}
+          onDismiss={dismissToast}
+          bottomOffset={72}
+        />
+      )}
     </View>
   );
 }

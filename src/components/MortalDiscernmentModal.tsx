@@ -78,8 +78,10 @@ export function MortalDiscernmentModal({
   onClose,
 }: MortalDiscernmentModalProps) {
   const { colors, type } = useTheme();
-  const { triggerHaptic } = useAppStore();
+  const { settings, triggerHaptic } = useAppStore();
   const insets = useSafeAreaInsets();
+  const isKidMode = settings.kidModeEnabled;
+  const isCrisis = Boolean(question?.isCrisisSensitive);
 
   const [checked, setChecked] = useState<Record<ConditionItem["id"], boolean>>({
     grave: false,
@@ -377,7 +379,12 @@ export function MortalDiscernmentModal({
 
                   <View style={styles.flexCol}>
                     <View style={styles.conditionHeader}>
-                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                      <Text
+                        style={[
+                          type.bodyStrong,
+                          { color: colors.textPrimary, flex: 1, flexShrink: 1 },
+                        ]}
+                      >
                         {item.number}. {item.title}
                       </Text>
                       <Text style={[type.caption, { color: colors.textTertiary }]}>
@@ -460,27 +467,67 @@ export function MortalDiscernmentModal({
         ]}
       >
         <View style={styles.footerInner}>
-          <Button
-            title="Mark as Mortal Sin"
-            variant={allThreeChecked ? "danger" : "secondary"}
-            fullWidth
-            onPress={() => handleSelect("mortal")}
-          />
+          {isKidMode ? (
+            <Button
+              title="Close"
+              variant="primary"
+              fullWidth
+              onPress={onClose}
+            />
+          ) : isCrisis ? (
+            <>
+              <Button
+                title="Unsure — Speak with a Priest"
+                variant="primary"
+                fullWidth
+                onPress={() => handleSelect("unsure")}
+              />
+              <View style={styles.secondaryActionRow}>
+                <Button
+                  title="Venial"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => handleSelect("venial")}
+                  style={styles.equalButton}
+                />
+                <Button
+                  title="Mark Mortal"
+                  variant="ghost"
+                  size="sm"
+                  onPress={() => handleSelect("mortal")}
+                  style={styles.equalButton}
+                />
+              </View>
+            </>
+          ) : (
+            <>
+              <Button
+                title="Mark as Mortal Sin"
+                variant={allThreeChecked ? "danger" : "secondary"}
+                fullWidth
+                onPress={() => handleSelect("mortal")}
+              />
 
-          <View style={styles.secondaryActionRow}>
-            <Button
-              title="Mark as Venial"
-              variant="secondary"
-              onPress={() => handleSelect("venial")}
-              style={styles.equalButton}
-            />
-            <Button
-              title="Unsure — Ask Priest"
-              variant={allThreeChecked ? "ghost" : "primary"}
-              onPress={() => handleSelect("unsure")}
-              style={styles.equalButton}
-            />
-          </View>
+              <View style={styles.secondaryActionRow}>
+                <Button
+                  title="Venial"
+                  accessibilityLabel="Mark as Venial"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => handleSelect("venial")}
+                  style={styles.equalButton}
+                />
+                <Button
+                  title="Unsure · Ask Priest"
+                  accessibilityLabel="Unsure — Ask Priest"
+                  variant={allThreeChecked ? "ghost" : "primary"}
+                  size="sm"
+                  onPress={() => handleSelect("unsure")}
+                  style={styles.equalButton}
+                />
+              </View>
+            </>
+          )}
         </View>
       </View>
     </View>

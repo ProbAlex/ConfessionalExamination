@@ -1,6 +1,14 @@
-import React, { useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { StatusBar } from "expo-status-bar";
 import {
   CheckCircle2,
   ChevronLeft,
@@ -10,6 +18,7 @@ import {
   Shield,
   Sparkles,
   Star,
+  Sun,
 } from "lucide-react-native";
 
 import { Badge } from "@/components/Badge";
@@ -18,7 +27,7 @@ import { Card } from "@/components/Card";
 import { Screen } from "@/components/Screen";
 import { useAppStore } from "@/context/AppStoreContext";
 import type { PrayStackParamList } from "@/navigation/types";
-import { radii, spacing, useTheme } from "@/theme";
+import { radii, spacing, ThemeProvider, useTheme } from "@/theme";
 
 type Props = NativeStackScreenProps<PrayStackParamList, "KidGoodnightExamen">;
 
@@ -54,16 +63,28 @@ const GUARDIAN_ANGEL_PRAYER =
   "ever this night be at my side,\n" +
   "to light and guard, to rule and guide. Amen.";
 
-export function KidGoodnightExamenScreen({ navigation }: Props) {
-  const { colors, type } = useTheme();
-  const { addSin, saveJournalEntry, triggerHaptic, showToast } = useAppStore();
+interface KidGoodnightContentProps extends Props {
+  isNightMode: boolean;
+  onToggleNightMode: () => void;
+}
 
+function KidGoodnightExamenContent({
+  navigation,
+  isNightMode,
+  onToggleNightMode,
+}: KidGoodnightContentProps) {
+  const { colors, type } = useTheme();
+  const { addSin, updateSin, saveJournalEntry, triggerHaptic, showToast } =
+    useAppStore();
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
   const [step, setStep] = useState<GoodnightStep>(1);
   const [selectedThanks, setSelectedThanks] = useState<string[]>([]);
   const [customThanks, setCustomThanks] = useState<string>("");
 
   const [selectedSorry, setSelectedSorry] = useState<string>("");
   const [customSorry, setCustomSorry] = useState<string>("");
+  const [savedSinId, setSavedSinId] = useState<string | null>(null);
   const [savedToPrepList, setSavedToPrepList] = useState<boolean>(false);
   const [savingPrep, setSavingPrep] = useState<boolean>(false);
 
@@ -72,6 +93,20 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
 
   const [isFinished, setIsFinished] = useState<boolean>(false);
   const [finishing, setFinishing] = useState<boolean>(false);
+
+  // Sync native stack header with bedtime dark/OLED mode
+  useEffect(() => {
+    navigation.setOptions?.({
+      headerStyle: { backgroundColor: colors.bgCanvas },
+      headerTitleStyle: { color: colors.textPrimary, fontWeight: "600" },
+      headerTintColor: colors.accentPrimary,
+    });
+  }, [navigation, colors.bgCanvas, colors.textPrimary, colors.accentPrimary]);
+
+  // Auto-scroll back to top when switching steps or finishing
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: true });
+  }, [step, isFinished]);
 
   const toggleThankChip = (label: string) => {
     triggerHaptic("selection");
@@ -91,22 +126,32 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
     .filter(Boolean)
     .join(" — ");
 
-  const handleSaveToPrepList = async () => {
+  const handleSaveToConfessionList = async () => {
     if (!combinedSorryText || savingPrep) {
       return;
     }
     setSavingPrep(true);
     try {
-      await addSin({
-        category: "Goodnight Examen",
-        description: combinedSorryText,
-        severity: "venial",
-        count: 1,
-        phraseStyle: "custom",
-      });
-      setSavedToPrepList(true);
-      triggerHaptic("success");
-      showToast("Saved gently to your Confession list");
+      if (savedSinId) {
+        await updateSin(savedSinId, {
+          description: combinedSorryText,
+        });
+        setSavedToPrepList(true);
+        triggerHaptic("success");
+        showToast("Updated in My Confession List");
+      } else {
+        const created = await addSin({
+          category: "Goodnight Examen",
+          description: combinedSorryText,
+          severity: "venial",
+          count: 1,
+          phraseStyle: "custom",
+        });
+        setSavedSinId(created.id);
+        setSavedToPrepList(true);
+        triggerHaptic("success");
+        showToast("Saved gently to My Confession List");
+      }
     } finally {
       setSavingPrep(false);
     }
@@ -125,16 +170,15 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
         .filter(Boolean)
         .join(", ");
 
-      if (gratitudeSummary || blessingSummary) {
-        await saveJournalEntry({
-          mode: "examen",
-          title: "Goodnight Prayer with Jesus",
-          sections: {
-            gratitude: gratitudeSummary || "Thank You, Jesus, for today.",
-            petition: blessingSummary || "Please bless everyone I love tonight.",
-          },
-        });
-      }
+      await saveJournalEntry({
+        mode: "examen",
+        title: "Goodnight Prayer with Jesus",
+        sections: {
+          gratitude: gratitudeSummary || "Thank You, Jesus, for today.",
+          ...(combinedSorryText ? { sorrow: combinedSorryText } : {}),
+          petition: blessingSummary || "Please bless everyone I love tonight.",
+        },
+      });
 
       triggerHaptic("success");
       setIsFinished(true);
@@ -149,7 +193,58 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
   };
 
   return (
-    <Screen scrollable contentPaddingBottom={spacing.xxl}>
+    <Screen scrollable scrollRef={scrollRef} contentPaddingBottom={spacing.xxl}>
+      <StatusBar style={colors.scheme === "dark" ? "light" : "dark"} />
+
+      {/* Subtle Top Bedtime Night-Mode Corner Toggle */}
+      <View style={styles.topUtilityRow}>
+        <Text style={[type.caption, { color: colors.textTertiary }]}>
+          {isNightMode ? "Bedtime Night Mode" : "Bedtime Prayer"}
+        </Text>
+        <Pressable
+          accessibilityRole="switch"
+          accessibilityLabel={
+            isNightMode
+              ? "Turn off bedtime dark night mode"
+              : "Turn on bedtime dark night mode"
+          }
+          accessibilityState={{ checked: isNightMode }}
+          onPress={() => {
+            triggerHaptic("selection");
+            onToggleNightMode();
+          }}
+          style={({ pressed }) => [
+            styles.nightToggleBtn,
+            {
+              backgroundColor: isNightMode
+                ? colors.bgTintGold
+                : colors.bgSurface,
+              borderColor: isNightMode
+                ? colors.statusGold
+                : colors.borderSubtle,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          {isNightMode ? (
+            <Sun size={18} color={colors.statusGold} strokeWidth={2.2} />
+          ) : (
+            <Moon size={18} color={colors.accentPrimary} strokeWidth={2.2} />
+          )}
+          <Text
+            style={[
+              type.subhead,
+              {
+                color: isNightMode ? colors.statusGold : colors.textPrimary,
+                fontWeight: "700",
+              },
+            ]}
+          >
+            {isNightMode ? "Light" : "Night"}
+          </Text>
+        </Pressable>
+      </View>
+
       {/* Calm 3-Step Indicator */}
       {!isFinished ? (
         <View style={styles.stepPillRow}>
@@ -157,12 +252,18 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
             const active = step === s;
             const done = step > s;
             const label =
-              s === 1 ? "1. Thank You" : s === 2 ? "2. I'm Sorry" : "3. Please Bless";
+              s === 1 ? "1. Thanks" : s === 2 ? "2. Sorry" : "3. Bless";
+            const a11yLabel =
+              s === 1
+                ? "Step 1: Thank You, Jesus"
+                : s === 2
+                  ? "Step 2: I'm Sorry, Jesus"
+                  : "Step 3: Please Bless";
             return (
               <Pressable
                 key={s}
                 accessibilityRole="tab"
-                accessibilityLabel={label}
+                accessibilityLabel={a11yLabel}
                 accessibilityState={{ selected: active }}
                 onPress={() => {
                   triggerHaptic("selection");
@@ -186,8 +287,10 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
                 ]}
               >
                 <Text
+                  numberOfLines={1}
                   style={[
                     type.subhead,
+                    styles.stepPillText,
                     {
                       color: active
                         ? colors.onAccentFill
@@ -339,6 +442,7 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
             fullWidth
             style={styles.kidLargeButton}
             icon={<ChevronRight size={20} color={colors.onAccentFill} strokeWidth={2.2} />}
+            iconPosition="right"
             onPress={() => {
               triggerHaptic("selection");
               setStep(2);
@@ -446,19 +550,23 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
                         { color: colors.statusSuccess },
                       ]}
                     >
-                      Saved to your Preparation List!
+                      Saved to My Confession List!
                     </Text>
                   </View>
                 ) : (
                   <Button
-                    title="Save to My Preparation List"
+                    title={
+                      savedSinId
+                        ? "Update My Confession List"
+                        : "Save to My Confession List"
+                    }
                     variant="secondary"
                     size="lg"
                     fullWidth
                     loading={savingPrep}
                     style={styles.kidLargeButton}
                     onPress={() => {
-                      void handleSaveToPrepList();
+                      void handleSaveToConfessionList();
                     }}
                   />
                 )
@@ -471,7 +579,7 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
               title="Back"
               variant="secondary"
               size="lg"
-              style={[styles.kidLargeButton, styles.navBtn]}
+              style={[styles.kidLargeButton, styles.backSmallBtn]}
               icon={<ChevronLeft size={20} color={colors.textPrimary} strokeWidth={2.2} />}
               onPress={() => {
                 triggerHaptic("selection");
@@ -479,11 +587,12 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
               }}
             />
             <Button
-              title="Next: Please Bless"
+              title="Next: Bless"
               variant="primary"
               size="lg"
-              style={[styles.kidLargeButton, styles.navBtn]}
+              style={[styles.kidLargeButton, styles.finishWideBtn]}
               icon={<ChevronRight size={20} color={colors.onAccentFill} strokeWidth={2.2} />}
+              iconPosition="right"
               onPress={() => {
                 triggerHaptic("selection");
                 setStep(3);
@@ -622,7 +731,46 @@ export function KidGoodnightExamenScreen({ navigation }: Props) {
   );
 }
 
+export function KidGoodnightExamenScreen(props: Props) {
+  const { settings } = useAppStore();
+  const { hasSerifFont } = useTheme();
+  const [isNightMode, setIsNightMode] = useState<boolean>(false);
+
+  return (
+    <ThemeProvider
+      themeMode={settings.themeMode}
+      readingScale={settings.readingScale}
+      hasSerifFont={hasSerifFont}
+      forceOled={isNightMode}
+    >
+      <KidGoodnightExamenContent
+        {...props}
+        isNightMode={isNightMode}
+        onToggleNightMode={() => setIsNightMode((prev) => !prev)}
+      />
+    </ThemeProvider>
+  );
+}
+
 const styles = StyleSheet.create({
+  topUtilityRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  nightToggleBtn: {
+    minHeight: 56,
+    minWidth: 56,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+  },
   stepPillRow: {
     flexDirection: "row",
     gap: spacing.sm,
@@ -636,6 +784,9 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.sm,
+  },
+  stepPillText: {
+    textAlign: "center",
   },
   stepStack: {
     gap: spacing.lg,
@@ -700,7 +851,7 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   backSmallBtn: {
-    minWidth: 112,
+    minWidth: 100,
   },
   finishWideBtn: {
     flex: 1,

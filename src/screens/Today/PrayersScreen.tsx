@@ -42,6 +42,7 @@ import {
   getRitesForRite,
 } from "@/traditions";
 import type { PrayerEntry, RiteVariant } from "@/traditions/types";
+import type { BookmarkedDevotion } from "@/types";
 
 type Props = NativeStackScreenProps<PrayStackParamList, "Prayers">;
 
@@ -67,7 +68,7 @@ interface FilterChipDef {
 
 const FILTER_CHIPS: ReadonlyArray<FilterChipDef> = [
   { id: "all", label: "All" },
-  { id: "bookmarked", label: "Bookmarked" },
+  { id: "bookmarked", label: "Bookmarked", hideInKidMode: true },
   { id: "contrition", label: "Acts of Contrition" },
   { id: "litany", label: "Litanies", hideInKidMode: true },
   { id: "before_after_mass", label: "Before & After Mass" },
@@ -75,10 +76,14 @@ const FILTER_CHIPS: ReadonlyArray<FilterChipDef> = [
   { id: "saints_angels", label: "Saints & Angels" },
   { id: "holy_souls", label: "Holy Souls", hideInKidMode: true },
   { id: "daily_blessings", label: "Daily & Creeds" },
-  { id: "confession", label: "Before & After Confession" },
-  { id: "eastern_treasury", label: "Eastern Catholic" },
-  { id: "rite_charism", label: "Rite & Charism" },
+  { id: "confession", label: "Before & After Confession", hideInKidMode: true },
+  { id: "eastern_treasury", label: "Eastern Catholic", hideInKidMode: true },
+  { id: "rite_charism", label: "Rite & Charism", hideInKidMode: true },
 ];
+
+const KID_HIDDEN_FILTER_IDS = new Set<FilterId>(
+  FILTER_CHIPS.filter((c) => c.hideInKidMode).map((c) => c.id),
+);
 
 const KID_EXCLUDED_CATEGORIES = new Set<string>([
   "perfect_contrition",
@@ -248,8 +253,6 @@ export function PrayersScreen({ route }: Props) {
     settings,
     updateSettings,
     bookmarkedDevotions,
-    isDevotionBookmarked,
-    getBookmarkedDevotion,
     triggerHaptic,
     showToast,
   } = useAppStore();
@@ -276,7 +279,10 @@ export function PrayersScreen({ route }: Props) {
   const [riteGuideExpanded, setRiteGuideExpanded] = useState<boolean>(
     () => resolveInitialFilter(initialCategory) === "rite_charism",
   );
-  const [bookmarkTarget, setBookmarkTarget] = useState<PrayerEntry | null>(null);
+  const [bookmarkTarget, setBookmarkTarget] = useState<{
+    prayer: PrayerEntry;
+    defaultReminderOn: boolean;
+  } | null>(null);
 
   const listRef = useRef<FlatList<PrayerEntry>>(null);
   const scrolledToInitialRef = useRef<string | null>(null);
@@ -293,6 +299,8 @@ export function PrayersScreen({ route }: Props) {
 
   useEffect(() => {
     if (initialPrayerId) {
+      setActiveFilter("all");
+      setSearchQuery("");
       setExpandedMap((prev) => ({ ...prev, [initialPrayerId]: true }));
       scrolledToInitialRef.current = null;
     }
@@ -316,19 +324,24 @@ export function PrayersScreen({ route }: Props) {
     });
   }, [settings.riteId, settings.spiritualityId, settings.kidModeEnabled]);
 
-  const bookmarkedPrayerIds = useMemo(() => {
-    const set = new Set<string>();
+  const bookmarksByTargetId = useMemo(() => {
+    const map = new Map<string, BookmarkedDevotion>();
     for (const item of bookmarkedDevotions) {
       if (item.kind === "prayer") {
-        set.add(item.targetId);
+        map.set(item.targetId, item);
       }
     }
-    return set;
+    return map;
   }, [bookmarkedDevotions]);
 
+  const bookmarkedPrayerIds = useMemo(
+    () => new Set<string>(bookmarksByTargetId.keys()),
+    [bookmarksByTargetId],
+  );
+
   const bookmarkedCountInList = useMemo(
-    () => ritePrayers.filter((p) => bookmarkedPrayerIds.has(p.id)).length,
-    [ritePrayers, bookmarkedPrayerIds],
+    () => ritePrayers.filter((p) => bookmarksByTargetId.has(p.id)).length,
+    [ritePrayers, bookmarksByTargetId],
   );
 
   const visibleChips = useMemo(
@@ -340,10 +353,7 @@ export function PrayersScreen({ route }: Props) {
   );
 
   useEffect(() => {
-    if (
-      settings.kidModeEnabled &&
-      (activeFilter === "litany" || activeFilter === "holy_souls")
-    ) {
+    if (settings.kidModeEnabled && KID_HIDDEN_FILTER_IDS.has(activeFilter)) {
       setActiveFilter("all");
     }
   }, [settings.kidModeEnabled, activeFilter]);
@@ -477,8 +487,8 @@ export function PrayersScreen({ route }: Props) {
       const isDefaultContrition =
         prayer.category === "contrition" &&
         settings.actOfContritionId === prayer.id;
-      const isBookmarked = isDevotionBookmarked("prayer", prayer.id);
-      const bookmarkItem = getBookmarkedDevotion("prayer", prayer.id);
+      const bookmarkItem = bookmarksByTargetId.get(prayer.id);
+      const isBookmarked = Boolean(bookmarkItem);
       const hasSchedule = Boolean(
         bookmarkItem?.schedule?.enabled &&
           bookmarkItem.schedule.frequency !== "none",
@@ -549,21 +559,6 @@ export function PrayersScreen({ route }: Props) {
                     {prayer.isKidFriendly ? (
                       <Badge label="Kid-Friendly" tone="success" />
                     ) : null}
-                    {hasSchedule && bookmarkItem?.schedule ? (
-                      <Badge
-                        label={formatDevotionScheduleSummary(
-                          bookmarkItem.schedule,
-                        )}
-                        tone="gold"
-                        icon={
-                          <Bell
-                            size={11}
-                            color={colors.statusGold}
-                            strokeWidth={2.2}
-                          />
-                        }
-                      />
-                    ) : null}
                   </View>
                 </View>
 
@@ -584,47 +579,93 @@ export function PrayersScreen({ route }: Props) {
                 </View>
               </Pressable>
 
+              {!settings.kidModeEnabled ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    isBookmarked
+                      ? `Manage bookmark and schedule for ${prayer.title}`
+                      : `Bookmark and schedule ${prayer.title}`
+                  }
+                  onPress={() => {
+                    triggerHaptic("selection");
+                    setBookmarkTarget({
+                      prayer,
+                      defaultReminderOn: false,
+                    });
+                  }}
+                  style={({ pressed }) => [
+                    styles.bookmarkBtn,
+                    {
+                      minWidth: touchMinHeight,
+                      minHeight: touchMinHeight,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Bookmark
+                    size={20}
+                    color={
+                      isBookmarked ? colors.accentPrimary : colors.textTertiary
+                    }
+                    fill={isBookmarked ? colors.accentPrimary : "none"}
+                    strokeWidth={2.1}
+                  />
+                  {hasSchedule ? (
+                    <View
+                      style={[
+                        styles.bellDot,
+                        {
+                          backgroundColor: colors.statusGold,
+                          borderColor: colors.bgSurface,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              ) : null}
+            </View>
+
+            {/* Tappable Reminder / Cadence Edit Pill (sibling outside header toggle) */}
+            {!settings.kidModeEnabled && hasSchedule && bookmarkItem?.schedule ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={
-                  isBookmarked
-                    ? `Manage bookmark and schedule for ${prayer.title}`
-                    : `Bookmark and schedule ${prayer.title}`
-                }
+                accessibilityLabel={`Edit reminder schedule for ${prayer.title}: ${formatDevotionScheduleSummary(
+                  bookmarkItem.schedule,
+                )}`}
                 onPress={() => {
                   triggerHaptic("selection");
-                  setBookmarkTarget(prayer);
+                  setBookmarkTarget({
+                    prayer,
+                    defaultReminderOn: true,
+                  });
                 }}
                 style={({ pressed }) => [
-                  styles.bookmarkBtn,
+                  styles.scheduleEditPill,
                   {
-                    minWidth: touchMinHeight,
-                    minHeight: touchMinHeight,
-                    opacity: pressed ? 0.72 : 1,
+                    backgroundColor: colors.bgTintGold,
+                    borderColor: colors.statusGold,
+                    opacity: pressed ? 0.75 : 1,
                   },
                 ]}
               >
-                <Bookmark
-                  size={20}
-                  color={
-                    isBookmarked ? colors.accentPrimary : colors.textTertiary
-                  }
-                  fill={isBookmarked ? colors.accentPrimary : "none"}
-                  strokeWidth={2.1}
+                <Bell
+                  size={14}
+                  color={colors.statusGold}
+                  strokeWidth={2.2}
                 />
-                {hasSchedule ? (
-                  <View
-                    style={[
-                      styles.bellDot,
-                      {
-                        backgroundColor: colors.statusGold,
-                        borderColor: colors.bgSurface,
-                      },
-                    ]}
-                  />
-                ) : null}
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    type.caption,
+                    styles.scheduleEditText,
+                    { color: colors.statusGold, fontWeight: "700" },
+                  ]}
+                >
+                  {formatDevotionScheduleSummary(bookmarkItem.schedule)} · Edit
+                </Text>
               </Pressable>
-            </View>
+            ) : null}
 
             {isExpanded ? (
               <View
@@ -765,6 +806,39 @@ export function PrayersScreen({ route }: Props) {
                   </View>
                 ) : null}
 
+                {/* Explicit Bookmark & Reminder Action inside expanded card (Adult Mode only) */}
+                {!settings.kidModeEnabled ? (
+                  <View style={styles.expandedActionsRow}>
+                    <Button
+                      title={
+                        isBookmarked
+                          ? "Edit Reminder & Bookmark"
+                          : "Bookmark & Set Reminder"
+                      }
+                      variant={hasSchedule ? "gold" : "secondary"}
+                      size="sm"
+                      icon={
+                        <Bell
+                          size={15}
+                          color={
+                            hasSchedule
+                              ? colors.statusGold
+                              : colors.accentPrimary
+                          }
+                          strokeWidth={2.2}
+                        />
+                      }
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setBookmarkTarget({
+                          prayer,
+                          defaultReminderOn: true,
+                        });
+                      }}
+                    />
+                  </View>
+                ) : null}
+
                 {prayer.category === "contrition" ? (
                   <View style={styles.contritionAction}>
                     {isDefaultContrition ? (
@@ -811,15 +885,15 @@ export function PrayersScreen({ route }: Props) {
     },
     [
       autoExpandSearch,
+      bookmarksByTargetId,
       colors,
       effectiveProfile.rite.parallelLanguageLabel,
       expandedMap,
-      getBookmarkedDevotion,
       handleSetDefaultContrition,
       initialPrayerId,
-      isDevotionBookmarked,
       isParallelShown,
       settings.actOfContritionId,
+      settings.kidModeEnabled,
       toggleExpanded,
       toggleParallel,
       touchMinHeight,
@@ -863,8 +937,9 @@ export function PrayersScreen({ route }: Props) {
               ) : null}
             </View>
             <Text style={[type.caption, { color: colors.textSecondary }]}>
-              Tap any prayer to read in serif print, or bookmark to schedule
-              gentle reminders.
+              {settings.kidModeEnabled
+                ? "Tap any prayer to read along with Jesus and your family."
+                : "Tap any prayer to read in serif print, or bookmark to schedule gentle reminders."}
             </Text>
           </View>
         </View>
@@ -1154,7 +1229,7 @@ export function PrayersScreen({ route }: Props) {
   const renderEmpty = (
     <Card variant="subtle" padding="lg">
       <View style={styles.emptyCol}>
-        {activeFilter === "bookmarked" ? (
+        {activeFilter === "bookmarked" && searchQuery.trim().length === 0 ? (
           <>
             <Bookmark
               size={28}
@@ -1198,17 +1273,23 @@ export function PrayersScreen({ route }: Props) {
                 { color: colors.textSecondary },
               ]}
             >
-              Try a shorter word, a saint’s name, or clear your filter to browse
-              the full treasury.
+              Try a shorter word, a saint’s name, or clear your search to view
+              available prayers.
             </Text>
             <Button
-              title="Clear Search & Filters"
+              title={
+                activeFilter === "bookmarked"
+                  ? "Clear Search"
+                  : "Clear Search & Filters"
+              }
               variant="secondary"
               size="sm"
               onPress={() => {
                 triggerHaptic("selection");
                 setSearchQuery("");
-                setActiveFilter("all");
+                if (activeFilter !== "bookmarked") {
+                  setActiveFilter("all");
+                }
               }}
             />
           </>
@@ -1222,6 +1303,12 @@ export function PrayersScreen({ route }: Props) {
       <FlatList
         ref={listRef}
         data={filteredPrayers}
+        extraData={{
+          bookmarksByTargetId,
+          expandedMap,
+          parallelVisibleMap,
+          actOfContritionId: settings.actOfContritionId,
+        }}
         keyExtractor={(item) => item.id}
         renderItem={renderPrayerCard}
         ListHeaderComponent={renderHeader}
@@ -1233,23 +1320,33 @@ export function PrayersScreen({ route }: Props) {
         maxToRenderPerBatch={12}
         windowSize={7}
         onScrollToIndexFailed={(info) => {
+          listRef.current?.scrollToOffset({
+            offset: Math.max(0, info.averageItemLength * info.index),
+            animated: false,
+          });
           setTimeout(() => {
-            listRef.current?.scrollToOffset({
-              offset: Math.max(0, info.averageItemLength * info.index),
-              animated: true,
-            });
-          }, 120);
+            try {
+              listRef.current?.scrollToIndex({
+                index: info.index,
+                animated: true,
+                viewPosition: 0.1,
+              });
+            } catch {
+              // Offset scroll already brought target near viewport
+            }
+          }, 150);
         }}
       />
 
-      {bookmarkTarget ? (
+      {!settings.kidModeEnabled && bookmarkTarget ? (
         <DevotionScheduleModal
           visible={Boolean(bookmarkTarget)}
           onClose={() => setBookmarkTarget(null)}
           kind="prayer"
-          targetId={bookmarkTarget.id}
-          title={bookmarkTarget.title}
-          subtitle={bookmarkTarget.subtitle}
+          targetId={bookmarkTarget.prayer.id}
+          title={bookmarkTarget.prayer.title}
+          subtitle={bookmarkTarget.prayer.subtitle}
+          defaultReminderOn={bookmarkTarget.defaultReminderOn}
         />
       ) : null}
     </Screen>
@@ -1397,6 +1494,29 @@ const styles = StyleSheet.create({
     height: 8,
     borderRadius: 4,
     borderWidth: 1.5,
+  },
+  scheduleEditPill: {
+    marginTop: spacing.xs,
+    marginHorizontal: spacing.xs,
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    alignSelf: "flex-start",
+  },
+  scheduleEditText: {
+    flexShrink: 1,
+  },
+  expandedActionsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingTop: spacing.xs,
   },
   expandedBody: {
     marginTop: spacing.sm,

@@ -182,9 +182,20 @@ export interface AppStoreContextValue {
 
   togglePenanceComplete: (id: string) => Promise<void>;
   addPenance: (description: string, counselNotes?: string) => Promise<AssignedPenance>;
+  updatePenance: (
+    id: string,
+    patch: { description?: string; counselNotes?: string },
+  ) => Promise<void>;
   deletePenanceWithUndo: (id: string) => Promise<void>;
 
+  updateConfessionRecord: (id: string, patch: { note?: string }) => Promise<void>;
+  deleteConfessionRecordWithUndo: (id: string) => Promise<void>;
+
   addIndulgenceRecord: (input: AddIndulgenceInput) => Promise<IndulgenceRecord>;
+  updateIndulgenceRecord: (
+    id: string,
+    patch: Partial<AddIndulgenceInput>,
+  ) => Promise<void>;
   deleteIndulgenceRecordWithUndo: (id: string) => Promise<void>;
 
   saveJournalEntry: (entry: SaveJournalEntryInput) => Promise<JournalEntry>;
@@ -236,8 +247,9 @@ export interface AppStoreContextValue {
   clearEucharisticFast: () => Promise<void>;
 
   setActiveVirtue: (virtueId: string, intentionNote?: string) => Promise<void>;
-  renewVirtueIntention: (note?: string) => Promise<void>;
+  renewVirtueIntention: (note?: string, markRenewed?: boolean) => Promise<void>;
   logVirtueCheckIn: (outcome: VirtueReflectionOutcome, note?: string) => Promise<void>;
+  deleteVirtueCheckIn: (id: string) => Promise<void>;
   clearVirtueFocus: () => Promise<void>;
 
   saveParishSlot: (input: NewParishSlotInput) => Promise<ParishConfessionSlot>;
@@ -248,6 +260,10 @@ export interface AppStoreContextValue {
     category: "living" | "deceased",
     note?: string,
   ) => Promise<PrayerIntention>;
+  updatePrayerIntention: (
+    id: string,
+    patch: { name?: string; category?: "living" | "deceased"; note?: string },
+  ) => Promise<void>;
   deletePrayerIntentionWithUndo: (id: string) => Promise<void>;
 
   startNovena: (
@@ -257,6 +273,10 @@ export interface AppStoreContextValue {
     reminderEnabled?: boolean,
     reminderTime?: ReminderTime,
   ) => Promise<NovenaRecord>;
+  updateNovena: (
+    id: string,
+    patch: { title?: string; intention?: string },
+  ) => Promise<void>;
   markNovenaDayComplete: (id: string, dayNumber?: number) => Promise<void>;
   toggleNovenaDay: (id: string, dayNumber: number) => Promise<void>;
   toggleNovenaReminder: (id: string, enabled: boolean) => Promise<void>;
@@ -397,10 +417,20 @@ function computeNotificationFlags(data: AppDataSnapshot) {
           .reduce((a, b) => (a < b ? a : b), pendingPenances[0].confessionDate)
       : null;
 
-  const activeNovenaWithReminder = data.novenas.find(
+  const activeNovenasWithReminder = data.novenas.filter(
     (novena) => novena.reminderEnabled && !novena.completedAt,
   );
-  const hasActiveNovenaReminder = Boolean(activeNovenaWithReminder);
+  const hasActiveNovenaReminder = activeNovenasWithReminder.length > 0;
+  const seenNovenaTimes = new Set<string>();
+  const novenaReminderTimes: ReminderTime[] = [];
+  for (const novena of activeNovenasWithReminder) {
+    const t = novena.reminderTime ?? { hour: 9, minute: 0 };
+    const key = `${t.hour}:${t.minute}`;
+    if (!seenNovenaTimes.has(key)) {
+      seenNovenaTimes.add(key);
+      novenaReminderTimes.push(t);
+    }
+  }
 
   return {
     settings: data.settings,
@@ -412,7 +442,8 @@ function computeNotificationFlags(data: AppDataSnapshot) {
     eucharisticFast: data.eucharisticFast,
     parishSchedules: data.parishSchedules,
     hasActiveNovenaReminder,
-    novenaReminderTime: activeNovenaWithReminder?.reminderTime,
+    novenaReminderTime: novenaReminderTimes[0],
+    novenaReminderTimes,
     bookmarkedDevotions: data.bookmarkedDevotions,
   };
 }
@@ -1170,6 +1201,76 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [commitState],
   );
 
+  const updatePenance = useCallback(
+    async (
+      id: string,
+      patch: { description?: string; counselNotes?: string },
+    ): Promise<void> => {
+      const next = commitState((prev) => ({
+        ...prev,
+        penances: prev.penances.map((penance) => {
+          if (penance.id !== id) {
+            return penance;
+          }
+          return {
+            ...penance,
+            description:
+              patch.description !== undefined
+                ? patch.description.trim() || penance.description
+                : penance.description,
+            counselNotes:
+              patch.counselNotes !== undefined
+                ? patch.counselNotes.trim() || undefined
+                : penance.counselNotes,
+          };
+        }),
+      }));
+      await storage.set(storageKeys.penances, next.penances);
+    },
+    [commitState],
+  );
+
+  const updateConfessionRecord = useCallback(
+    async (id: string, patch: { note?: string }): Promise<void> => {
+      const next = commitState((prev) => ({
+        ...prev,
+        confessionHistory: prev.confessionHistory.map((rec) =>
+          rec.id === id
+            ? { ...rec, note: patch.note?.trim() || undefined }
+            : rec,
+        ),
+      }));
+      await storage.set(storageKeys.confessionHistory, next.confessionHistory);
+    },
+    [commitState],
+  );
+
+  const deleteConfessionRecordWithUndo = useCallback(
+    async (id: string): Promise<void> => {
+      const prevHistory = stateRef.current.confessionHistory;
+      const removedIndex = prevHistory.findIndex((rec) => rec.id === id);
+      if (removedIndex === -1) {
+        return;
+      }
+      const removed = prevHistory[removedIndex];
+
+      const next = commitState((prev) => ({
+        ...prev,
+        confessionHistory: prev.confessionHistory.filter((rec) => rec.id !== id),
+      }));
+      await storage.set(storageKeys.confessionHistory, next.confessionHistory);
+
+      showToast("Confession history entry removed", () => {
+        const restored = commitState((curr) => ({
+          ...curr,
+          confessionHistory: reinsertById(curr.confessionHistory, removed, removedIndex),
+        }));
+        void storage.set(storageKeys.confessionHistory, restored.confessionHistory);
+      });
+    },
+    [commitState, showToast],
+  );
+
   const deletePenanceWithUndo = useCallback(
     async (id: string): Promise<void> => {
       const prevPenances = stateRef.current.penances;
@@ -1251,6 +1352,71 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
       await storage.set(storageKeys.indulgenceRecords, next.indulgenceRecords);
       return record;
+    },
+    [commitState],
+  );
+
+  const updateIndulgenceRecord = useCallback(
+    async (id: string, patch: Partial<AddIndulgenceInput>): Promise<void> => {
+      const current = stateRef.current;
+      const existing = current.indulgenceRecords.find((r) => r.id === id);
+      if (!existing) {
+        return;
+      }
+
+      const nextDate = patch.date ?? existing.date;
+      const nextAppliedTo = patch.appliedTo ?? existing.appliedTo;
+      const nextEucharist = patch.eucharistReceived ?? existing.eucharistReceived;
+      const nextPope = patch.prayerForPopeSaid ?? existing.prayerForPopeSaid;
+      const nextDetachment = patch.fullDetachment ?? existing.fullDetachment;
+      const candidateConfession =
+        patch.confessionDateLinked !== undefined
+          ? patch.confessionDateLinked
+          : (existing.confessionDateLinked ?? current.lastConfessionDate);
+      const linkedConfession =
+        candidateConfession && isWithinIndulgenceWindow(nextDate, candidateConfession)
+          ? candidateConfession
+          : null;
+
+      const status = resolveIndulgenceStatus({
+        date: nextDate,
+        eucharistReceived: nextEucharist,
+        prayerForPopeSaid: nextPope,
+        fullDetachment: nextDetachment,
+        hasLinkedConfession: linkedConfession !== null,
+        existingRecords: current.indulgenceRecords,
+        ignoreRecordId: id,
+      });
+
+      const updated: IndulgenceRecord = {
+        ...existing,
+        date: nextDate,
+        workTitle:
+          patch.workTitle !== undefined
+            ? patch.workTitle.trim() || existing.workTitle
+            : existing.workTitle,
+        appliedTo: nextAppliedTo,
+        beneficiaryName:
+          nextAppliedTo === "deceased_soul"
+            ? (patch.beneficiaryName !== undefined
+                ? patch.beneficiaryName.trim() || undefined
+                : existing.beneficiaryName)
+            : undefined,
+        eucharistReceived: nextEucharist,
+        prayerForPopeSaid: nextPope,
+        fullDetachment: nextDetachment,
+        confessionDateLinked: linkedConfession,
+        status,
+      };
+
+      const next = commitState((prev) => ({
+        ...prev,
+        indulgenceRecords: prev.indulgenceRecords.map((r) =>
+          r.id === id ? updated : r,
+        ),
+      }));
+
+      await storage.set(storageKeys.indulgenceRecords, next.indulgenceRecords);
     },
     [commitState],
   );
@@ -1570,12 +1736,13 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       const existing = stateRef.current.bookmarkedDevotions.find(
         (b) => b.kind === input.kind && b.targetId === input.targetId,
       );
+      const hasExplicitSchedule = "schedule" in input;
       const item: BookmarkedDevotion = existing
         ? {
             ...existing,
             title: input.title.trim(),
             subtitle: input.subtitle?.trim() || existing.subtitle,
-            schedule: input.schedule !== undefined ? input.schedule : existing.schedule,
+            schedule: hasExplicitSchedule ? input.schedule : existing.schedule,
           }
         : {
             id: createId("bmk"),
@@ -1809,22 +1976,31 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
   const setActiveVirtue = useCallback(
     async (virtueId: string, intentionNote?: string): Promise<void> => {
       const todayKey = getLocalDateKey();
-      const next = commitState((prev) => ({
-        ...prev,
-        virtueFocus: {
-          activeVirtueId: virtueId,
-          renewedDate: todayKey,
-          intentionNote: intentionNote?.trim() || prev.virtueFocus?.intentionNote,
-          checkIns: prev.virtueFocus?.checkIns ?? [],
-        },
-      }));
+      const next = commitState((prev) => {
+        const isSameVirtue = prev.virtueFocus?.activeVirtueId === virtueId;
+        const resolvedNote =
+          intentionNote !== undefined
+            ? intentionNote.trim() || undefined
+            : isSameVirtue
+              ? prev.virtueFocus?.intentionNote
+              : undefined;
+        return {
+          ...prev,
+          virtueFocus: {
+            activeVirtueId: virtueId,
+            renewedDate: todayKey,
+            intentionNote: resolvedNote,
+            checkIns: prev.virtueFocus?.checkIns ?? [],
+          },
+        };
+      });
       await storage.set(storageKeys.virtueFocus, next.virtueFocus);
     },
     [commitState],
   );
 
   const renewVirtueIntention = useCallback(
-    async (note?: string): Promise<void> => {
+    async (note?: string, markRenewed = true): Promise<void> => {
       const todayKey = getLocalDateKey();
       const next = commitState((prev) => {
         if (!prev.virtueFocus) {
@@ -1834,7 +2010,7 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           ...prev,
           virtueFocus: {
             ...prev.virtueFocus,
-            renewedDate: todayKey,
+            renewedDate: markRenewed ? todayKey : prev.virtueFocus.renewedDate,
             intentionNote:
               note !== undefined ? note.trim() || undefined : prev.virtueFocus.intentionNote,
           },
@@ -1869,6 +2045,27 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
           virtueFocus: {
             ...prev.virtueFocus,
             checkIns: [checkIn, ...prev.virtueFocus.checkIns].slice(0, 60),
+          },
+        };
+      });
+      if (next.virtueFocus) {
+        await storage.set(storageKeys.virtueFocus, next.virtueFocus);
+      }
+    },
+    [commitState],
+  );
+
+  const deleteVirtueCheckIn = useCallback(
+    async (id: string): Promise<void> => {
+      const next = commitState((prev) => {
+        if (!prev.virtueFocus) {
+          return prev;
+        }
+        return {
+          ...prev,
+          virtueFocus: {
+            ...prev.virtueFocus,
+            checkIns: prev.virtueFocus.checkIns.filter((c) => c.id !== id),
           },
         };
       });
@@ -1984,6 +2181,36 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [commitState],
   );
 
+  const updatePrayerIntention = useCallback(
+    async (
+      id: string,
+      patch: { name?: string; category?: "living" | "deceased"; note?: string },
+    ): Promise<void> => {
+      const next = commitState((prev) => ({
+        ...prev,
+        prayerIntentions: prev.prayerIntentions.map((item) => {
+          if (item.id !== id) {
+            return item;
+          }
+          return {
+            ...item,
+            name:
+              patch.name !== undefined
+                ? patch.name.trim() || item.name
+                : item.name,
+            category: patch.category ?? item.category,
+            note:
+              patch.note !== undefined
+                ? patch.note.trim() || undefined
+                : item.note,
+          };
+        }),
+      }));
+      await storage.set(storageKeys.prayerIntentions, next.prayerIntentions);
+    },
+    [commitState],
+  );
+
   const deletePrayerIntentionWithUndo = useCallback(
     async (id: string): Promise<void> => {
       const prevIntentions = stateRef.current.prayerIntentions;
@@ -2085,6 +2312,35 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
     [commitState],
   );
 
+  const updateNovena = useCallback(
+    async (
+      id: string,
+      patch: { title?: string; intention?: string },
+    ): Promise<void> => {
+      const next = commitState((prev) => ({
+        ...prev,
+        novenas: prev.novenas.map((novena) => {
+          if (novena.id !== id) {
+            return novena;
+          }
+          return {
+            ...novena,
+            title:
+              patch.title !== undefined
+                ? patch.title.trim() || novena.title
+                : novena.title,
+            intention:
+              patch.intention !== undefined
+                ? patch.intention.trim() || undefined
+                : novena.intention,
+          };
+        }),
+      }));
+      await storage.set(storageKeys.novenas, next.novenas);
+    },
+    [commitState],
+  );
+
   const toggleNovenaDay = useCallback(
     async (id: string, dayNumber: number): Promise<void> => {
       const todayKey = getLocalDateKey();
@@ -2114,7 +2370,11 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
             ...novena,
             completedDays,
             currentDay: nextDay,
-            lastPrayedDate: wasDone ? novena.lastPrayedDate : todayKey,
+            lastPrayedDate: wasDone
+              ? completedDays.length === 0
+                ? undefined
+                : novena.lastPrayedDate
+              : todayKey,
             completedAt: isFinished ? (novena.completedAt ?? nowIso) : undefined,
           };
         }),
@@ -2515,9 +2775,14 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
 
       togglePenanceComplete,
       addPenance,
+      updatePenance,
       deletePenanceWithUndo,
 
+      updateConfessionRecord,
+      deleteConfessionRecordWithUndo,
+
       addIndulgenceRecord,
+      updateIndulgenceRecord,
       deleteIndulgenceRecordWithUndo,
 
       saveJournalEntry,
@@ -2552,15 +2817,18 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       setActiveVirtue,
       renewVirtueIntention,
       logVirtueCheckIn,
+      deleteVirtueCheckIn,
       clearVirtueFocus,
 
       saveParishSlot,
       deleteParishSlotWithUndo,
 
       addPrayerIntention,
+      updatePrayerIntention,
       deletePrayerIntentionWithUndo,
 
       startNovena,
+      updateNovena,
       markNovenaDayComplete,
       toggleNovenaDay,
       toggleNovenaReminder,
@@ -2596,8 +2864,12 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       recordConfession,
       togglePenanceComplete,
       addPenance,
+      updatePenance,
       deletePenanceWithUndo,
+      updateConfessionRecord,
+      deleteConfessionRecordWithUndo,
       addIndulgenceRecord,
+      updateIndulgenceRecord,
       deleteIndulgenceRecordWithUndo,
       saveJournalEntry,
       deleteJournalEntryWithUndo,
@@ -2624,12 +2896,15 @@ export function AppStoreProvider({ children }: { children: React.ReactNode }) {
       setActiveVirtue,
       renewVirtueIntention,
       logVirtueCheckIn,
+      deleteVirtueCheckIn,
       clearVirtueFocus,
       saveParishSlot,
       deleteParishSlotWithUndo,
       addPrayerIntention,
+      updatePrayerIntention,
       deletePrayerIntentionWithUndo,
       startNovena,
+      updateNovena,
       markNovenaDayComplete,
       toggleNovenaDay,
       toggleNovenaReminder,

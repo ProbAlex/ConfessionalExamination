@@ -1,8 +1,9 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   LayoutAnimation,
   Platform,
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -10,23 +11,26 @@ import {
   UIManager,
   View,
 } from "react-native";
-import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
-import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
   Bell,
   BookOpen,
   Check,
   ChevronDown,
+  ChevronLeft,
+  ChevronRight,
   ChevronUp,
   Clock,
   Flame,
   Heart,
   Minus,
+  Pencil,
   Plus,
+  RotateCcw,
   Sparkles,
   Trash2,
   Users,
+  X,
 } from "lucide-react-native";
 
 import { Badge } from "@/components/Badge";
@@ -37,11 +41,10 @@ import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
 import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import { NOVENA_PRESETS, type NovenaPreset } from "@/liturgy/devotions";
-import type { MainTabParamList, TodayStackParamList } from "@/navigation/types";
 import { formatSlotTime12h, getLocalDateKey } from "@/services/domain";
 import { requestNotificationPermissionsOnOptIn } from "@/services/notifications";
 import { layout, radii, spacing, useTheme } from "@/theme";
-import type { NovenaRecord, ReminderTime } from "@/types";
+import type { NovenaRecord, PrayerIntention, ReminderTime } from "@/types";
 
 if (
   Platform.OS === "android" &&
@@ -50,13 +53,16 @@ if (
   UIManager.setLayoutAnimationEnabledExperimental(true);
 }
 
-type Props = CompositeScreenProps<
-  NativeStackScreenProps<TodayStackParamList, "PrayerIntentions">,
-  BottomTabScreenProps<MainTabParamList, "TodayTab">
->;
+// Mounted in both TodayStack and PrayStack
+type Props = NativeStackScreenProps<any, "PrayerIntentions">;
 
 type TabKey = "intentions" | "novenas";
 type IntentionFilter = "all" | "living" | "deceased";
+
+const NOVENA_DAY_ROWS: ReadonlyArray<readonly number[]> = [
+  [1, 2, 3, 4, 5],
+  [6, 7, 8, 9],
+];
 
 const NOVENA_TIME_PRESETS: ReadonlyArray<{ label: string; time: ReminderTime }> = [
   { label: "7:00 AM", time: { hour: 7, minute: 0 } },
@@ -90,8 +96,10 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     novenas,
     settings,
     addPrayerIntention,
+    updatePrayerIntention,
     deletePrayerIntentionWithUndo,
     startNovena,
+    updateNovena,
     markNovenaDayComplete,
     toggleNovenaDay,
     toggleNovenaReminder,
@@ -101,16 +109,23 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     showToast,
   } = useAppStore();
 
+  const routeInitialTab = (route.params as { initialTab?: TabKey } | undefined)
+    ?.initialTab;
+
   const [activeTab, setActiveTab] = useState<TabKey>(
-    route.params?.initialTab ?? "intentions",
+    routeInitialTab ?? "intentions",
   );
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const addIntentionFormYRef = useRef(0);
+  const startNovenaFormYRef = useRef(0);
 
   // Sync tab when navigated with explicit initialTab param
   useEffect(() => {
-    if (route.params?.initialTab) {
-      setActiveTab(route.params.initialTab);
+    if (routeInitialTab) {
+      setActiveTab(routeInitialTab);
     }
-  }, [route.params?.initialTab]);
+  }, [routeInitialTab]);
 
   // Intentions form state — auto-expanded ONLY when list is empty
   const [addFormExpanded, setAddFormExpanded] = useState(
@@ -123,6 +138,26 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
   const [intentionNote, setIntentionNote] = useState("");
   const [intentionFilter, setIntentionFilter] = useState<IntentionFilter>("all");
   const [isAddingIntention, setIsAddingIntention] = useState(false);
+
+  // Inline edit state for saved intentions
+  const [editingIntentionId, setEditingIntentionId] = useState<string | null>(null);
+  const [editIntentionName, setEditIntentionName] = useState("");
+  const [editIntentionCategory, setEditIntentionCategory] = useState<
+    "living" | "deceased"
+  >("living");
+  const [editIntentionNote, setEditIntentionNote] = useState("");
+  const [isSavingIntentionEdit, setIsSavingIntentionEdit] = useState(false);
+
+  // Inline edit state for novenas
+  const [editingNovenaId, setEditingNovenaId] = useState<string | null>(null);
+  const [editNovenaTitle, setEditNovenaTitle] = useState("");
+  const [editNovenaIntention, setEditNovenaIntention] = useState("");
+  const [isSavingNovenaEdit, setIsSavingNovenaEdit] = useState(false);
+
+  // Day preview overrides per novena (1..9) so users can read any day without unmarking
+  const [previewDayByNovena, setPreviewDayByNovena] = useState<
+    Record<string, number>
+  >({});
 
   // Auto-expand if user removes their last saved intention
   useEffect(() => {
@@ -173,13 +208,135 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     setAddFormExpanded((prev) => !prev);
   };
 
-  const handlePrayRosary = () => {
+  const scrollToAddIntention = (presetCategory?: "living" | "deceased") => {
+    triggerHaptic("selection");
+    if (presetCategory) {
+      setIntentionCategory(presetCategory);
+    }
+    if (!addFormExpanded) {
+      if (Platform.OS !== "web") {
+        LayoutAnimation.configureNext(LayoutAnimation.Presets.easeInEaseOut);
+      }
+      setAddFormExpanded(true);
+    }
+    setTimeout(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, addIntentionFormYRef.current - spacing.md),
+        animated: true,
+      });
+    }, 60);
+  };
+
+  const scrollToStartNovena = () => {
+    triggerHaptic("selection");
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, startNovenaFormYRef.current - spacing.md),
+        animated: true,
+      });
+    });
+  };
+
+  const handlePrayRosary = (intentionLabel: string) => {
     triggerHaptic("selection");
     navigation.navigate("PrayTab", {
       screen: "PrayerCompanion",
       params: {
         initialMode: settings.kidModeEnabled ? "kid_decade" : "rosary",
+        intentionLabel,
       },
+      initial: false,
+    });
+  };
+
+  const handleOfferIndulgence = (beneficiaryName: string) => {
+    triggerHaptic("selection");
+    navigation.navigate("TodayTab", {
+      screen: "Indulgences",
+      params: {
+        prefillAppliedTo: "deceased_soul",
+        prefillBeneficiaryName: beneficiaryName,
+      },
+      initial: false,
+    });
+  };
+
+  const handleStartEditIntention = (item: PrayerIntention) => {
+    triggerHaptic("selection");
+    setEditingIntentionId(item.id);
+    setEditIntentionName(item.name);
+    setEditIntentionCategory(item.category);
+    setEditIntentionNote(item.note ?? "");
+  };
+
+  const handleCancelEditIntention = () => {
+    triggerHaptic("selection");
+    setEditingIntentionId(null);
+  };
+
+  const handleSaveEditIntention = async (id: string) => {
+    const trimmed = editIntentionName.trim();
+    if (!trimmed || isSavingIntentionEdit) {
+      return;
+    }
+    setIsSavingIntentionEdit(true);
+    try {
+      await updatePrayerIntention(id, {
+        name: trimmed,
+        category: editIntentionCategory,
+        note: editIntentionNote.trim(),
+      });
+      triggerHaptic("success");
+      showToast("Prayer intention updated");
+      setEditingIntentionId(null);
+    } finally {
+      setIsSavingIntentionEdit(false);
+    }
+  };
+
+  const handleStartEditNovena = (novena: NovenaRecord) => {
+    triggerHaptic("selection");
+    setEditingNovenaId(novena.id);
+    setEditNovenaTitle(novena.title);
+    setEditNovenaIntention(novena.intention ?? "");
+  };
+
+  const handleCancelEditNovena = () => {
+    triggerHaptic("selection");
+    setEditingNovenaId(null);
+  };
+
+  const handleSaveEditNovena = async (id: string) => {
+    const trimmedTitle = editNovenaTitle.trim();
+    if (!trimmedTitle || isSavingNovenaEdit) {
+      return;
+    }
+    setIsSavingNovenaEdit(true);
+    try {
+      await updateNovena(id, {
+        title: trimmedTitle,
+        intention: editNovenaIntention.trim(),
+      });
+      triggerHaptic("success");
+      showToast("Novena updated");
+      setEditingNovenaId(null);
+    } finally {
+      setIsSavingNovenaEdit(false);
+    }
+  };
+
+  const handlePrayNovenaAgain = async (novena: NovenaRecord) => {
+    triggerHaptic("success");
+    await startNovena(
+      novena.presetId,
+      novena.title,
+      novena.intention,
+      novena.reminderEnabled,
+      novena.reminderTime,
+    );
+    showToast(`Started ${novena.title} again`);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
     });
   };
 
@@ -254,6 +411,14 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     const dayToMark = novena.currentDay;
     triggerHaptic("success");
     await markNovenaDayComplete(novena.id, dayToMark);
+    setPreviewDayByNovena((prev) => {
+      if (!(novena.id in prev)) {
+        return prev;
+      }
+      const next = { ...prev };
+      delete next[novena.id];
+      return next;
+    });
     const completedCount = new Set([...novena.completedDays, dayToMark]).size;
     showToast(
       completedCount >= 9
@@ -309,8 +474,329 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
     ? customNovenaTitle.trim().length > 0 && !isStartingNovena
     : !isStartingNovena;
 
+  const renderIntentionCard = (
+    item: PrayerIntention,
+    variant: "default" | "tintedGold",
+  ) => {
+    const isEditing = editingIntentionId === item.id;
+    const isDeceased = item.category === "deceased";
+
+    return (
+      <Card key={item.id} variant={isEditing ? "tintedPrimary" : variant} padding="md">
+        {isEditing ? (
+          <View style={styles.inlineEditBody}>
+            <View style={styles.inlineEditHeader}>
+              <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                Edit Prayer Intention
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel editing intention"
+                onPress={handleCancelEditIntention}
+                style={styles.deleteBtn}
+              >
+                <X size={18} color={colors.textSecondary} strokeWidth={2.2} />
+              </Pressable>
+            </View>
+
+            <View style={styles.categoryRow}>
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel="Living intention"
+                accessibilityState={{ selected: editIntentionCategory === "living" }}
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setEditIntentionCategory("living");
+                }}
+                style={({ pressed }) => [
+                  styles.categoryPill,
+                  {
+                    backgroundColor:
+                      editIntentionCategory === "living"
+                        ? colors.accentFill
+                        : colors.bgSurface,
+                    borderColor:
+                      editIntentionCategory === "living"
+                        ? colors.accentFill
+                        : colors.borderInteractive,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Heart
+                  size={15}
+                  color={
+                    editIntentionCategory === "living"
+                      ? colors.onAccentFill
+                      : colors.accentPrimary
+                  }
+                  strokeWidth={2.1}
+                />
+                <Text
+                  style={[
+                    type.subhead,
+                    {
+                      color:
+                        editIntentionCategory === "living"
+                          ? colors.onAccentFill
+                          : colors.textPrimary,
+                      fontWeight: "600",
+                    },
+                  ]}
+                >
+                  Living
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="radio"
+                accessibilityLabel="Deceased — Faithful Departed"
+                accessibilityState={{
+                  selected: editIntentionCategory === "deceased",
+                }}
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setEditIntentionCategory("deceased");
+                }}
+                style={({ pressed }) => [
+                  styles.categoryPill,
+                  {
+                    backgroundColor:
+                      editIntentionCategory === "deceased"
+                        ? colors.accentFill
+                        : colors.bgSurface,
+                    borderColor:
+                      editIntentionCategory === "deceased"
+                        ? colors.accentFill
+                        : colors.borderInteractive,
+                    opacity: pressed ? 0.8 : 1,
+                  },
+                ]}
+              >
+                <Flame
+                  size={15}
+                  color={
+                    editIntentionCategory === "deceased"
+                      ? colors.onAccentFill
+                      : colors.statusGold
+                  }
+                  strokeWidth={2.1}
+                />
+                <Text
+                  style={[
+                    type.subhead,
+                    {
+                      color:
+                        editIntentionCategory === "deceased"
+                          ? colors.onAccentFill
+                          : colors.textPrimary,
+                      fontWeight: "600",
+                    },
+                  ]}
+                >
+                  Deceased
+                </Text>
+              </Pressable>
+            </View>
+
+            <TextInput
+              value={editIntentionName}
+              onChangeText={setEditIntentionName}
+              placeholder="Name or intention"
+              placeholderTextColor={colors.textTertiary}
+              autoCorrect={false}
+              importantForAutofill="no"
+              accessibilityLabel="Edit intention name"
+              style={[
+                type.body,
+                styles.textInput,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderInteractive,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+
+            <TextInput
+              value={editIntentionNote}
+              onChangeText={setEditIntentionNote}
+              placeholder="Optional note"
+              placeholderTextColor={colors.textTertiary}
+              autoCorrect={false}
+              importantForAutofill="no"
+              accessibilityLabel="Edit intention note"
+              style={[
+                type.body,
+                styles.textInput,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderInteractive,
+                  color: colors.textPrimary,
+                },
+              ]}
+            />
+
+            <View style={styles.inlineEditActions}>
+              <Button
+                title="Cancel"
+                variant="secondary"
+                size="sm"
+                style={styles.flexBtn}
+                onPress={handleCancelEditIntention}
+              />
+              <Button
+                title="Save Changes"
+                variant="primary"
+                size="sm"
+                style={styles.flexBtn}
+                disabled={
+                  editIntentionName.trim().length === 0 || isSavingIntentionEdit
+                }
+                loading={isSavingIntentionEdit}
+                onPress={() => {
+                  void handleSaveEditIntention(item.id);
+                }}
+                icon={
+                  <Check
+                    size={16}
+                    color={colors.onAccentFill}
+                    strokeWidth={2.4}
+                  />
+                }
+              />
+            </View>
+          </View>
+        ) : (
+          <View style={styles.intentionCardBody}>
+            <View style={styles.intentionRow}>
+              <View style={styles.flexCol}>
+                {isDeceased ? (
+                  <View style={styles.deceasedTitleRow}>
+                    <Flame
+                      size={16}
+                      color={colors.statusGold}
+                      strokeWidth={2.1}
+                    />
+                    <Text
+                      style={[
+                        type.bodyStrong,
+                        styles.flexCol,
+                        { color: colors.textPrimary },
+                      ]}
+                    >
+                      {item.name}
+                    </Text>
+                  </View>
+                ) : (
+                  <Text
+                    style={[type.bodyStrong, { color: colors.textPrimary }]}
+                  >
+                    {item.name}
+                  </Text>
+                )}
+                {item.note ? (
+                  <Text
+                    style={[type.subhead, { color: colors.textSecondary }]}
+                  >
+                    {item.note}
+                  </Text>
+                ) : null}
+              </View>
+
+              <View style={styles.cardActionBtns}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Edit intention for ${item.name}`}
+                  onPress={() => handleStartEditIntention(item)}
+                  style={({ pressed }) => [
+                    styles.deleteBtn,
+                    {
+                      backgroundColor: pressed
+                        ? colors.bgTintPrimary
+                        : "transparent",
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Pencil
+                    size={17}
+                    color={colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Delete intention for ${item.name}`}
+                  onPress={() => {
+                    triggerHaptic("light");
+                    void deletePrayerIntentionWithUndo(item.id);
+                  }}
+                  style={({ pressed }) => [
+                    styles.deleteBtn,
+                    {
+                      backgroundColor: pressed
+                        ? colors.bgTintDanger
+                        : "transparent",
+                      opacity: pressed ? 0.78 : 1,
+                    },
+                  ]}
+                >
+                  <Trash2
+                    size={18}
+                    color={colors.textSecondary}
+                    strokeWidth={2}
+                  />
+                </Pressable>
+              </View>
+            </View>
+
+            <View style={styles.cardActionRow}>
+              <Button
+                title={
+                  settings.kidModeEnabled ? "Pray a Decade" : "Pray Rosary"
+                }
+                variant="secondary"
+                size="sm"
+                onPress={() => handlePrayRosary(item.name)}
+                icon={
+                  <Heart
+                    size={15}
+                    color={colors.accentPrimary}
+                    strokeWidth={2.2}
+                  />
+                }
+              />
+
+              {isDeceased && showOfferIndulgenceAction ? (
+                <Button
+                  title="Offer Indulgence"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => handleOfferIndulgence(item.name)}
+                  icon={
+                    <Sparkles
+                      size={15}
+                      color={colors.statusGold}
+                      strokeWidth={2.2}
+                    />
+                  }
+                />
+              ) : null}
+            </View>
+          </View>
+        )}
+      </Card>
+    );
+  };
+
   return (
-    <Screen contentPaddingBottom={spacing.xxl}>
+    <Screen
+      scrollRef={scrollRef}
+      keyboardVerticalOffset={96}
+      contentPaddingBottom={spacing.xxl}
+    >
       {/* Segmented Control: Intentions | 9-Day Novenas */}
       <View
         style={[
@@ -388,58 +874,88 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
 
       {activeTab === "intentions" ? (
         <>
-          {/* Filter Pills ABOVE saved list */}
+          {/* Filter Pills + Quick "+ Add Intention" Shortcut ABOVE saved list */}
           {prayerIntentions.length > 0 ? (
-            <View style={styles.filterRow}>
-              {(
-                [
-                  { id: "all", label: `All (${prayerIntentions.length})` },
-                  { id: "living", label: `Living (${livingIntentions.length})` },
-                  {
-                    id: "deceased",
-                    label: `Faithful Departed (${deceasedIntentions.length})`,
-                  },
-                ] as const
-              ).map((chip) => {
-                const selected = intentionFilter === chip.id;
-                return (
-                  <Pressable
-                    key={chip.id}
-                    accessibilityRole="button"
-                    accessibilityState={{ selected }}
-                    onPress={() => {
-                      triggerHaptic("selection");
-                      setIntentionFilter(chip.id);
-                    }}
-                    style={({ pressed }) => [
-                      styles.filterChip,
-                      {
-                        backgroundColor: selected
-                          ? colors.bgTintPrimary
-                          : colors.bgSurface,
-                        borderColor: selected
-                          ? colors.accentPrimary
-                          : colors.borderSubtle,
-                        opacity: pressed ? 0.78 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        type.caption,
+            <View style={styles.topUtilityRow}>
+              <View style={styles.filterRow}>
+                {(
+                  [
+                    { id: "all", label: `All (${prayerIntentions.length})` },
+                    { id: "living", label: `Living (${livingIntentions.length})` },
+                    {
+                      id: "deceased",
+                      label: `Faithful Departed (${deceasedIntentions.length})`,
+                    },
+                  ] as const
+                ).map((chip) => {
+                  const selected = intentionFilter === chip.id;
+                  return (
+                    <Pressable
+                      key={chip.id}
+                      accessibilityRole="button"
+                      accessibilityState={{ selected }}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setIntentionFilter(chip.id);
+                      }}
+                      style={({ pressed }) => [
+                        styles.filterChip,
                         {
-                          color: selected
+                          backgroundColor: selected
+                            ? colors.bgTintPrimary
+                            : colors.bgSurface,
+                          borderColor: selected
                             ? colors.accentPrimary
-                            : colors.textSecondary,
-                          fontWeight: "700",
+                            : colors.borderSubtle,
+                          opacity: pressed ? 0.78 : 1,
                         },
                       ]}
                     >
-                      {chip.label}
-                    </Text>
-                  </Pressable>
-                );
-              })}
+                      <Text
+                        style={[
+                          type.caption,
+                          {
+                            color: selected
+                              ? colors.accentPrimary
+                              : colors.textSecondary,
+                            fontWeight: "700",
+                          },
+                        ]}
+                      >
+                        {chip.label}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Add new prayer intention"
+                onPress={() =>
+                  scrollToAddIntention(
+                    intentionFilter === "deceased" ? "deceased" : "living",
+                  )
+                }
+                style={({ pressed }) => [
+                  styles.topShortcutBtn,
+                  {
+                    backgroundColor: colors.bgTintPrimary,
+                    borderColor: colors.accentPrimary,
+                    opacity: pressed ? 0.76 : 1,
+                  },
+                ]}
+              >
+                <Plus size={15} color={colors.accentPrimary} strokeWidth={2.4} />
+                <Text
+                  style={[
+                    type.caption,
+                    { color: colors.accentPrimary, fontWeight: "700" },
+                  ]}
+                >
+                  Add Intention
+                </Text>
+              </Pressable>
             </View>
           ) : null}
 
@@ -450,6 +966,47 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
               title="No prayer intentions yet"
               description="Keep a private list of living loved ones and the Holy Souls in Purgatory (CCC 1030–1032) to remember in Mass, Rosary, and daily prayer."
             />
+          ) : intentionFilter === "living" && livingIntentions.length === 0 ? (
+            <Card variant="subtle" padding="md">
+              <View style={styles.emptyFilterBody}>
+                <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                  No living intentions yet
+                </Text>
+                <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  Add family members, friends, priests, or personal needs to remember in daily prayer.
+                </Text>
+                <Button
+                  title="Add Living Intention"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => scrollToAddIntention("living")}
+                  icon={
+                    <Plus size={16} color={colors.accentPrimary} strokeWidth={2.2} />
+                  }
+                />
+              </View>
+            </Card>
+          ) : intentionFilter === "deceased" &&
+            deceasedIntentions.length === 0 ? (
+            <Card variant="subtle" padding="md">
+              <View style={styles.emptyFilterBody}>
+                <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+                  No Faithful Departed intentions yet
+                </Text>
+                <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  Remember deceased loved ones and the Holy Souls in Purgatory (CCC 1030–1032) in Mass, Rosary, and suffrage.
+                </Text>
+                <Button
+                  title="Add Faithful Departed Intention"
+                  variant="secondary"
+                  size="sm"
+                  onPress={() => scrollToAddIntention("deceased")}
+                  icon={
+                    <Flame size={16} color={colors.statusGold} strokeWidth={2.2} />
+                  }
+                />
+              </View>
+            </Card>
           ) : (
             <>
               {/* Living Intentions Section */}
@@ -461,78 +1018,9 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                     subtitle="Interceding for family, friends, the Church, and those in need"
                   />
                   <View style={styles.listGap}>
-                    {livingIntentions.map((item) => (
-                      <Card key={item.id} variant="default" padding="md">
-                        <View style={styles.intentionCardBody}>
-                          <View style={styles.intentionRow}>
-                            <View style={styles.flexCol}>
-                              <Text
-                                style={[
-                                  type.bodyStrong,
-                                  { color: colors.textPrimary },
-                                ]}
-                              >
-                                {item.name}
-                              </Text>
-                              {item.note ? (
-                                <Text
-                                  style={[
-                                    type.subhead,
-                                    { color: colors.textSecondary },
-                                  ]}
-                                >
-                                  {item.note}
-                                </Text>
-                              ) : null}
-                            </View>
-
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Delete intention for ${item.name}`}
-                              onPress={() => {
-                                triggerHaptic("light");
-                                void deletePrayerIntentionWithUndo(item.id);
-                              }}
-                              style={({ pressed }) => [
-                                styles.deleteBtn,
-                                {
-                                  backgroundColor: pressed
-                                    ? colors.bgTintDanger
-                                    : "transparent",
-                                  opacity: pressed ? 0.78 : 1,
-                                },
-                              ]}
-                            >
-                              <Trash2
-                                size={18}
-                                color={colors.textSecondary}
-                                strokeWidth={2}
-                              />
-                            </Pressable>
-                          </View>
-
-                          <View style={styles.cardActionRow}>
-                            <Button
-                              title={
-                                settings.kidModeEnabled
-                                  ? "Pray a Decade"
-                                  : "Pray Rosary"
-                              }
-                              variant="secondary"
-                              size="sm"
-                              onPress={handlePrayRosary}
-                              icon={
-                                <Heart
-                                  size={15}
-                                  color={colors.accentPrimary}
-                                  strokeWidth={2.2}
-                                />
-                              }
-                            />
-                          </View>
-                        </View>
-                      </Card>
-                    ))}
+                    {livingIntentions.map((item) =>
+                      renderIntentionCard(item, "default"),
+                    )}
                   </View>
                 </View>
               ) : null}
@@ -546,108 +1034,9 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                     subtitle="CCC 1030–1032 · Eternal rest grant unto them, O Lord, and let perpetual light shine upon them."
                   />
                   <View style={styles.listGap}>
-                    {deceasedIntentions.map((item) => (
-                      <Card key={item.id} variant="tintedGold" padding="md">
-                        <View style={styles.intentionCardBody}>
-                          <View style={styles.intentionRow}>
-                            <View style={styles.flexCol}>
-                              <View style={styles.deceasedTitleRow}>
-                                <Flame
-                                  size={16}
-                                  color={colors.statusGold}
-                                  strokeWidth={2.1}
-                                />
-                                <Text
-                                  style={[
-                                    type.bodyStrong,
-                                    styles.flexCol,
-                                    { color: colors.textPrimary },
-                                  ]}
-                                >
-                                  {item.name}
-                                </Text>
-                              </View>
-                              {item.note ? (
-                                <Text
-                                  style={[
-                                    type.subhead,
-                                    { color: colors.textSecondary },
-                                  ]}
-                                >
-                                  {item.note}
-                                </Text>
-                              ) : null}
-                            </View>
-
-                            <Pressable
-                              accessibilityRole="button"
-                              accessibilityLabel={`Delete deceased intention for ${item.name}`}
-                              onPress={() => {
-                                triggerHaptic("light");
-                                void deletePrayerIntentionWithUndo(item.id);
-                              }}
-                              style={({ pressed }) => [
-                                styles.deleteBtn,
-                                {
-                                  backgroundColor: pressed
-                                    ? colors.bgTintDanger
-                                    : "transparent",
-                                  opacity: pressed ? 0.78 : 1,
-                                },
-                              ]}
-                            >
-                              <Trash2
-                                size={18}
-                                color={colors.textSecondary}
-                                strokeWidth={2}
-                              />
-                            </Pressable>
-                          </View>
-
-                          <View style={styles.cardActionRow}>
-                            <Button
-                              title={
-                                settings.kidModeEnabled
-                                  ? "Pray a Decade"
-                                  : "Pray Rosary"
-                              }
-                              variant="secondary"
-                              size="sm"
-                              onPress={handlePrayRosary}
-                              icon={
-                                <Heart
-                                  size={15}
-                                  color={colors.accentPrimary}
-                                  strokeWidth={2.2}
-                                />
-                              }
-                            />
-
-                            {showOfferIndulgenceAction ? (
-                              <Button
-                                title="Offer Indulgence"
-                                variant="secondary"
-                                size="sm"
-                                onPress={() => {
-                                  triggerHaptic("selection");
-                                  navigation.navigate("Indulgences", {
-                                    prefillAppliedTo: "deceased_soul",
-                                    prefillBeneficiaryName: item.name,
-                                  });
-                                }}
-                                icon={
-                                  <Sparkles
-                                    size={15}
-                                    color={colors.statusGold}
-                                    strokeWidth={2.2}
-                                  />
-                                }
-                              />
-                            ) : null}
-                          </View>
-                        </View>
-                      </Card>
-                    ))}
+                    {deceasedIntentions.map((item) =>
+                      renderIntentionCard(item, "tintedGold"),
+                    )}
                   </View>
                 </View>
               ) : null}
@@ -655,6 +1044,11 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
           )}
 
           {/* Collapsible Add Prayer Intention Card */}
+          <View
+            onLayout={(event) => {
+              addIntentionFormYRef.current = event.nativeEvent.layout.y;
+            }}
+          >
           <Card variant="default" padding="md">
             <View style={styles.formBody}>
               <Pressable
@@ -878,6 +1272,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
               ) : null}
             </View>
           </Card>
+          </View>
         </>
       ) : (
         <>
@@ -905,12 +1300,43 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
           {/* Active Novenas */}
           {novenas.length > 0 ? (
             <View style={styles.sectionBlock}>
-              <SectionHeader
-                title="Your Novenas"
-                subtitle={`${novenas.length} ${
-                  novenas.length === 1 ? "novena" : "novenas"
-                } on this device`}
-              />
+              <View style={styles.novenaSectionHeaderRow}>
+                <View style={styles.flexCol}>
+                  <SectionHeader
+                    title="Your Novenas"
+                    subtitle={`${novenas.length} ${
+                      novenas.length === 1 ? "novena" : "novenas"
+                    } on this device`}
+                  />
+                </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel="Start a new 9-day novena"
+                  onPress={scrollToStartNovena}
+                  style={({ pressed }) => [
+                    styles.topShortcutBtn,
+                    {
+                      backgroundColor: colors.bgTintPrimary,
+                      borderColor: colors.accentPrimary,
+                      opacity: pressed ? 0.76 : 1,
+                    },
+                  ]}
+                >
+                  <Plus
+                    size={15}
+                    color={colors.accentPrimary}
+                    strokeWidth={2.4}
+                  />
+                  <Text
+                    style={[
+                      type.caption,
+                      { color: colors.accentPrimary, fontWeight: "700" },
+                    ]}
+                  >
+                    Start Novena
+                  </Text>
+                </Pressable>
+              </View>
 
               <View style={styles.listGap}>
                 {novenas.map((novena) => {
@@ -922,158 +1348,293 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                     1,
                     Math.min(9, novena.currentDay),
                   );
+                  const previewDayNumber = Math.max(
+                    1,
+                    Math.min(9, previewDayByNovena[novena.id] ?? activeDayNumber),
+                  );
                   const prayedToday = novena.lastPrayedDate === todayKey;
                   const dayPrompt =
-                    preset.days[activeDayNumber - 1] ?? preset.days[0];
+                    preset.days[previewDayNumber - 1] ?? preset.days[0];
                   const reminderTime: ReminderTime = novena.reminderTime ?? {
                     hour: 9,
                     minute: 0,
                   };
+                  const isEditingThisNovena = editingNovenaId === novena.id;
 
                   return (
-                    <Card key={novena.id} variant="default" padding="md">
+                    <Card
+                      key={novena.id}
+                      variant={isEditingThisNovena ? "tintedPrimary" : "default"}
+                      padding="md"
+                    >
                       <View style={styles.novenaCardBody}>
-                        <View style={styles.intentionRow}>
-                          <View style={styles.flexCol}>
-                            <View style={styles.novenaTitleRow}>
+                        {isEditingThisNovena ? (
+                          <View style={styles.inlineEditBody}>
+                            <View style={styles.inlineEditHeader}>
                               <Text
                                 style={[
-                                  type.cardTitle,
-                                  styles.flexCol,
+                                  type.bodyStrong,
                                   { color: colors.textPrimary },
                                 ]}
                               >
-                                {novena.title}
+                                Edit Novena
                               </Text>
-                            </View>
-                            <View style={styles.novenaBadgeRow}>
-                              <Badge
-                                label={
-                                  isFinished
-                                    ? "Completed"
-                                    : `Day ${activeDayNumber} of 9`
-                                }
-                                tone={isFinished ? "success" : "gold"}
-                              />
-                              {prayedToday ? (
-                                <Badge
-                                  label="Prayed today"
-                                  tone="success"
-                                  icon={
-                                    <Check
-                                      size={12}
-                                      color={colors.statusSuccess}
-                                      strokeWidth={2.5}
-                                    />
-                                  }
-                                />
-                              ) : null}
-                            </View>
-                            {novena.intention ? (
-                              <Text
-                                style={[
-                                  type.caption,
-                                  { color: colors.accentPrimary },
-                                ]}
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Cancel editing novena"
+                                onPress={handleCancelEditNovena}
+                                style={styles.deleteBtn}
                               >
-                                Intention: {novena.intention}
-                              </Text>
-                            ) : null}
-                          </View>
+                                <X
+                                  size={18}
+                                  color={colors.textSecondary}
+                                  strokeWidth={2.2}
+                                />
+                              </Pressable>
+                            </View>
 
-                          <Pressable
-                            accessibilityRole="button"
-                            accessibilityLabel={`Delete ${novena.title}`}
-                            onPress={() => {
-                              triggerHaptic("light");
-                              void deleteNovenaWithUndo(novena.id);
-                            }}
-                            style={({ pressed }) => [
-                              styles.deleteBtn,
-                              {
-                                backgroundColor: pressed
-                                  ? colors.bgTintDanger
-                                  : "transparent",
-                                opacity: pressed ? 0.78 : 1,
-                              },
-                            ]}
-                          >
-                            <Trash2
-                              size={18}
-                              color={colors.textSecondary}
-                              strokeWidth={2}
+                            <TextInput
+                              value={editNovenaTitle}
+                              onChangeText={setEditNovenaTitle}
+                              placeholder="Novena title"
+                              placeholderTextColor={colors.textTertiary}
+                              autoCorrect={false}
+                              importantForAutofill="no"
+                              accessibilityLabel="Edit novena title"
+                              style={[
+                                type.body,
+                                styles.textInput,
+                                {
+                                  backgroundColor: colors.bgSurface,
+                                  borderColor: colors.borderInteractive,
+                                  color: colors.textPrimary,
+                                },
+                              ]}
                             />
-                          </Pressable>
-                        </View>
 
-                        {/* Tappable Day 1–9 Progress Dots */}
-                        <View style={styles.dotsWrapper}>
-                          <View style={styles.dotsRow}>
-                            {[1, 2, 3, 4, 5, 6, 7, 8, 9].map((dayNum) => {
-                              const done = novena.completedDays.includes(dayNum);
-                              const isCurrent =
-                                !isFinished && dayNum === activeDayNumber;
-                              return (
-                                <Pressable
-                                  key={dayNum}
-                                  accessibilityRole="button"
-                                  accessibilityLabel={
-                                    done
-                                      ? `Day ${dayNum}, prayed. Tap to undo.`
-                                      : `Day ${dayNum}, not yet prayed. Tap to mark complete.`
-                                  }
-                                  accessibilityState={{ selected: done }}
-                                  hitSlop={4}
-                                  onPress={() => {
-                                    void handleToggleNovenaDot(novena, dayNum);
-                                  }}
-                                  style={({ pressed }) => [
-                                    styles.dayDotBtn,
-                                    { opacity: pressed ? 0.7 : 1 },
+                            <TextInput
+                              value={editNovenaIntention}
+                              onChangeText={setEditNovenaIntention}
+                              placeholder="Optional personal intention"
+                              placeholderTextColor={colors.textTertiary}
+                              autoCorrect={false}
+                              importantForAutofill="no"
+                              accessibilityLabel="Edit novena intention"
+                              style={[
+                                type.body,
+                                styles.textInput,
+                                {
+                                  backgroundColor: colors.bgSurface,
+                                  borderColor: colors.borderInteractive,
+                                  color: colors.textPrimary,
+                                },
+                              ]}
+                            />
+
+                            <View style={styles.inlineEditActions}>
+                              <Button
+                                title="Cancel"
+                                variant="secondary"
+                                size="sm"
+                                style={styles.flexBtn}
+                                onPress={handleCancelEditNovena}
+                              />
+                              <Button
+                                title="Save Changes"
+                                variant="primary"
+                                size="sm"
+                                style={styles.flexBtn}
+                                disabled={
+                                  editNovenaTitle.trim().length === 0 ||
+                                  isSavingNovenaEdit
+                                }
+                                loading={isSavingNovenaEdit}
+                                onPress={() => {
+                                  void handleSaveEditNovena(novena.id);
+                                }}
+                                icon={
+                                  <Check
+                                    size={16}
+                                    color={colors.onAccentFill}
+                                    strokeWidth={2.4}
+                                  />
+                                }
+                              />
+                            </View>
+                          </View>
+                        ) : (
+                          <View style={styles.intentionRow}>
+                            <View style={styles.flexCol}>
+                              <View style={styles.novenaTitleRow}>
+                                <Text
+                                  style={[
+                                    type.cardTitle,
+                                    styles.flexCol,
+                                    { color: colors.textPrimary },
                                   ]}
                                 >
-                                  <View
-                                    style={[
-                                      styles.dayDot,
-                                      {
-                                        backgroundColor: done
-                                          ? colors.accentFill
-                                          : isCurrent
-                                            ? colors.bgTintGold
-                                            : colors.bgSurfaceSubtle,
-                                        borderColor: done
-                                          ? colors.accentFill
-                                          : isCurrent
-                                            ? colors.statusGold
-                                            : colors.borderSubtle,
-                                      },
-                                    ]}
-                                  >
-                                    {done ? (
+                                  {novena.title}
+                                </Text>
+                              </View>
+                              <View style={styles.novenaBadgeRow}>
+                                <Badge
+                                  label={
+                                    isFinished
+                                      ? "Completed"
+                                      : `Day ${activeDayNumber} of 9`
+                                  }
+                                  tone={isFinished ? "success" : "gold"}
+                                />
+                                {prayedToday ? (
+                                  <Badge
+                                    label="Prayed today"
+                                    tone="success"
+                                    icon={
                                       <Check
-                                        size={13}
-                                        color={colors.onAccentFill}
-                                        strokeWidth={2.6}
+                                        size={12}
+                                        color={colors.statusSuccess}
+                                        strokeWidth={2.5}
                                       />
-                                    ) : (
-                                      <Text
+                                    }
+                                  />
+                                ) : null}
+                              </View>
+                              {novena.intention ? (
+                                <Text
+                                  style={[
+                                    type.caption,
+                                    { color: colors.accentPrimary },
+                                  ]}
+                                >
+                                  Intention: {novena.intention}
+                                </Text>
+                              ) : null}
+                            </View>
+
+                            <View style={styles.cardActionBtns}>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Edit ${novena.title}`}
+                                onPress={() => handleStartEditNovena(novena)}
+                                style={({ pressed }) => [
+                                  styles.deleteBtn,
+                                  {
+                                    backgroundColor: pressed
+                                      ? colors.bgTintPrimary
+                                      : "transparent",
+                                    opacity: pressed ? 0.78 : 1,
+                                  },
+                                ]}
+                              >
+                                <Pencil
+                                  size={17}
+                                  color={colors.textSecondary}
+                                  strokeWidth={2}
+                                />
+                              </Pressable>
+
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel={`Delete ${novena.title}`}
+                                onPress={() => {
+                                  triggerHaptic("light");
+                                  void deleteNovenaWithUndo(novena.id);
+                                }}
+                                style={({ pressed }) => [
+                                  styles.deleteBtn,
+                                  {
+                                    backgroundColor: pressed
+                                      ? colors.bgTintDanger
+                                      : "transparent",
+                                    opacity: pressed ? 0.78 : 1,
+                                  },
+                                ]}
+                              >
+                                <Trash2
+                                  size={18}
+                                  color={colors.textSecondary}
+                                  strokeWidth={2}
+                                />
+                              </Pressable>
+                            </View>
+                          </View>
+                        )}
+
+                        {/* Tappable Day 1–9 Progress Dots (Spacious 2-row 5+4 grid, 44x44 targets, no hitSlop) */}
+                        <View style={styles.dotsWrapper}>
+                          <View style={styles.dotsGrid}>
+                            {NOVENA_DAY_ROWS.map((row, rowIdx) => (
+                              <View key={rowIdx} style={styles.dotsRow}>
+                                {row.map((dayNum) => {
+                                  const done =
+                                    novena.completedDays.includes(dayNum);
+                                  const isCurrent =
+                                    !isFinished && dayNum === activeDayNumber;
+                                  return (
+                                    <Pressable
+                                      key={dayNum}
+                                      accessibilityRole="button"
+                                      accessibilityLabel={
+                                        done
+                                          ? `Day ${dayNum}, prayed. Tap to undo.`
+                                          : `Day ${dayNum}, not yet prayed. Tap to mark complete.`
+                                      }
+                                      accessibilityState={{ selected: done }}
+                                      onPress={() => {
+                                        void handleToggleNovenaDot(
+                                          novena,
+                                          dayNum,
+                                        );
+                                      }}
+                                      style={({ pressed }) => [
+                                        styles.dayDotBtn,
+                                        { opacity: pressed ? 0.7 : 1 },
+                                      ]}
+                                    >
+                                      <View
                                         style={[
-                                          type.caption,
+                                          styles.dayDot,
                                           {
-                                            color: isCurrent
-                                              ? colors.statusGold
-                                              : colors.textTertiary,
-                                            fontWeight: "700",
+                                            backgroundColor: done
+                                              ? colors.accentFill
+                                              : isCurrent
+                                                ? colors.bgTintGold
+                                                : colors.bgSurfaceSubtle,
+                                            borderColor: done
+                                              ? colors.accentFill
+                                              : isCurrent
+                                                ? colors.statusGold
+                                                : colors.borderSubtle,
                                           },
                                         ]}
                                       >
-                                        {dayNum}
-                                      </Text>
-                                    )}
-                                  </View>
-                                </Pressable>
-                              );
-                            })}
+                                        {done ? (
+                                          <Check
+                                            size={15}
+                                            color={colors.onAccentFill}
+                                            strokeWidth={2.6}
+                                          />
+                                        ) : (
+                                          <Text
+                                            style={[
+                                              type.caption,
+                                              {
+                                                color: isCurrent
+                                                  ? colors.statusGold
+                                                  : colors.textTertiary,
+                                                fontWeight: "700",
+                                              },
+                                            ]}
+                                          >
+                                            {dayNum}
+                                          </Text>
+                                        )}
+                                      </View>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                            ))}
                           </View>
                           <Text
                             style={[
@@ -1085,7 +1646,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                           </Text>
                         </View>
 
-                        {/* Today's Daily Prompt */}
+                        {/* Daily Prompt with < Prev Day | Day X | Next Day > Preview */}
                         {dayPrompt ? (
                           <View
                             style={[
@@ -1096,23 +1657,112 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                               },
                             ]}
                           >
-                            <View style={styles.promptLabelRow}>
-                              <BookOpen
-                                size={14}
-                                color={colors.accentPrimary}
-                                strokeWidth={2.1}
-                              />
-                              <Text
-                                style={[
-                                  type.caption,
+                            <View style={styles.promptNavRow}>
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Previous novena day prayer"
+                                accessibilityState={{
+                                  disabled: previewDayNumber <= 1,
+                                }}
+                                disabled={previewDayNumber <= 1}
+                                onPress={() => {
+                                  triggerHaptic("selection");
+                                  setPreviewDayByNovena((prev) => ({
+                                    ...prev,
+                                    [novena.id]: Math.max(
+                                      1,
+                                      previewDayNumber - 1,
+                                    ),
+                                  }));
+                                }}
+                                style={({ pressed }) => [
+                                  styles.promptNavBtn,
                                   {
-                                    color: colors.accentPrimary,
-                                    fontWeight: "700",
+                                    backgroundColor: colors.bgSurface,
+                                    borderColor: colors.borderSubtle,
+                                    opacity:
+                                      previewDayNumber <= 1
+                                        ? 0.35
+                                        : pressed
+                                          ? 0.72
+                                          : 1,
                                   },
                                 ]}
                               >
-                                DAY {dayPrompt.day} · {dayPrompt.theme}
-                              </Text>
+                                <ChevronLeft
+                                  size={16}
+                                  color={colors.textPrimary}
+                                  strokeWidth={2.2}
+                                />
+                              </Pressable>
+
+                              <View style={styles.promptNavCenter}>
+                                <View style={styles.promptLabelRow}>
+                                  <BookOpen
+                                    size={14}
+                                    color={colors.accentPrimary}
+                                    strokeWidth={2.1}
+                                  />
+                                  <Text
+                                    style={[
+                                      type.caption,
+                                      {
+                                        color: colors.accentPrimary,
+                                        fontWeight: "700",
+                                      },
+                                    ]}
+                                  >
+                                    DAY {dayPrompt.day} OF 9
+                                  </Text>
+                                </View>
+                                <Text
+                                  numberOfLines={1}
+                                  style={[
+                                    type.caption,
+                                    { color: colors.textSecondary, fontWeight: "600" },
+                                  ]}
+                                >
+                                  {dayPrompt.theme}
+                                </Text>
+                              </View>
+
+                              <Pressable
+                                accessibilityRole="button"
+                                accessibilityLabel="Next novena day prayer"
+                                accessibilityState={{
+                                  disabled: previewDayNumber >= 9,
+                                }}
+                                disabled={previewDayNumber >= 9}
+                                onPress={() => {
+                                  triggerHaptic("selection");
+                                  setPreviewDayByNovena((prev) => ({
+                                    ...prev,
+                                    [novena.id]: Math.min(
+                                      9,
+                                      previewDayNumber + 1,
+                                    ),
+                                  }));
+                                }}
+                                style={({ pressed }) => [
+                                  styles.promptNavBtn,
+                                  {
+                                    backgroundColor: colors.bgSurface,
+                                    borderColor: colors.borderSubtle,
+                                    opacity:
+                                      previewDayNumber >= 9
+                                        ? 0.35
+                                        : pressed
+                                          ? 0.72
+                                          : 1,
+                                  },
+                                ]}
+                              >
+                                <ChevronRight
+                                  size={16}
+                                  color={colors.textPrimary}
+                                  strokeWidth={2.2}
+                                />
+                              </Pressable>
                             </View>
 
                             <Text
@@ -1135,7 +1785,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                           </View>
                         ) : null}
 
-                        {/* Mark Day X Prayed Button */}
+                        {/* Mark Day X Prayed Button OR Completed + Pray Again */}
                         {!isFinished ? (
                           <Button
                             title={`Mark Day ${activeDayNumber} Prayed`}
@@ -1153,31 +1803,51 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
                             }
                           />
                         ) : (
-                          <View
-                            style={[
-                              styles.completedBanner,
-                              {
-                                backgroundColor: colors.bgTintSuccess,
-                                borderColor: colors.borderSubtle,
-                              },
-                            ]}
-                          >
-                            <Check
-                              size={16}
-                              color={colors.statusSuccess}
-                              strokeWidth={2.4}
-                            />
-                            <Text
+                          <View style={styles.completedSection}>
+                            <View
                               style={[
-                                type.subhead,
+                                styles.completedBanner,
                                 {
-                                  color: colors.statusSuccess,
-                                  fontWeight: "600",
+                                  backgroundColor: colors.bgTintSuccess,
+                                  borderColor: colors.borderSubtle,
                                 },
                               ]}
                             >
-                              All 9 days prayed in gratitude — Deo gratias!
-                            </Text>
+                              <Check
+                                size={16}
+                                color={colors.statusSuccess}
+                                strokeWidth={2.4}
+                              />
+                              <Text
+                                style={[
+                                  type.subhead,
+                                  styles.flexCol,
+                                  {
+                                    color: colors.statusSuccess,
+                                    fontWeight: "600",
+                                  },
+                                ]}
+                              >
+                                All 9 days prayed in gratitude — Deo gratias!
+                              </Text>
+                            </View>
+
+                            <Button
+                              title="Pray Again"
+                              variant="secondary"
+                              size="sm"
+                              fullWidth
+                              onPress={() => {
+                                void handlePrayNovenaAgain(novena);
+                              }}
+                              icon={
+                                <RotateCcw
+                                  size={15}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2.2}
+                                />
+                              }
+                            />
                           </View>
                         )}
 
@@ -1352,6 +2022,11 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
           ) : null}
 
           {/* Start New Novena Picker */}
+          <View
+            onLayout={(event) => {
+              startNovenaFormYRef.current = event.nativeEvent.layout.y;
+            }}
+          >
           <Card variant="default" padding="md">
             <View style={styles.formBody}>
               <SectionHeader
@@ -1628,6 +2303,7 @@ export function PrayerIntentionsScreen({ navigation, route }: Props) {
               />
             </View>
           </Card>
+          </View>
         </>
       )}
     </Screen>
@@ -1699,6 +2375,55 @@ const styles = StyleSheet.create({
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.sm,
   },
+  topUtilityRow: {
+    gap: spacing.sm,
+  },
+  topShortcutBtn: {
+    alignSelf: "flex-start",
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  emptyFilterBody: {
+    gap: spacing.sm,
+    alignItems: "flex-start",
+  },
+  inlineEditBody: {
+    gap: spacing.sm,
+  },
+  inlineEditHeader: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  inlineEditActions: {
+    flexDirection: "row",
+    gap: spacing.sm,
+    marginTop: spacing.xs,
+  },
+  flexBtn: {
+    flex: 1,
+  },
+  cardActionBtns: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginTop: -spacing.xs,
+    marginRight: -spacing.xs,
+  },
+  novenaSectionHeaderRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+    flexWrap: "wrap",
+  },
   filterRow: {
     flexDirection: "row",
     flexWrap: "wrap",
@@ -1749,8 +2474,6 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: -spacing.xs,
-    marginRight: -spacing.xs,
   },
   rowStart: {
     flexDirection: "row",
@@ -1779,20 +2502,23 @@ const styles = StyleSheet.create({
   dotsWrapper: {
     gap: spacing.xs,
   },
+  dotsGrid: {
+    gap: spacing.xs,
+  },
   dotsRow: {
     flexDirection: "row",
-    justifyContent: "space-between",
-    gap: 2,
+    justifyContent: "flex-start",
+    gap: spacing.xs,
   },
   dayDotBtn: {
-    flex: 1,
+    minWidth: layout.minTouchTarget,
     minHeight: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
   dayDot: {
-    width: 32,
-    height: 32,
+    width: 38,
+    height: 38,
     borderRadius: radii.pill,
     borderWidth: 1.5,
     alignItems: "center",
@@ -1805,10 +2531,34 @@ const styles = StyleSheet.create({
     borderWidth: 1,
     gap: spacing.sm,
   },
+  promptNavRow: {
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  promptNavBtn: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
+  },
+  promptNavCenter: {
+    flex: 1,
+    alignItems: "center",
+    gap: 2,
+  },
   promptLabelRow: {
     flexDirection: "row",
     alignItems: "center",
     gap: spacing.xs,
+  },
+  completedSection: {
+    gap: spacing.sm,
   },
   completedBanner: {
     minHeight: layout.minTouchTarget,
@@ -1871,7 +2621,7 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
   },
   timePresetChip: {
-    minHeight: 38,
+    minHeight: layout.minTouchTarget,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
     borderRadius: radii.pill,

@@ -1,8 +1,9 @@
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
+import { StatusBar } from "expo-status-bar";
 import {
   Award,
   Bookmark,
@@ -67,6 +68,7 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
     stationsIndex,
     setStationsIndex,
     isDevotionBookmarked,
+    getBookmarkedDevotion,
     triggerHaptic,
     showToast,
   } = useAppStore();
@@ -82,13 +84,42 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
   );
   const [showScheduleModal, setShowScheduleModal] = useState<boolean>(false);
 
+  const bodyScrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const stationStripRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const stationPillLayoutsRef = useRef<Record<number, { x: number; width: number }>>({});
+  const prevStationKeyRef = useRef<string>(`${stationIndex}-${isCompleted}`);
+
   const station = STATIONS_OF_THE_CROSS[stationIndex];
   const isBookmarked = isDevotionBookmarked("stations", "stations");
+  const stationsBookmark = getBookmarkedDevotion("stations", "stations");
+  const hasSchedule = Boolean(
+    stationsBookmark?.schedule?.enabled &&
+      stationsBookmark.schedule.frequency !== "none",
+  );
 
   const scripture = useMemo(
     () => getScripturePassage(station.scriptureCitation),
     [station.scriptureCitation],
   );
+
+  // Auto-scroll body to top and numeral strip to active station on station / completion change
+  useEffect(() => {
+    const key = `${stationIndex}-${isCompleted}`;
+    if (prevStationKeyRef.current !== key) {
+      prevStationKeyRef.current = key;
+      bodyScrollRef.current?.scrollTo({
+        y: 0,
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+    const pillLayout = stationPillLayoutsRef.current[stationIndex];
+    if (pillLayout) {
+      stationStripRef.current?.scrollTo({
+        x: Math.max(0, pillLayout.x - spacing.lg),
+        animated: !sanctuary.reduceMotionEnabled,
+      });
+    }
+  }, [stationIndex, isCompleted, sanctuary.reduceMotionEnabled]);
 
   const handleJumpStation = (index: number) => {
     triggerHaptic("selection");
@@ -128,6 +159,8 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
 
   const handleRecordIndulgence = () => {
     triggerHaptic("selection");
+    setIsCompleted(false);
+    void setStationsIndex(0);
     navigation.navigate("TodayTab", {
       screen: "Indulgences",
       params: { prefillWorkId: "stations_of_cross" },
@@ -138,6 +171,7 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
     <Screen
       edges={["top", "left", "right"]}
       scrollable
+      scrollRef={bodyScrollRef}
       contentPaddingBottom={spacing.xxl}
       header={
         <View
@@ -149,6 +183,7 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
             },
           ]}
         >
+          <StatusBar style={colors.scheme === "dark" ? "light" : "dark"} />
           {/* Uncluttered Narrow-Phone Header: Back · Title · Bookmark · Reset (when > 0) */}
           <View style={styles.topHeaderRow}>
             <Pressable
@@ -200,38 +235,55 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
                 </Pressable>
               ) : null}
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={
-                  isBookmarked
-                    ? "Manage Stations bookmark and reminder schedule"
-                    : "Bookmark and schedule Stations of the Cross"
-                }
-                accessibilityState={{ selected: isBookmarked }}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setShowScheduleModal(true);
-                }}
-                style={({ pressed }) => [
-                  styles.iconButton,
-                  {
-                    backgroundColor: isBookmarked
-                      ? colors.bgTintGold
-                      : colors.bgSurfaceSubtle,
-                    borderColor: isBookmarked
-                      ? colors.statusGold
-                      : colors.borderSubtle,
-                    opacity: pressed ? 0.75 : 1,
-                  },
-                ]}
-              >
-                <Bookmark
-                  size={18}
-                  color={isBookmarked ? colors.statusGold : colors.textPrimary}
-                  fill={isBookmarked ? colors.statusGold : "transparent"}
-                  strokeWidth={2.1}
-                />
-              </Pressable>
+              {!settings.kidModeEnabled ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={
+                    hasSchedule
+                      ? "Manage scheduled Stations of the Cross reminder"
+                      : isBookmarked
+                        ? "Manage Stations bookmark and reminder schedule"
+                        : "Bookmark and schedule Stations of the Cross"
+                  }
+                  accessibilityState={{ selected: isBookmarked }}
+                  onPress={() => {
+                    triggerHaptic("selection");
+                    setShowScheduleModal(true);
+                  }}
+                  style={({ pressed }) => [
+                    styles.iconButton,
+                    {
+                      backgroundColor: isBookmarked
+                        ? colors.bgTintGold
+                        : colors.bgSurfaceSubtle,
+                      borderColor: isBookmarked
+                        ? colors.statusGold
+                        : colors.borderSubtle,
+                      opacity: pressed ? 0.75 : 1,
+                    },
+                  ]}
+                >
+                  <Bookmark
+                    size={18}
+                    color={isBookmarked ? colors.statusGold : colors.textPrimary}
+                    fill={isBookmarked ? colors.statusGold : "transparent"}
+                    strokeWidth={2.1}
+                  />
+                  {hasSchedule ? (
+                    <View
+                      style={[
+                        styles.bookmarkScheduleDot,
+                        {
+                          backgroundColor: colors.statusGold,
+                          borderColor: colors.bgSurface,
+                        },
+                      ]}
+                    />
+                  ) : null}
+                </Pressable>
+              ) : stationIndex === 0 && !isCompleted ? (
+                <View style={styles.iconSpacer} />
+              ) : null}
             </View>
           </View>
 
@@ -369,6 +421,7 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
 
           {/* Station Jump Strip I - XIV */}
           <ScrollView
+            ref={stationStripRef}
             horizontal
             showsHorizontalScrollIndicator={false}
             contentContainerStyle={styles.stationStrip}
@@ -380,6 +433,16 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
               return (
                 <Pressable
                   key={st.number}
+                  onLayout={(e) => {
+                    const { x, width } = e.nativeEvent.layout;
+                    stationPillLayoutsRef.current[idx] = { x, width };
+                    if (idx === stationIndex) {
+                      stationStripRef.current?.scrollTo({
+                        x: Math.max(0, x - spacing.lg),
+                        animated: false,
+                      });
+                    }
+                  }}
                   accessibilityRole="button"
                   accessibilityLabel={`Station ${numeral}: ${st.title}`}
                   accessibilityState={{ selected: active }}
@@ -451,6 +514,7 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
               variant="primary"
               size="md"
               icon={<ChevronRight size={18} color={colors.onAccentFill} strokeWidth={2.2} />}
+              iconPosition="right"
               onPress={handleNext}
               style={styles.footerBtn}
             />
@@ -643,15 +707,17 @@ function StationsOfTheCrossContent({ navigation, sanctuary }: InnerProps) {
         </View>
       )}
 
-      {/* Bookmark & Schedule Modal */}
-      <DevotionScheduleModal
-        visible={showScheduleModal}
-        onClose={() => setShowScheduleModal(false)}
-        kind="stations"
-        targetId="stations"
-        title="Stations of the Cross"
-        subtitle="14 Stations · Via Crucis"
-      />
+      {/* Bookmark & Schedule Modal (hidden in Kid Mode) */}
+      {!settings.kidModeEnabled ? (
+        <DevotionScheduleModal
+          visible={showScheduleModal}
+          onClose={() => setShowScheduleModal(false)}
+          kind="stations"
+          targetId="stations"
+          title="Stations of the Cross"
+          subtitle="14 Stations · Via Crucis"
+        />
+      ) : null}
     </Screen>
   );
 }
@@ -709,9 +775,24 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+    position: "relative",
+  },
+  iconSpacer: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+  },
+  bookmarkScheduleDot: {
+    position: "absolute",
+    top: 7,
+    right: 7,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   controlsBar: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     justifyContent: "space-between",
     paddingHorizontal: spacing.md,
@@ -720,6 +801,7 @@ const styles = StyleSheet.create({
   },
   rightControls: {
     flexDirection: "row",
+    flexWrap: "wrap",
     alignItems: "center",
     gap: spacing.xs,
   },

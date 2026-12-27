@@ -217,7 +217,8 @@ describe("CalmAnchorModal (RNTL v14)", () => {
     // Log temptation moment calmly
     const logBtn = screen.getByRole("button", { name: "Log Temptation Time" });
     await user.press(logBtn);
-    expect(await screen.findByText("Temptation Time Logged Calmly")).toBeOnTheScreen();
+    expect(await screen.findByText(/Temptation time logged calmly/i)).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Undo temptation log" })).toBeOnTheScreen();
 
     // Return in Peace invokes navigation.goBack
     await user.press(screen.getByRole("button", { name: "Return in Peace" }));
@@ -325,7 +326,7 @@ describe("PrayHubScreen (RNTL v14)", () => {
     jest.useRealTimers();
   });
 
-  it("switches cleanly between Liturgy and Devotions segments in Adult Mode", async () => {
+  it("defaults to Pray (Devotions) and switches cleanly across Pray, Saved, and Liturgy segments in Adult Mode", async () => {
     const user = userEvent.setup();
     const navigate = jest.fn();
 
@@ -339,19 +340,12 @@ describe("PrayHubScreen (RNTL v14)", () => {
 
     expect(await screen.findByRole("header", { name: "Pray" })).toBeOnTheScreen();
 
+    const prayTab = screen.getByRole("tab", { name: "Pray" });
+    const savedTab = screen.getByRole("tab", { name: /Saved/i });
     const liturgyTab = screen.getByRole("tab", { name: "Liturgy" });
-    const devotionsTab = screen.getByRole("tab", { name: "Devotions" });
 
-    expect(liturgyTab).toBeSelected();
-    expect(screen.getByRole("button", { name: "Follow Mass" })).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Liturgical Calendar" })).toBeOnTheScreen();
-    expect(screen.getByText("Today's Mass Readings")).toBeOnTheScreen();
-    expect(screen.getByRole("button", { name: "Pray Lectio Divina" })).toBeOnTheScreen();
-    expect(screen.getByText("Fasting & Eucharistic Fast")).toBeOnTheScreen();
-
-    // Switch to Devotions lens
-    await user.press(devotionsTab);
-    expect(devotionsTab).toBeSelected();
+    // Defaults directly to Pray (Devotions) so prayers, chaplets, and hours are immediately visible
+    expect(prayTab).toBeSelected();
     expect(screen.getByText("Hours & Angelus")).toBeOnTheScreen();
     expect(screen.getByText("18 Chaplets & Rosary")).toBeOnTheScreen();
     expect(screen.getByText("Stations of the Cross")).toBeOnTheScreen();
@@ -359,10 +353,23 @@ describe("PrayHubScreen (RNTL v14)", () => {
     expect(screen.getByText("Prayers & Litanies")).toBeOnTheScreen();
     expect(screen.getByText("Intentions & Novenas")).toBeOnTheScreen();
 
-    // Switch back to Liturgy lens
+    // Switch to Saved (Bookmarks & Reminders Manager)
+    await user.press(savedTab);
+    expect(savedTab).toBeSelected();
+    expect(screen.getAllByText(/Angelus Bells/i).length).toBeGreaterThan(0);
+
+    // Switch to Liturgy lens
     await user.press(liturgyTab);
     expect(liturgyTab).toBeSelected();
+    expect(screen.getByRole("button", { name: "Follow Mass" })).toBeOnTheScreen();
     expect(screen.getByText("Today's Mass Readings")).toBeOnTheScreen();
+    expect(screen.getByRole("button", { name: "Pray Lectio Divina" })).toBeOnTheScreen();
+    expect(screen.getByText("Fasting & Eucharistic Fast")).toBeOnTheScreen();
+
+    // Switch back to Pray lens
+    await user.press(prayTab);
+    expect(prayTab).toBeSelected();
+    expect(screen.getByText("18 Chaplets & Rosary")).toBeOnTheScreen();
   });
 
   it("renders simplified Kid Mode cards without adult fasting or segmented Liturgy/Devotions clutter", async () => {

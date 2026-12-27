@@ -530,8 +530,13 @@ export function JournalEditorScreen() {
       add(m);
     }
 
-    // Ensure all four core Catholic modes are always reachable
+    // Ensure all four core Catholic modes are prioritized next
     for (const m of CORE_JOURNAL_MODES) {
+      add(m);
+    }
+
+    // Expose all remaining Catholic journal traditions without requiring a charism switch
+    for (const m of ALL_JOURNAL_MODES) {
       add(m);
     }
 
@@ -581,39 +586,94 @@ export function JournalEditorScreen() {
     return false;
   }, [activeSections, directorGuidance, mode, title]);
 
+  const isPrefilledNew =
+    !existingEntry && Boolean(prefillTitle || prefillSections);
+
   const hasUnsavedChanges = useMemo(() => {
+    if (isPrefilledNew && canSave) {
+      return true;
+    }
     if (title !== initialSnapshot.title) {
       return true;
     }
     if (mode !== initialSnapshot.mode) {
       return true;
     }
-    const initialModeValues = initialSnapshot.sectionsByMode[mode];
-    const fieldsChanged = currentModeFields.some(
-      (field) =>
-        (currentValues[field.key] ?? "") !== (initialModeValues[field.key] ?? ""),
-    );
-    if (fieldsChanged) {
+    if (
+      mood !== initialSnapshot.mood ||
+      followsDirectionSession !== initialSnapshot.followsDirectionSession ||
+      directorGuidance !== initialSnapshot.directorGuidance
+    ) {
       return true;
     }
-    if (mode === "ignatian_discernment") {
-      return (
-        mood !== initialSnapshot.mood ||
-        followsDirectionSession !== initialSnapshot.followsDirectionSession ||
-        directorGuidance !== initialSnapshot.directorGuidance
-      );
+    for (const m of ALL_JOURNAL_MODES) {
+      const initialModeValues = initialSnapshot.sectionsByMode[m];
+      const currentModeValues = sectionsByMode[m];
+      for (const field of MODE_FIELDS[m]) {
+        if (
+          (currentModeValues[field.key] ?? "") !==
+          (initialModeValues[field.key] ?? "")
+        ) {
+          return true;
+        }
+      }
     }
     return false;
   }, [
-    currentModeFields,
-    currentValues,
+    canSave,
     directorGuidance,
     followsDirectionSession,
     initialSnapshot,
+    isPrefilledNew,
     mode,
     mood,
+    sectionsByMode,
     title,
   ]);
+
+  const handleSelectMode = useCallback(
+    (nextMode: JournalMode) => {
+      if (nextMode === mode) {
+        return;
+      }
+      const currentHasText =
+        Object.keys(activeSections).length > 0 ||
+        (mode === "ignatian_discernment" && directorGuidance.trim().length > 0);
+
+      if (!currentHasText) {
+        triggerHaptic("selection");
+        setMode(nextMode);
+        return;
+      }
+
+      const switchTitle = "Switch reflection mode?";
+      const switchMessage = `Only sections from the active mode are saved. Your ${MODE_SHORT_LABELS[mode]} notes will remain here if you switch back before saving, or will not be included if you save as ${MODE_SHORT_LABELS[nextMode]}.`;
+
+      if (Platform.OS === "web") {
+        const confirmed =
+          typeof window !== "undefined" && typeof window.confirm === "function"
+            ? window.confirm(`${switchTitle}\n\n${switchMessage}`)
+            : true;
+        if (confirmed) {
+          triggerHaptic("selection");
+          setMode(nextMode);
+        }
+        return;
+      }
+
+      Alert.alert(switchTitle, switchMessage, [
+        { text: "Keep Writing", style: "cancel" },
+        {
+          text: `Switch to ${MODE_SHORT_LABELS[nextMode]}`,
+          onPress: () => {
+            triggerHaptic("selection");
+            setMode(nextMode);
+          },
+        },
+      ]);
+    },
+    [activeSections, directorGuidance, mode, triggerHaptic],
+  );
 
   useEffect(() => {
     const unsubscribe = navigation.addListener("beforeRemove", (event) => {
@@ -772,7 +832,11 @@ export function JournalEditorScreen() {
   return (
     <Screen
       scrollable={true}
-      edges={["top", "bottom", "left", "right"]}
+      edges={
+        Platform.OS === "ios"
+          ? ["bottom", "left", "right"]
+          : ["top", "bottom", "left", "right"]
+      }
       keyboardAvoiding={true}
       contentPaddingBottom={spacing.xxl * 2}
       header={headerBar}
@@ -797,10 +861,7 @@ export function JournalEditorScreen() {
                 accessibilityRole="radio"
                 accessibilityLabel={option.a11yLabel}
                 accessibilityState={{ selected }}
-                onPress={() => {
-                  triggerHaptic("selection");
-                  setMode(option.key);
-                }}
+                onPress={() => handleSelectMode(option.key)}
                 style={({ pressed }) => [
                   styles.modeChip,
                   {

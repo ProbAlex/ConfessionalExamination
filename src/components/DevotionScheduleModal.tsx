@@ -1,18 +1,25 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import {
+  Linking,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
-  Switch,
   Text,
   View,
 } from "react-native";
+import DateTimePicker, {
+  type DateTimePickerEvent,
+} from "@react-native-community/datetimepicker";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import {
   Bell,
+  BellOff,
   Bookmark,
   Check,
   Clock,
+  ExternalLink,
   Minus,
   Plus,
   Trash2,
@@ -22,7 +29,7 @@ import {
 import { useAppStore } from "@/context/AppStoreContext";
 import { formatSlotTime12h } from "@/services/domain";
 import { requestNotificationPermissionsOnOptIn } from "@/services/notifications";
-import { radii, spacing, useTheme } from "@/theme";
+import { layout, radii, spacing, useTheme } from "@/theme";
 import type {
   DevotionBookmarkKind,
   DevotionSchedule,
@@ -37,6 +44,8 @@ export interface DevotionScheduleModalProps {
   targetId: string;
   title: string;
   subtitle?: string;
+  /** When true, pre-selects the Reminder section when opening for an unscheduled bookmark. */
+  defaultReminderOn?: boolean;
 }
 
 const WEEKDAYS: Array<{ value: 0 | 1 | 2 | 3 | 4 | 5 | 6; label: string }> = [
@@ -65,9 +74,17 @@ const FREQUENCY_OPTIONS: Array<{ value: DevotionScheduleFrequency; label: string
   { value: "monthly", label: "Monthly" },
 ];
 
+const MONTHLY_QUICK_DAYS = [1, 15, 28] as const;
+
 function stepTime(time: ReminderTime, deltaMinutes: number): ReminderTime {
   const total = (time.hour * 60 + time.minute + deltaMinutes + 24 * 60) % (24 * 60);
   return { hour: Math.floor(total / 60), minute: total % 60 };
+}
+
+function reminderTimeToDate(time: ReminderTime): Date {
+  const d = new Date();
+  d.setHours(time.hour, time.minute, 0, 0);
+  return d;
 }
 
 export function formatDevotionScheduleSummary(schedule?: DevotionSchedule): string {
@@ -97,8 +114,10 @@ export function DevotionScheduleModal({
   targetId,
   title,
   subtitle,
+  defaultReminderOn = false,
 }: DevotionScheduleModalProps) {
   const { colors, type } = useTheme();
+  const insets = useSafeAreaInsets();
   const {
     bookmarkedDevotions,
     saveBookmarkedDevotion,
@@ -116,15 +135,32 @@ export function DevotionScheduleModal({
   const [weekdays, setWeekdays] = useState<Array<0 | 1 | 2 | 3 | 4 | 5 | 6>>([5]);
   const [dayOfMonth, setDayOfMonth] = useState<number>(1);
   const [time, setTime] = useState<ReminderTime>({ hour: 8, minute: 0 });
-  const [permissionNotice, setPermissionNotice] = useState<string | null>(null);
+  const [showNativePicker, setShowNativePicker] = useState(false);
+  const [permissionDenied, setPermissionDenied] = useState(false);
   const [saving, setSaving] = useState(false);
+
+  // Only initialize state when modal transitions from closed -> open (or target changes while open)
+  const prevOpenKeyRef = useRef<string | null>(null);
 
   useEffect(() => {
     if (!visible) {
+      prevOpenKeyRef.current = null;
+      setShowNativePicker(false);
       return;
     }
-    setPermissionNotice(null);
-    if (existing?.schedule && existing.schedule.enabled && existing.schedule.frequency !== "none") {
+    const openKey = `${kind}:${targetId}`;
+    if (prevOpenKeyRef.current === openKey) {
+      return;
+    }
+    prevOpenKeyRef.current = openKey;
+    setPermissionDenied(false);
+    setShowNativePicker(false);
+
+    if (
+      existing?.schedule &&
+      existing.schedule.enabled &&
+      existing.schedule.frequency !== "none"
+    ) {
       setReminderEnabled(true);
       setFrequency(existing.schedule.frequency);
       setWeekdays(
@@ -135,7 +171,7 @@ export function DevotionScheduleModal({
       setDayOfMonth(existing.schedule.dayOfMonth ?? 1);
       setTime(existing.schedule.time ?? { hour: 8, minute: 0 });
     } else {
-      setReminderEnabled(false);
+      setReminderEnabled(defaultReminderOn);
       setFrequency("daily");
       setWeekdays([5]);
       setDayOfMonth(1);
@@ -144,25 +180,25 @@ export function DevotionScheduleModal({
           ? { hour: 15, minute: 0 }
           : targetId === "compline"
             ? { hour: 21, minute: 30 }
-            : { hour: 8, minute: 0 },
+            : targetId === "angelus"
+              ? { hour: 12, minute: 0 }
+              : { hour: 8, minute: 0 },
       );
     }
-  }, [visible, existing, targetId]);
+  }, [visible, existing, kind, targetId, defaultReminderOn]);
 
-  const handleToggleReminder = async (nextVal: boolean) => {
+  const handleSelectMode = async (enableReminder: boolean) => {
     triggerHaptic("selection");
-    setPermissionNotice(null);
-    if (nextVal) {
+    setPermissionDenied(false);
+    if (enableReminder) {
       const granted = await requestNotificationPermissionsOnOptIn();
       if (!granted) {
-        setPermissionNotice(
-          "Notification permission was not granted. You can enable notifications in your device settings at any time.",
-        );
+        setPermissionDenied(true);
         setReminderEnabled(false);
         return;
       }
     }
-    setReminderEnabled(nextVal);
+    setReminderEnabled(enableReminder);
   };
 
   const toggleWeekday = (day: 0 | 1 | 2 | 3 | 4 | 5 | 6) => {
@@ -175,13 +211,33 @@ export function DevotionScheduleModal({
     });
   };
 
+  const handleNativeTimeChange = (event: DateTimePickerEvent, selected?: Date) => {
+    if (Platform.OS === "android") {
+      setShowNativePicker(false);
+    }
+    if (event.type === "set" && selected) {
+      setTime({ hour: selected.getHours(), minute: selected.getMinutes() });
+    }
+  };
+
   const handleSave = async () => {
     if (saving) {
       return;
     }
     setSaving(true);
     try {
-      const schedule: DevotionSchedule | undefined = reminderEnabled
+      let effectiveEnabled = reminderEnabled;
+      if (effectiveEnabled) {
+        const granted = await requestNotificationPermissionsOnOptIn();
+        if (!granted) {
+          setPermissionDenied(true);
+          effectiveEnabled = false;
+          setReminderEnabled(false);
+          return;
+        }
+      }
+
+      const schedule: DevotionSchedule | undefined = effectiveEnabled
         ? {
             enabled: true,
             frequency,
@@ -200,9 +256,11 @@ export function DevotionScheduleModal({
       });
       triggerHaptic("success");
       showToast(
-        reminderEnabled
-          ? `Saved & scheduled (${formatDevotionScheduleSummary(schedule)})`
-          : "Saved to My Devotions",
+        effectiveEnabled
+          ? `Saved · ${formatDevotionScheduleSummary(schedule)}`
+          : existing?.schedule?.enabled
+            ? "Reminder turned off (bookmark kept)"
+            : "Saved to My Devotions",
       );
       onClose();
     } finally {
@@ -220,6 +278,16 @@ export function DevotionScheduleModal({
     onClose();
   };
 
+  const primaryCtaLabel = reminderEnabled
+    ? existing
+      ? "Save Reminder & Bookmark"
+      : "Bookmark & Set Reminder"
+    : existing?.schedule?.enabled
+      ? "Turn Off Reminder (Keep Bookmark)"
+      : existing
+        ? "Keep Bookmark (No Reminder)"
+        : "Save Bookmark Only";
+
   return (
     <Modal
       visible={visible}
@@ -234,7 +302,14 @@ export function DevotionScheduleModal({
         "landscape-right",
       ]}
     >
-      <View style={[styles.backdrop, { backgroundColor: colors.overlayScrim }]}>
+      <View style={styles.modalRoot}>
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Dismiss bookmark dialog"
+          onPress={onClose}
+          style={[StyleSheet.absoluteFill, { backgroundColor: colors.overlayScrim }]}
+        />
+
         <View
           style={[
             styles.sheet,
@@ -257,7 +332,12 @@ export function DevotionScheduleModal({
             ]}
           >
             <View style={styles.headerTitleRow}>
-              <Bookmark color={colors.accentPrimary} size={20} strokeWidth={2} />
+              <Bookmark
+                color={colors.accentPrimary}
+                fill={existing ? colors.accentPrimary : "none"}
+                size={20}
+                strokeWidth={2}
+              />
               <View style={{ flex: 1 }}>
                 <Text
                   style={[
@@ -266,7 +346,7 @@ export function DevotionScheduleModal({
                   ]}
                   numberOfLines={1}
                 >
-                  {existing ? "Saved Devotion & Reminder" : "Bookmark Devotion"}
+                  {existing ? "Edit Saved Devotion & Reminder" : "Bookmark & Schedule Reminder"}
                 </Text>
                 <Text
                   style={[type.caption, { color: colors.textSecondary }]}
@@ -289,13 +369,16 @@ export function DevotionScheduleModal({
           <ScrollView
             contentContainerStyle={{
               padding: spacing.lg,
+              paddingBottom: Math.max(spacing.xl, insets.bottom + spacing.lg),
               gap: spacing.md,
             }}
             showsVerticalScrollIndicator={false}
           >
+            {/* Clear 2-Mode Segmented Control: Bookmark + Reminder | Bookmark Only */}
             <View
+              accessibilityRole="tablist"
               style={[
-                styles.rowCard,
+                styles.modeTrack,
                 {
                   backgroundColor: colors.bgSurfaceSubtle,
                   borderColor: colors.borderSubtle,
@@ -303,36 +386,117 @@ export function DevotionScheduleModal({
                 },
               ]}
             >
-              <View style={{ flexDirection: "row", alignItems: "center", gap: 10, flex: 1 }}>
-                <Bell color={colors.accentPrimary} size={18} />
-                <View style={{ flex: 1 }}>
-                  <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Schedule Local Reminder
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    Gentle on-device prompt (daily, weekly, or monthly).
-                  </Text>
-                </View>
-              </View>
-              <Switch
-                value={reminderEnabled}
-                onValueChange={(val) => void handleToggleReminder(val)}
-                trackColor={{ false: colors.borderInteractive, true: colors.accentPrimary }}
-                thumbColor={colors.bgSurface}
-              />
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: reminderEnabled }}
+                onPress={() => void handleSelectMode(true)}
+                style={[
+                  styles.modeTab,
+                  {
+                    backgroundColor: reminderEnabled
+                      ? colors.accentFill
+                      : "transparent",
+                    borderRadius: radii.sm,
+                  },
+                ]}
+              >
+                <Bell
+                  size={16}
+                  color={reminderEnabled ? colors.onAccentFill : colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    type.caption,
+                    {
+                      color: reminderEnabled ? colors.onAccentFill : colors.textPrimary,
+                      fontWeight: "700",
+                    },
+                  ]}
+                >
+                  Schedule Reminder
+                </Text>
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="tab"
+                accessibilityState={{ selected: !reminderEnabled }}
+                onPress={() => void handleSelectMode(false)}
+                style={[
+                  styles.modeTab,
+                  {
+                    backgroundColor: !reminderEnabled
+                      ? colors.bgSurface
+                      : "transparent",
+                    borderRadius: radii.sm,
+                    borderWidth: !reminderEnabled ? 1 : 0,
+                    borderColor: colors.borderSubtle,
+                  },
+                ]}
+              >
+                <BellOff
+                  size={16}
+                  color={!reminderEnabled ? colors.accentPrimary : colors.textSecondary}
+                />
+                <Text
+                  style={[
+                    type.caption,
+                    {
+                      color: !reminderEnabled ? colors.textPrimary : colors.textSecondary,
+                      fontWeight: "700",
+                    },
+                  ]}
+                >
+                  Bookmark Only
+                </Text>
+              </Pressable>
             </View>
 
-            {permissionNotice ? (
-              <Text style={[type.caption, { color: colors.statusWarning }]}>
-                {permissionNotice}
-              </Text>
+            {permissionDenied ? (
+              <View
+                style={[
+                  styles.permissionBanner,
+                  {
+                    backgroundColor: colors.bgTintWarning,
+                    borderColor: colors.statusWarning,
+                    borderRadius: radii.md,
+                  },
+                ]}
+              >
+                <Text style={[type.caption, { color: colors.textPrimary, flex: 1 }]}>
+                  Notifications are turned off for Confessitron. Enable them in Device
+                  Settings to receive prayer reminders.
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  onPress={() => void Linking.openSettings()}
+                  style={[
+                    styles.openSettingsBtn,
+                    {
+                      backgroundColor: colors.bgSurface,
+                      borderColor: colors.borderInteractive,
+                      borderRadius: radii.sm,
+                    },
+                  ]}
+                >
+                  <ExternalLink size={14} color={colors.accentPrimary} />
+                  <Text
+                    style={[
+                      type.caption,
+                      { color: colors.accentPrimary, fontWeight: "700" },
+                    ]}
+                  >
+                    Open Settings
+                  </Text>
+                </Pressable>
+              </View>
             ) : null}
 
             {reminderEnabled ? (
               <View style={{ gap: spacing.md }}>
+                {/* Cadence / Frequency */}
                 <View style={{ gap: 8 }}>
                   <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
-                    FREQUENCY
+                    CADENCE (FREQUENCY)
                   </Text>
                   <View style={styles.chipRow}>
                     {FREQUENCY_OPTIONS.map((opt) => {
@@ -345,6 +509,7 @@ export function DevotionScheduleModal({
                             setFrequency(opt.value);
                           }}
                           accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
                           style={[
                             styles.chip,
                             {
@@ -363,7 +528,7 @@ export function DevotionScheduleModal({
                               type.caption,
                               {
                                 color: active ? colors.onAccentFill : colors.textPrimary,
-                                fontWeight: "600",
+                                fontWeight: "700",
                               },
                             ]}
                           >
@@ -375,12 +540,13 @@ export function DevotionScheduleModal({
                   </View>
                 </View>
 
+                {/* Weekly Days — single crisp 7-column row (zero Saturday wrap on 375pt) */}
                 {frequency === "weekly" ? (
                   <View style={{ gap: 8 }}>
                     <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
                       DAYS OF THE WEEK
                     </Text>
-                    <View style={styles.chipRow}>
+                    <View style={styles.weekdayRow}>
                       {WEEKDAYS.map((d) => {
                         const active = weekdays.includes(d.value);
                         return (
@@ -388,6 +554,8 @@ export function DevotionScheduleModal({
                             key={d.value}
                             onPress={() => toggleWeekday(d.value)}
                             accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            accessibilityLabel={d.label}
                             style={[
                               styles.dayChip,
                               {
@@ -397,7 +565,7 @@ export function DevotionScheduleModal({
                                 borderColor: active
                                   ? colors.accentFill
                                   : colors.borderSubtle,
-                                borderRadius: radii.md,
+                                borderRadius: radii.sm,
                               },
                             ]}
                           >
@@ -406,7 +574,8 @@ export function DevotionScheduleModal({
                                 type.caption,
                                 {
                                   color: active ? colors.onAccentFill : colors.textPrimary,
-                                  fontWeight: "600",
+                                  fontWeight: "700",
+                                  fontSize: 11,
                                 },
                               ]}
                             >
@@ -419,6 +588,7 @@ export function DevotionScheduleModal({
                   </View>
                 ) : null}
 
+                {/* Monthly Day Selector + Quick Day Chips */}
                 {frequency === "monthly" ? (
                   <View style={{ gap: 8 }}>
                     <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
@@ -465,9 +635,50 @@ export function DevotionScheduleModal({
                         <Plus color={colors.textPrimary} size={18} />
                       </Pressable>
                     </View>
+                    <View style={styles.chipRow}>
+                      {MONTHLY_QUICK_DAYS.map((dayOpt) => {
+                        const active = dayOfMonth === dayOpt;
+                        return (
+                          <Pressable
+                            key={dayOpt}
+                            onPress={() => {
+                              triggerHaptic("selection");
+                              setDayOfMonth(dayOpt);
+                            }}
+                            accessibilityRole="button"
+                            accessibilityState={{ selected: active }}
+                            style={[
+                              styles.presetChip,
+                              {
+                                backgroundColor: active
+                                  ? colors.bgTintPrimary
+                                  : colors.bgSurfaceSubtle,
+                                borderColor: active
+                                  ? colors.accentPrimary
+                                  : colors.borderSubtle,
+                                borderRadius: radii.md,
+                              },
+                            ]}
+                          >
+                            <Text
+                              style={[
+                                type.caption,
+                                {
+                                  color: active ? colors.accentPrimary : colors.textSecondary,
+                                  fontWeight: "700",
+                                },
+                              ]}
+                            >
+                              {dayOpt === 1 ? "1st of Month" : dayOpt === 15 ? "15th" : "28th"}
+                            </Text>
+                          </Pressable>
+                        );
+                      })}
+                    </View>
                   </View>
                 ) : null}
 
+                {/* Reminder Time — Exact Native Picker + ±5m/±15m Steppers + 44pt Quick Presets */}
                 <View style={{ gap: 8 }}>
                   <Text style={[type.sectionHeader, { color: colors.textSecondary }]}>
                     REMINDER TIME
@@ -493,7 +704,19 @@ export function DevotionScheduleModal({
                     >
                       <Minus color={colors.textPrimary} size={18} />
                     </Pressable>
-                    <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
+
+                    <Pressable
+                      accessibilityRole="button"
+                      accessibilityLabel={`Reminder time ${formatSlotTime12h(
+                        time.hour,
+                        time.minute,
+                      )}. Tap to pick exact minute`}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setShowNativePicker((prev) => !prev);
+                      }}
+                      style={styles.timeReadoutBtn}
+                    >
                       <Clock color={colors.accentPrimary} size={18} />
                       <Text
                         style={[
@@ -503,7 +726,18 @@ export function DevotionScheduleModal({
                       >
                         {formatSlotTime12h(time.hour, time.minute)}
                       </Text>
-                    </View>
+                      {Platform.OS !== "web" ? (
+                        <Text
+                          style={[
+                            type.caption,
+                            { color: colors.accentPrimary, fontWeight: "600" },
+                          ]}
+                        >
+                          {showNativePicker ? "Hide" : "Pick"}
+                        </Text>
+                      ) : null}
+                    </Pressable>
+
                     <Pressable
                       onPress={() => {
                         triggerHaptic("selection");
@@ -516,6 +750,27 @@ export function DevotionScheduleModal({
                       <Plus color={colors.textPrimary} size={18} />
                     </Pressable>
                   </View>
+
+                  {Platform.OS !== "web" && showNativePicker ? (
+                    <View
+                      style={[
+                        styles.nativePickerWrap,
+                        {
+                          backgroundColor: colors.bgSurfaceSubtle,
+                          borderColor: colors.borderSubtle,
+                          borderRadius: radii.md,
+                        },
+                      ]}
+                    >
+                      <DateTimePicker
+                        value={reminderTimeToDate(time)}
+                        mode="time"
+                        display={Platform.OS === "ios" ? "spinner" : "default"}
+                        onChange={handleNativeTimeChange}
+                        themeVariant={colors.scheme}
+                      />
+                    </View>
+                  ) : null}
 
                   <View style={styles.chipRow}>
                     {TIME_PRESETS.map((preset) => {
@@ -530,6 +785,7 @@ export function DevotionScheduleModal({
                             setTime(preset.time);
                           }}
                           accessibilityRole="button"
+                          accessibilityState={{ selected: active }}
                           style={[
                             styles.presetChip,
                             {
@@ -560,7 +816,30 @@ export function DevotionScheduleModal({
                   </View>
                 </View>
               </View>
-            ) : null}
+            ) : (
+              <View
+                style={[
+                  styles.bookmarkOnlyHint,
+                  {
+                    backgroundColor: colors.bgSurfaceSubtle,
+                    borderColor: colors.borderSubtle,
+                    borderRadius: radii.md,
+                  },
+                ]}
+              >
+                <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                  Saved for quick 1-tap access in{" "}
+                  <Text style={{ color: colors.textPrimary, fontWeight: "600" }}>
+                    My Saved Devotions
+                  </Text>{" "}
+                  without scheduling a notification. Tap{" "}
+                  <Text style={{ color: colors.accentPrimary, fontWeight: "600" }}>
+                    Schedule Reminder
+                  </Text>{" "}
+                  above anytime to set a daily, weekly, or monthly prompt.
+                </Text>
+              </View>
+            )}
 
             <View style={styles.actions}>
               <Pressable
@@ -576,13 +855,8 @@ export function DevotionScheduleModal({
                 ]}
               >
                 <Check color={colors.onAccentFill} size={18} />
-                <Text
-                  style={[
-                    type.bodyStrong,
-                    { color: colors.onAccentFill },
-                  ]}
-                >
-                  {existing ? "Update Saved Devotion" : "Save to My Devotions"}
+                <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>
+                  {primaryCtaLabel}
                 </Text>
               </Pressable>
 
@@ -599,12 +873,7 @@ export function DevotionScheduleModal({
                   ]}
                 >
                   <Trash2 color={colors.statusDanger} size={17} />
-                  <Text
-                    style={[
-                      type.bodyStrong,
-                      { color: colors.statusDanger },
-                    ]}
-                  >
+                  <Text style={[type.bodyStrong, { color: colors.statusDanger }]}>
                     Remove Bookmark
                   </Text>
                 </Pressable>
@@ -618,12 +887,12 @@ export function DevotionScheduleModal({
 }
 
 const styles = StyleSheet.create({
-  backdrop: {
+  modalRoot: {
     flex: 1,
     justifyContent: "flex-end",
   },
   sheet: {
-    maxHeight: "88%",
+    maxHeight: "90%",
     borderTopWidth: 1,
   },
   header: {
@@ -640,18 +909,39 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   closeBtn: {
-    minWidth: 44,
-    minHeight: 44,
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
-  rowCard: {
+  modeTrack: {
+    flexDirection: "row",
+    padding: 4,
+    borderWidth: 1,
+    gap: 6,
+  },
+  modeTab: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
     flexDirection: "row",
     alignItems: "center",
-    justifyContent: "space-between",
-    padding: 14,
+    justifyContent: "center",
+    gap: 6,
+    paddingHorizontal: 10,
+  },
+  permissionBanner: {
+    padding: 12,
     borderWidth: 1,
-    gap: 12,
+    gap: 10,
+  },
+  openSettingsBtn: {
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 6,
+    borderWidth: 1,
+    paddingHorizontal: 12,
   },
   chipRow: {
     flexDirection: "row",
@@ -661,22 +951,26 @@ const styles = StyleSheet.create({
   chip: {
     flex: 1,
     minWidth: 92,
-    minHeight: 44,
+    minHeight: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
     paddingHorizontal: 12,
   },
+  weekdayRow: {
+    flexDirection: "row",
+    gap: 4,
+  },
   dayChip: {
-    minWidth: 44,
-    minHeight: 44,
+    flex: 1,
+    minHeight: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
     borderWidth: 1,
-    paddingHorizontal: 10,
+    paddingHorizontal: 2,
   },
   presetChip: {
-    minHeight: 38,
+    minHeight: layout.minTouchTarget,
     paddingHorizontal: 12,
     paddingVertical: 8,
     alignItems: "center",
@@ -691,15 +985,31 @@ const styles = StyleSheet.create({
     padding: 6,
   },
   stepperBtn: {
-    minWidth: 44,
-    minHeight: 44,
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
+  },
+  timeReadoutBtn: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: 8,
+  },
+  nativePickerWrap: {
+    borderWidth: 1,
+    overflow: "hidden",
+    alignItems: "center",
+  },
+  bookmarkOnlyHint: {
+    padding: 14,
+    borderWidth: 1,
   },
   actions: {
     gap: 10,
     marginTop: 4,
-    paddingBottom: 16,
   },
   primaryBtn: {
     minHeight: 50,

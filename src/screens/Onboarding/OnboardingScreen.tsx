@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Platform,
   Pressable,
@@ -96,7 +96,7 @@ function toConfessionCadence(days: number): ConfessionCadenceDays {
   return 365;
 }
 
-export function OnboardingScreen({ navigation }: Props) {
+export function OnboardingScreen(_props: Props) {
   const { colors, type } = useTheme();
   const {
     settings,
@@ -105,6 +105,7 @@ export function OnboardingScreen({ navigation }: Props) {
     triggerHaptic,
   } = useAppStore();
 
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
   const [step, setStep] = useState<StepNumber>(1);
   const [appLockEnabled, setAppLockEnabled] = useState(settings.appLockEnabled);
   const [biometricLabel, setBiometricLabel] = useState(
@@ -120,7 +121,7 @@ export function OnboardingScreen({ navigation }: Props) {
     settings.spiritualityId ?? "ignatian",
   );
   const [hasPickedSpirituality, setHasPickedSpirituality] = useState(false);
-  const [charismExpanded, setCharismExpanded] = useState(true);
+  const [charismExpanded, setCharismExpanded] = useState(false);
 
   const [selectedVocations, setSelectedVocations] = useState<
     Array<Exclude<VocationPackId, "general" | "children">>
@@ -137,6 +138,10 @@ export function OnboardingScreen({ navigation }: Props) {
     () => SPIRITUALITY_OVERLAYS[spiritualityId] ?? SPIRITUALITY_OVERLAYS.ignatian,
     [spiritualityId],
   );
+
+  useEffect(() => {
+    scrollRef.current?.scrollTo({ y: 0, animated: false });
+  }, [step]);
 
   useEffect(() => {
     let active = true;
@@ -272,21 +277,12 @@ export function OnboardingScreen({ navigation }: Props) {
         showLeoninePrayers1962: riteId === "roman_1962",
         appLockEnabled,
         confessionCadenceDays: toConfessionCadence(rite.recommendedCadenceDays),
-        confessionReminderEnabled: remindersEnabled,
+        confessionReminderEnabled: kidModeEnabled ? false : remindersEnabled,
         dailyExamenReminder: remindersEnabled,
         discreetNotifications: true,
       });
 
       triggerHaptic("success");
-
-      // RootNavigator conditionally swaps Onboarding -> MainTabs once hasCompletedOnboarding
-      // becomes true; guard navigation call in case it is still focused.
-      if (navigation.isFocused()) {
-        navigation.reset({
-          index: 0,
-          routes: [{ name: "MainTabs" }],
-        });
-      }
     } finally {
       setIsFinishing(false);
     }
@@ -318,28 +314,36 @@ export function OnboardingScreen({ navigation }: Props) {
         <Text style={[type.caption, { color: colors.textSecondary }]}>
           Step {step} of 3
         </Text>
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="Skip setup and use Catholic Roman Rite defaults"
-          accessibilityState={{ disabled: isFinishing }}
-          disabled={isFinishing}
-          onPress={() => {
-            void handleComplete();
-          }}
-          style={({ pressed }) => [
-            styles.skipBtn,
-            { opacity: isFinishing ? 0.45 : pressed ? 0.72 : 1 },
-          ]}
-        >
-          <Text
-            style={[
-              type.subhead,
-              { color: colors.accentPrimary, fontWeight: "600" },
+        {step < 3 ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              step === 1
+                ? "Skip setup and use Roman Rite defaults"
+                : "Finish setup with current selections"
+            }
+            accessibilityState={{ disabled: isFinishing }}
+            disabled={isFinishing}
+            onPress={() => {
+              void handleComplete();
+            }}
+            style={({ pressed }) => [
+              styles.skipBtn,
+              { opacity: isFinishing ? 0.45 : pressed ? 0.72 : 1 },
             ]}
           >
-            Skip
-          </Text>
-        </Pressable>
+            <Text
+              style={[
+                type.subhead,
+                { color: colors.accentPrimary, fontWeight: "600" },
+              ]}
+            >
+              {step === 1 ? "Skip Setup" : "Finish Now"}
+            </Text>
+          </Pressable>
+        ) : (
+          <View style={styles.skipPlaceholder} />
+        )}
       </View>
 
       <View
@@ -407,6 +411,7 @@ export function OnboardingScreen({ navigation }: Props) {
 
   return (
     <Screen
+      scrollRef={scrollRef}
       edges={["top", "bottom", "left", "right"]}
       header={headerBar}
       footer={footerBar}
@@ -485,10 +490,13 @@ export function OnboardingScreen({ navigation }: Props) {
                   void handleToggleAppLock(val);
                 }}
                 trackColor={{
-                  false: colors.borderSubtle,
+                  false: colors.borderInteractive,
                   true: colors.accentFill,
                 }}
-                thumbColor={colors.bgSurface}
+                thumbColor={
+                  Platform.OS === "ios" ? undefined : colors.onAccentFill
+                }
+                ios_backgroundColor={colors.bgSurfaceSubtle}
                 accessibilityLabel={`Enable App Lock with ${biometricLabel}`}
               />
             </View>
@@ -557,6 +565,7 @@ export function OnboardingScreen({ navigation }: Props) {
                   onPress={() => handleSelectRite(item.id)}
                   style={({ pressed }) => [
                     styles.riteCard,
+                    !isSelected && styles.riteCardCompact,
                     {
                       backgroundColor: isSelected
                         ? colors.bgTintPrimary
@@ -572,8 +581,9 @@ export function OnboardingScreen({ navigation }: Props) {
                     <View style={styles.flexCol}>
                       <View style={styles.riteTitleRow}>
                         <Text
+                          numberOfLines={isSelected ? undefined : 1}
                           style={[
-                            type.cardTitle,
+                            isSelected ? type.cardTitle : type.bodyStrong,
                             styles.riteNameText,
                             { color: colors.textPrimary },
                           ]}
@@ -590,6 +600,7 @@ export function OnboardingScreen({ navigation }: Props) {
                         />
                       </View>
                       <Text
+                        numberOfLines={isSelected ? undefined : 1}
                         style={[type.caption, { color: colors.accentPrimary }]}
                       >
                         {item.subtitle}
@@ -604,12 +615,13 @@ export function OnboardingScreen({ navigation }: Props) {
                     ) : null}
                   </View>
 
-                  <Text
-                    numberOfLines={3}
-                    style={[type.subhead, { color: colors.textSecondary }]}
-                  >
-                    {item.description}
-                  </Text>
+                  {isSelected ? (
+                    <Text
+                      style={[type.subhead, { color: colors.textSecondary }]}
+                    >
+                      {item.description}
+                    </Text>
+                  ) : null}
                 </Pressable>
               );
             })}
@@ -745,10 +757,13 @@ export function OnboardingScreen({ navigation }: Props) {
                   setKidModeEnabled(val);
                 }}
                 trackColor={{
-                  false: colors.borderSubtle,
+                  false: colors.borderInteractive,
                   true: colors.statusGold,
                 }}
-                thumbColor={colors.bgSurface}
+                thumbColor={
+                  Platform.OS === "ios" ? undefined : colors.onAccentFill
+                }
+                ios_backgroundColor={colors.bgSurfaceSubtle}
                 accessibilityLabel="Enable Children and First Confession Mode"
               />
             </View>
@@ -827,11 +842,14 @@ export function OnboardingScreen({ navigation }: Props) {
               accessibilityRole="header"
               style={[type.screenTitle, { color: colors.textPrimary }]}
             >
-              Baseline &amp; Gentle Reminders
+              {kidModeEnabled
+                ? "First Confession & Goodnight Examen"
+                : "Baseline & Gentle Reminders"}
             </Text>
             <Text style={[type.body, { color: colors.textSecondary }]}>
-              Set an approximate starting point so Booth Mode can help you open
-              your confession effortlessly.
+              {kidModeEnabled
+                ? "Choose an approximate starting point if your child has already made their First Confession, or select Not sure / First time to prepare together."
+                : "Set an approximate starting point so Booth Mode can help you open your confession effortlessly."}
             </Text>
           </View>
 
@@ -901,12 +919,15 @@ export function OnboardingScreen({ navigation }: Props) {
                     strokeWidth={2.2}
                   />
                   <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                    Enable Discreet Reminders
+                    {kidModeEnabled
+                      ? "Enable Goodnight Examen Reminder"
+                      : "Enable Discreet Reminders"}
                   </Text>
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Never shows sin details on your lock screen — only calm,
-                  neutral prompts for evening reflection and regular confession.
+                  {kidModeEnabled
+                    ? "Sends a calm nightly prompt for a short Goodnight Examen together. Adult confession cadence alerts remain paused in Kid Mode."
+                    : "Never shows sin details on your lock screen — only calm, neutral prompts for evening reflection and regular confession."}
                 </Text>
               </View>
 
@@ -916,11 +937,18 @@ export function OnboardingScreen({ navigation }: Props) {
                   void handleToggleReminders(val);
                 }}
                 trackColor={{
-                  false: colors.borderSubtle,
+                  false: colors.borderInteractive,
                   true: colors.accentFill,
                 }}
-                thumbColor={colors.bgSurface}
-                accessibilityLabel="Enable Discreet Reminders"
+                thumbColor={
+                  Platform.OS === "ios" ? undefined : colors.onAccentFill
+                }
+                ios_backgroundColor={colors.bgSurfaceSubtle}
+                accessibilityLabel={
+                  kidModeEnabled
+                    ? "Enable Goodnight Examen Reminder"
+                    : "Enable Discreet Reminders"
+                }
               />
             </View>
 
@@ -959,9 +987,9 @@ export function OnboardingScreen({ navigation }: Props) {
                   ) : null}
                 </View>
                 <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                  Everything is ready. You can adjust your Catholic rite,
-                  charism, liturgical calendar, prayers, themes, and privacy
-                  controls anytime in Settings.
+                  {kidModeEnabled
+                    ? "Kid Mode is ready. After setup, you can add a 4-digit Parent PIN in Settings to protect family controls, or adjust your Catholic rite and themes anytime."
+                    : "Everything is ready. You can adjust your Catholic rite, charism, liturgical calendar, prayers, themes, and privacy controls anytime in Settings."}
                 </Text>
               </View>
             </View>
@@ -990,6 +1018,9 @@ const styles = StyleSheet.create({
     alignItems: "flex-end",
     justifyContent: "center",
     paddingHorizontal: spacing.xs,
+  },
+  skipPlaceholder: {
+    minHeight: layout.minTouchTarget,
   },
   progressTrack: {
     height: 4,
@@ -1060,6 +1091,11 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     borderWidth: 1.5,
     gap: spacing.xs,
+  },
+  riteCardCompact: {
+    paddingVertical: spacing.sm,
+    paddingHorizontal: spacing.md,
+    gap: 2,
   },
   riteCardTop: {
     flexDirection: "row",

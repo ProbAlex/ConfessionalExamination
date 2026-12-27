@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
+  KeyboardAvoidingView,
   Modal,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -8,11 +10,13 @@ import {
   TextInput,
   View,
 } from "react-native";
+import { useSafeAreaInsets } from "react-native-safe-area-context";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
   Award,
+  Bell,
   Bookmark,
   BookOpen,
   CheckCircle2,
@@ -35,7 +39,10 @@ import {
 import { Badge } from "@/components/Badge";
 import { Button } from "@/components/Button";
 import { Card } from "@/components/Card";
-import { DevotionScheduleModal } from "@/components/DevotionScheduleModal";
+import {
+  DevotionScheduleModal,
+  formatDevotionScheduleSummary,
+} from "@/components/DevotionScheduleModal";
 import { Screen } from "@/components/Screen";
 import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import { useSanctuaryMode, type UseSanctuaryModeResult } from "@/hooks/useSanctuaryMode";
@@ -52,7 +59,11 @@ import { useLiturgicalDay } from "@/liturgy/hooks/useLiturgicalDay";
 import { getScripturePassage } from "@/liturgy/lectionary/bible";
 import type { MainTabParamList, PrayStackParamList } from "@/navigation/types";
 import { layout, radii, spacing, ThemeProvider, useTheme } from "@/theme";
-import type { PrayerCompanionMode, RosaryMysterySetId } from "@/types";
+import type {
+  BookmarkedDevotion,
+  PrayerCompanionMode,
+  RosaryMysterySetId,
+} from "@/types";
 
 type Props = CompositeScreenProps<
   NativeStackScreenProps<PrayStackParamList, "PrayerCompanion">,
@@ -117,14 +128,15 @@ interface InnerProps {
 
 function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
   const { colors, type } = useTheme();
+  const insets = useSafeAreaInsets();
   const {
     settings,
+    updateSettings,
     prayerSession,
     prayerSessionsByMode,
+    bookmarkedDevotions,
     savePrayerSession,
     clearPrayerSession,
-    isDevotionBookmarked,
-    toggleBookmarkDevotion,
     triggerHaptic,
     showToast,
   } = useAppStore();
@@ -225,7 +237,8 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
   const [openChotkiCount, setOpenChotkiCount] = useState<number>(0);
   const [beadIndex, setBeadIndex] = useState<number>(initialBeadIndex);
   const [isCompleted, setIsCompleted] = useState<boolean>(false);
-  const [showScripture, setShowScripture] = useState<boolean>(true);
+  const [showScripture, setShowScripture] = useState<boolean>(false);
+  const [showMysteryPicker, setShowMysteryPicker] = useState<boolean>(false);
   const [showParallelText, setShowParallelText] = useState<boolean>(
     settings.calendarConfig.showParallelLiturgicalText,
   );
@@ -237,6 +250,24 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
   const [directorySearch, setDirectorySearch] = useState<string>("");
   const [directoryFilter, setDirectoryFilter] = useState<DirectoryFilter>("all");
   const [showScheduleModal, setShowScheduleModal] = useState<boolean>(false);
+  const [scheduleDefaultReminderOn, setScheduleDefaultReminderOn] =
+    useState<boolean>(false);
+  const [directoryScheduleTarget, setDirectoryScheduleTarget] = useState<{
+    id: PrayerCompanionMode;
+    title: string;
+    subtitle: string;
+    defaultReminderOn?: boolean;
+  } | null>(null);
+  const reopenDirectoryAfterScheduleRef = useRef<boolean>(false);
+  const scheduleOpenTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  useEffect(() => {
+    return () => {
+      if (scheduleOpenTimerRef.current) {
+        clearTimeout(scheduleOpenTimerRef.current);
+      }
+    };
+  }, []);
 
   const hasMountedRef = useRef(false);
   const skipNextPersistRef = useRef(false);
@@ -246,6 +277,16 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
     [mode],
   );
 
+  const chapletBookmarksById = useMemo(() => {
+    const map = new Map<string, BookmarkedDevotion>();
+    for (const item of bookmarkedDevotions) {
+      if (item.kind === "chaplet") {
+        map.set(item.targetId, item);
+      }
+    }
+    return map;
+  }, [bookmarkedDevotions]);
+
   // Sync Kid Mode lock if toggled globally
   useEffect(() => {
     if (isKidMode && mode !== "kid_decade") {
@@ -254,15 +295,23 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
       setIsCompleted(false);
       setShowDirectory(false);
       setShowScheduleModal(false);
+      setDirectoryScheduleTarget(null);
     }
   }, [isKidMode, mode]);
 
-  // Auto-open directory when navigated with openDirectory param
+  // Auto-open directory when navigated with openDirectory or openDirectoryToken param
   useEffect(() => {
     if (route.params?.openDirectory && !isKidMode) {
       setShowDirectory(true);
     }
-  }, [route.params?.openDirectory, isKidMode]);
+  }, [route.params?.openDirectory, route.params?.openDirectoryToken, isKidMode]);
+
+  const handleCloseDirectory = useCallback(() => {
+    setShowDirectory(false);
+    if (route.params?.openDirectory) {
+      navigation.setParams({ openDirectory: undefined });
+    }
+  }, [navigation, route.params?.openDirectory]);
 
   // Sync route params when navigating back to an already-mounted PrayerCompanion screen
   useEffect(() => {
@@ -314,11 +363,6 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
         kidMysteryIndex,
       }),
     [mode, mysterySet, chotkiTarget, kidMysteryIndex],
-  );
-
-  const sequenceHasParallelText = useMemo(
-    () => sequence.some((step) => Boolean(step.parallelText)),
-    [sequence],
   );
 
   // Clamp beadIndex safely whenever sequence length changes
@@ -392,7 +436,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
     const q = directorySearch.trim().toLowerCase();
     return ADULT_CATALOG.filter((entry) => {
       if (directoryFilter === "bookmarked") {
-        if (!isDevotionBookmarked("chaplet", entry.id)) {
+        if (!chapletBookmarksById.has(entry.id)) {
           return false;
         }
       } else if (directoryFilter !== "all" && entry.category !== directoryFilter) {
@@ -409,7 +453,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
         entry.categoryLabel.toLowerCase().includes(q)
       );
     });
-  }, [directoryFilter, directorySearch, isDevotionBookmarked]);
+  }, [directoryFilter, directorySearch, chapletBookmarksById, bookmarkedDevotions]);
 
   // Rosary Decade jump indices (Decade 1..5 -> Our Father / mystery announcement)
   const rosaryDecadeJumpTargets = useMemo(() => {
@@ -433,7 +477,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
 
   const handleSelectChapletFromDirectory = (nextMode: PrayerCompanionMode) => {
     triggerHaptic("selection");
-    setShowDirectory(false);
+    handleCloseDirectory();
     if (nextMode === mode) {
       return;
     }
@@ -481,6 +525,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
     const nextCycle = !useTraditional15Cycle;
     triggerHaptic("selection");
     setUseTraditional15Cycle(nextCycle);
+    void updateSettings({ useTraditional15MysteryRosary: nextCycle });
     const nextRec = getRecommendedRosaryMysterySet(new Date(), day.seasonId, nextCycle);
     skipNextPersistRef.current = true;
     setMysterySet(nextRec);
@@ -672,10 +717,52 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
       : 0;
 
   const isKidCanvas = mode === "kid_decade";
-  const isCurrentBookmarked = isDevotionBookmarked("chaplet", mode);
+  const currentBookmark = chapletBookmarksById.get(mode);
+  const isCurrentBookmarked = Boolean(currentBookmark);
+  const currentHasSchedule = Boolean(
+    currentBookmark?.schedule?.enabled &&
+      currentBookmark.schedule.frequency !== "none",
+  );
+  const intentionLabel = route.params?.intentionLabel?.trim() || null;
   const nextStepPreview =
     !isCompleted && safeIndex + 1 < sequence.length ? sequence[safeIndex + 1] : null;
   const activeDecadeNumber = currentStep?.decadeNumber ?? 0;
+
+  const handleOpenDirectoryRowSchedule = (entry: (typeof ADULT_CATALOG)[number]) => {
+    triggerHaptic("selection");
+    reopenDirectoryAfterScheduleRef.current = true;
+    setShowDirectory(false);
+    const target = {
+      id: entry.id,
+      title: entry.title,
+      subtitle: entry.beadSummary,
+      defaultReminderOn: true,
+    };
+    if (scheduleOpenTimerRef.current) {
+      clearTimeout(scheduleOpenTimerRef.current);
+    }
+    if (Platform.OS === "ios") {
+      scheduleOpenTimerRef.current = setTimeout(() => {
+        setDirectoryScheduleTarget(target);
+      }, 260);
+    } else {
+      setDirectoryScheduleTarget(target);
+    }
+  };
+
+  const handleCloseDirectorySchedule = () => {
+    setDirectoryScheduleTarget(null);
+    if (reopenDirectoryAfterScheduleRef.current) {
+      reopenDirectoryAfterScheduleRef.current = false;
+      if (Platform.OS === "ios") {
+        scheduleOpenTimerRef.current = setTimeout(() => {
+          setShowDirectory(true);
+        }, 260);
+      } else {
+        setShowDirectory(true);
+      }
+    }
+  };
 
   return (
     <Screen
@@ -754,7 +841,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
             </View>
           )}
 
-          {/* Right: Bookmark & Schedule + optional Parallel toggle (adult mode only) */}
+          {/* Right: Bookmark & Schedule (adult mode only — parallel toggle stays inline on prayer card) */}
           {!isKidMode ? (
             <View style={styles.headerRight}>
               <Pressable
@@ -767,6 +854,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                 accessibilityState={{ selected: isCurrentBookmarked }}
                 onPress={() => {
                   triggerHaptic("selection");
+                  setScheduleDefaultReminderOn(false);
                   setShowScheduleModal(true);
                 }}
                 style={({ pressed }) => [
@@ -788,41 +876,18 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                   fill={isCurrentBookmarked ? colors.statusGold : "transparent"}
                   strokeWidth={2.1}
                 />
-              </Pressable>
-
-              {sequenceHasParallelText ? (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityLabel={
-                    showParallelText
-                      ? `Hide ${getParallelToggleLabel(mode)} text`
-                      : `Show ${getParallelToggleLabel(mode)} text`
-                  }
-                  accessibilityState={{ selected: showParallelText }}
-                  onPress={() => {
-                    triggerHaptic("selection");
-                    setShowParallelText((prev) => !prev);
-                  }}
-                  style={({ pressed }) => [
-                    styles.headerIconBtn,
-                    {
-                      backgroundColor: showParallelText
-                        ? colors.bgTintPrimary
-                        : colors.bgSurfaceSubtle,
-                      borderColor: showParallelText
-                        ? colors.accentPrimary
-                        : colors.borderSubtle,
-                      opacity: pressed ? 0.75 : 1,
-                    },
-                  ]}
-                >
-                  <Globe
-                    size={18}
-                    color={showParallelText ? colors.accentPrimary : colors.textSecondary}
-                    strokeWidth={2.1}
+                {currentHasSchedule ? (
+                  <View
+                    style={[
+                      styles.headerBellDot,
+                      {
+                        backgroundColor: colors.statusGold,
+                        borderColor: colors.bgSurface,
+                      },
+                    ]}
                   />
-                </Pressable>
-              ) : null}
+                ) : null}
+              </Pressable>
             </View>
           ) : (
             <View style={styles.kidHeaderSpacer} />
@@ -832,14 +897,69 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
     >
       {/* Active Chaplet Context Banner (Adult) OR Kid Mode Intro */}
       {!isKidMode ? (
-        <View style={styles.chapletMetaRow}>
-          <Badge label={activeCatalogEntry.categoryLabel} tone="primary" />
-          <Text
-            numberOfLines={1}
-            style={[type.caption, styles.flexText, { color: colors.textSecondary }]}
+        <View style={styles.chapletMetaBlock}>
+          <View style={styles.chapletMetaRow}>
+            <Badge label={activeCatalogEntry.categoryLabel} tone="primary" />
+            <Text
+              numberOfLines={1}
+              style={[type.caption, styles.flexText, { color: colors.textSecondary }]}
+            >
+              {activeCatalogEntry.beadSummary} · {activeCatalogEntry.estimatedMinutes}
+            </Text>
+          </View>
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={
+              currentHasSchedule && currentBookmark?.schedule
+                ? `Edit reminder: ${formatDevotionScheduleSummary(
+                    currentBookmark.schedule,
+                  )}`
+                : `Set reminder for ${activeCatalogEntry.title}`
+            }
+            onPress={() => {
+              triggerHaptic("selection");
+              setScheduleDefaultReminderOn(true);
+              setShowScheduleModal(true);
+            }}
+            style={({ pressed }) => [
+              styles.chapletSchedulePill,
+              {
+                backgroundColor: currentHasSchedule
+                  ? colors.bgTintGold
+                  : colors.bgSurfaceSubtle,
+                borderColor: currentHasSchedule
+                  ? colors.statusGold
+                  : colors.borderSubtle,
+                opacity: pressed ? 0.76 : 1,
+              },
+            ]}
           >
-            {activeCatalogEntry.beadSummary} · {activeCatalogEntry.estimatedMinutes}
-          </Text>
+            <Bell
+              size={14}
+              color={
+                currentHasSchedule ? colors.statusGold : colors.accentPrimary
+              }
+              strokeWidth={2.2}
+            />
+            <Text
+              numberOfLines={1}
+              style={[
+                type.caption,
+                styles.chapletSchedulePillText,
+                {
+                  color: currentHasSchedule
+                    ? colors.statusGold
+                    : colors.accentPrimary,
+                  fontWeight: "700",
+                },
+              ]}
+            >
+              {currentHasSchedule && currentBookmark?.schedule
+                ? `${formatDevotionScheduleSummary(currentBookmark.schedule)} · Edit`
+                : "+ Set Reminder"}
+            </Text>
+          </Pressable>
         </View>
       ) : (
         <Card variant="tintedGold" padding="md">
@@ -857,61 +977,196 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
         </Card>
       )}
 
+      {/* Optional Offered Intention Banner */}
+      {intentionLabel ? (
+        <View
+          style={[
+            styles.intentionBanner,
+            {
+              backgroundColor: colors.bgTintPrimary,
+              borderColor: colors.borderSubtle,
+            },
+          ]}
+        >
+          <Heart size={15} color={colors.accentPrimary} strokeWidth={2.2} />
+          <Text
+            style={[
+              type.subhead,
+              styles.flexText,
+              { color: colors.textPrimary },
+            ]}
+          >
+            Offering this prayer for:{" "}
+            <Text style={{ fontWeight: "700" }}>{intentionLabel}</Text>
+          </Text>
+        </View>
+      ) : null}
+
       {/* Rosary / Kid Decade Mystery Controls */}
       {mode === "rosary" || mode === "kid_decade" ? (
         <View style={styles.subControlsBlock}>
-          <View style={styles.mysteryChipRow}>
-            {MYSTERY_SETS.map((item) => {
-              const active = mysterySet === item.id;
-              const isTodayRec = recommendedMysterySet === item.id;
-              return (
-                <Pressable
-                  key={item.id}
-                  accessibilityRole="button"
-                  accessibilityLabel={`${item.label} Mysteries${isTodayRec ? ", recommended today" : ""}`}
-                  accessibilityState={{ selected: active }}
-                  onPress={() => handleSelectMysterySet(item.id)}
-                  style={({ pressed }) => [
-                    styles.subChip,
-                    isKidCanvas ? styles.kidSubChip : null,
-                    {
-                      backgroundColor: active
-                        ? colors.bgTintPrimary
-                        : colors.bgSurface,
-                      borderColor: active
-                        ? colors.accentPrimary
-                        : colors.borderSubtle,
-                      opacity: pressed ? 0.78 : 1,
-                    },
+          {mode === "rosary" ? (
+            <>
+              {/* Sleek 1-Line Collapsible Mystery & Cycle Bar */}
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`${ROSARY_MYSTERY_SET_LABELS[mysterySet]}, ${
+                  useTraditional15Cycle ? "15-Mystery" : "20-Mystery"
+                } cycle. Tap to change`}
+                accessibilityState={{ expanded: showMysteryPicker }}
+                onPress={() => {
+                  triggerHaptic("selection");
+                  setShowMysteryPicker((prev) => !prev);
+                }}
+                style={({ pressed }) => [
+                  styles.mysterySummaryBar,
+                  {
+                    backgroundColor: colors.bgSurface,
+                    borderColor: showMysteryPicker
+                      ? colors.accentPrimary
+                      : colors.borderSubtle,
+                    opacity: pressed ? 0.78 : 1,
+                  },
+                ]}
+              >
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    type.subhead,
+                    styles.flexText,
+                    { color: colors.textPrimary, fontWeight: "700" },
                   ]}
                 >
+                  {ROSARY_MYSTERY_SET_LABELS[mysterySet]} ·{" "}
+                  {useTraditional15Cycle ? "15-Mystery" : "20-Mystery"}
+                </Text>
+                <View style={styles.mysterySummaryAction}>
                   <Text
                     style={[
-                      isKidCanvas ? type.bodyStrong : type.caption,
+                      type.caption,
+                      { color: colors.accentPrimary, fontWeight: "700" },
+                    ]}
+                  >
+                    {showMysteryPicker ? "Done" : "Change"}
+                  </Text>
+                  {showMysteryPicker ? (
+                    <ChevronUp
+                      size={16}
+                      color={colors.accentPrimary}
+                      strokeWidth={2.2}
+                    />
+                  ) : (
+                    <ChevronDown
+                      size={16}
+                      color={colors.accentPrimary}
+                      strokeWidth={2.2}
+                    />
+                  )}
+                </View>
+              </Pressable>
+
+              {showMysteryPicker ? (
+                <View style={styles.expandedMysteryPicker}>
+                  <View style={styles.mysteryChipRow}>
+                    {MYSTERY_SETS.map((item) => {
+                      const active = mysterySet === item.id;
+                      const isTodayRec = recommendedMysterySet === item.id;
+                      return (
+                        <Pressable
+                          key={item.id}
+                          accessibilityRole="button"
+                          accessibilityLabel={`${item.label} Mysteries${isTodayRec ? ", recommended today" : ""}`}
+                          accessibilityState={{ selected: active }}
+                          onPress={() => handleSelectMysterySet(item.id)}
+                          style={({ pressed }) => [
+                            styles.subChip,
+                            {
+                              backgroundColor: active
+                                ? colors.bgTintPrimary
+                                : colors.bgSurface,
+                              borderColor: active
+                                ? colors.accentPrimary
+                                : colors.borderSubtle,
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Text
+                            style={[
+                              type.caption,
+                              {
+                                color: active
+                                  ? colors.accentPrimary
+                                  : colors.textSecondary,
+                                fontWeight: active ? "700" : "600",
+                              },
+                            ]}
+                          >
+                            {item.label}
+                            {isTodayRec ? " · Today" : ""}
+                          </Text>
+                        </Pressable>
+                      );
+                    })}
+                  </View>
+
+                  <Pressable
+                    accessibilityRole="switch"
+                    accessibilityLabel="Use Traditional 15-Mystery Rosary cycle"
+                    accessibilityState={{ checked: useTraditional15Cycle }}
+                    onPress={handleToggle15Cycle}
+                    style={({ pressed }) => [
+                      styles.cycleToggleRow,
                       {
-                        color: active ? colors.accentPrimary : colors.textSecondary,
-                        fontWeight: active ? "700" : "600",
+                        backgroundColor: colors.bgSurfaceSubtle,
+                        borderColor: colors.borderSubtle,
+                        opacity: pressed ? 0.78 : 1,
                       },
                     ]}
                   >
-                    {item.label}
-                    {isTodayRec ? " · Today" : ""}
-                  </Text>
-                </Pressable>
-              );
-            })}
-          </View>
+                    <View style={styles.flexCol}>
+                      <Text
+                        style={[
+                          type.subhead,
+                          { color: colors.textPrimary, fontWeight: "600" },
+                        ]}
+                      >
+                        Traditional 15-Mystery Cycle
+                      </Text>
+                      <Text
+                        style={[type.caption, { color: colors.textSecondary }]}
+                      >
+                        {useTraditional15Cycle
+                          ? "Mon/Thu Joyful · Tue/Fri Sorrowful · Wed/Sat Glorious"
+                          : "Standard 20-Mystery cycle (Thu Luminous · Rosarium Virginis Mariae)"}
+                      </Text>
+                    </View>
+                    <Badge
+                      label={useTraditional15Cycle ? "15-Mystery" : "20-Mystery"}
+                      tone={useTraditional15Cycle ? "gold" : "neutral"}
+                    />
+                  </Pressable>
+                </View>
+              ) : null}
 
-          {mode === "rosary" ? (
-            <>
               {/* Compact Rosary Decade 1 · 2 · 3 · 4 · 5 Jump Chips */}
               <View style={styles.decadeJumpRow}>
-                <Text style={[type.caption, { color: colors.textSecondary, fontWeight: "700" }]}>
+                <Text
+                  style={[
+                    type.caption,
+                    { color: colors.textSecondary, fontWeight: "700" },
+                  ]}
+                >
                   Decade
                 </Text>
-                <View style={styles.decadeJumpChips}>
+                <ScrollView
+                  horizontal
+                  showsHorizontalScrollIndicator={false}
+                  contentContainerStyle={styles.decadeJumpChips}
+                >
                   {rosaryDecadeJumpTargets.map(({ decade, stepIndex }) => {
-                    const isCurrentDecade = !isCompleted && activeDecadeNumber === decade;
+                    const isCurrentDecade =
+                      !isCompleted && activeDecadeNumber === decade;
                     return (
                       <Pressable
                         key={decade}
@@ -948,88 +1203,106 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                       </Pressable>
                     );
                   })}
-                </View>
+                </ScrollView>
               </View>
-
-              <Pressable
-                accessibilityRole="switch"
-                accessibilityLabel="Use Traditional 15-Mystery Rosary cycle"
-                accessibilityState={{ checked: useTraditional15Cycle }}
-                onPress={handleToggle15Cycle}
-                style={({ pressed }) => [
-                  styles.cycleToggleRow,
-                  {
-                    backgroundColor: colors.bgSurfaceSubtle,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.78 : 1,
-                  },
-                ]}
-              >
-                <View style={styles.flexCol}>
-                  <Text style={[type.subhead, { color: colors.textPrimary, fontWeight: "600" }]}>
-                    Traditional 15-Mystery Cycle
-                  </Text>
-                  <Text style={[type.caption, { color: colors.textSecondary }]}>
-                    {useTraditional15Cycle
-                      ? "Mon/Thu Joyful · Tue/Fri Sorrowful · Wed/Sat Glorious"
-                      : "Standard 20-Mystery cycle (Thu Luminous · Rosarium Virginis Mariae)"}
-                  </Text>
-                </View>
-                <Badge
-                  label={useTraditional15Cycle ? "15-Mystery" : "20-Mystery"}
-                  tone={useTraditional15Cycle ? "gold" : "neutral"}
-                />
-              </Pressable>
             </>
           ) : (
-            /* Kid Mode mystery 1..5 picker inside the chosen set */
-            <ScrollView
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              contentContainerStyle={styles.chipRow}
-            >
-              {ROSARY_MYSTERIES[mysterySet].map((m, idx) => {
-                const active = kidMysteryIndex === idx;
-                return (
-                  <Pressable
-                    key={m.id}
-                    accessibilityRole="button"
-                    accessibilityLabel={`Mystery ${m.number}: ${m.title}`}
-                    accessibilityState={{ selected: active }}
-                    onPress={() => {
-                      triggerHaptic("selection");
-                      setKidMysteryIndex(idx);
-                      setBeadIndex(0);
-                      setIsCompleted(false);
-                    }}
-                    style={({ pressed }) => [
-                      styles.kidMysteryPick,
-                      {
-                        backgroundColor: active
-                          ? colors.accentFill
-                          : colors.bgSurface,
-                        borderColor: active
-                          ? colors.accentFill
-                          : colors.borderSubtle,
-                        opacity: pressed ? 0.78 : 1,
-                      },
-                    ]}
-                  >
-                    <Text
-                      style={[
-                        type.subhead,
+            /* Kid Mode mystery set + mystery 1..5 picker */
+            <>
+              <View style={styles.mysteryChipRow}>
+                {MYSTERY_SETS.map((item) => {
+                  const active = mysterySet === item.id;
+                  const isTodayRec = recommendedMysterySet === item.id;
+                  return (
+                    <Pressable
+                      key={item.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`${item.label} Mysteries${isTodayRec ? ", recommended today" : ""}`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => handleSelectMysterySet(item.id)}
+                      style={({ pressed }) => [
+                        styles.subChip,
+                        styles.kidSubChip,
                         {
-                          color: active ? colors.onAccentFill : colors.textPrimary,
-                          fontWeight: "700",
+                          backgroundColor: active
+                            ? colors.bgTintPrimary
+                            : colors.bgSurface,
+                          borderColor: active
+                            ? colors.accentPrimary
+                            : colors.borderSubtle,
+                          opacity: pressed ? 0.78 : 1,
                         },
                       ]}
                     >
-                      {m.number}. {m.title}
-                    </Text>
-                  </Pressable>
-                );
-              })}
-            </ScrollView>
+                      <Text
+                        style={[
+                          type.bodyStrong,
+                          {
+                            color: active
+                              ? colors.accentPrimary
+                              : colors.textSecondary,
+                            fontWeight: active ? "700" : "600",
+                          },
+                        ]}
+                      >
+                        {item.label}
+                        {isTodayRec ? " · Today" : ""}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </View>
+
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+              >
+                {ROSARY_MYSTERIES[mysterySet].map((m, idx) => {
+                  const active = kidMysteryIndex === idx;
+                  return (
+                    <Pressable
+                      key={m.id}
+                      accessibilityRole="button"
+                      accessibilityLabel={`Mystery ${m.number}: ${m.title}`}
+                      accessibilityState={{ selected: active }}
+                      onPress={() => {
+                        triggerHaptic("selection");
+                        setKidMysteryIndex(idx);
+                        setBeadIndex(0);
+                        setIsCompleted(false);
+                      }}
+                      style={({ pressed }) => [
+                        styles.kidMysteryPick,
+                        {
+                          backgroundColor: active
+                            ? colors.accentFill
+                            : colors.bgSurface,
+                          borderColor: active
+                            ? colors.accentFill
+                            : colors.borderSubtle,
+                          opacity: pressed ? 0.78 : 1,
+                        },
+                      ]}
+                    >
+                      <Text
+                        style={[
+                          type.subhead,
+                          {
+                            color: active
+                              ? colors.onAccentFill
+                              : colors.textPrimary,
+                            fontWeight: "700",
+                          },
+                        ]}
+                      >
+                        {m.number}. {m.title}
+                      </Text>
+                    </Pressable>
+                  );
+                })}
+              </ScrollView>
+            </>
           )}
         </View>
       ) : null}
@@ -1367,7 +1640,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                     return (
                       <Pressable
                         key={item.stepIndex}
-                        hitSlop={8}
+                        hitSlop={13}
                         accessibilityRole="button"
                         accessibilityLabel={`Jump to bead ${item.number} of ${beadVisualInfo.total}: ${item.label}`}
                         accessibilityState={{ selected: active }}
@@ -1452,7 +1725,9 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                             { color: colors.accentPrimary, fontWeight: "700" },
                           ]}
                         >
-                          {activeScripture.citation} (WEB-CE)
+                          {showScripture
+                            ? `${activeScripture.citation} (WEB-CE)`
+                            : `Read Scripture · ${activeScripture.citation}`}
                         </Text>
                       </View>
                       {showScripture ? (
@@ -1648,7 +1923,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
           visible={showDirectory}
           animationType="slide"
           transparent
-          onRequestClose={() => setShowDirectory(false)}
+          onRequestClose={handleCloseDirectory}
           supportedOrientations={[
             "portrait",
             "portrait-upside-down",
@@ -1657,7 +1932,22 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
             "landscape-right",
           ]}
         >
-          <View style={[styles.modalBackdrop, { backgroundColor: colors.overlayScrim }]}>
+          <KeyboardAvoidingView
+            style={styles.modalBackdrop}
+            behavior={Platform.OS === "ios" ? "padding" : undefined}
+          >
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Dismiss chaplet directory"
+              onPress={() => {
+                triggerHaptic("light");
+                handleCloseDirectory();
+              }}
+              style={[
+                StyleSheet.absoluteFill,
+                { backgroundColor: colors.overlayScrim },
+              ]}
+            />
             <View
               style={[
                 styles.directorySheet,
@@ -1687,7 +1977,7 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                   accessibilityLabel="Close chaplet directory"
                   onPress={() => {
                     triggerHaptic("light");
-                    setShowDirectory(false);
+                    handleCloseDirectory();
                   }}
                   style={styles.modalCloseBtn}
                 >
@@ -1783,18 +2073,29 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
 
               {/* Chaplet List */}
               <ScrollView
-                contentContainerStyle={styles.directoryList}
+                keyboardShouldPersistTaps="handled"
+                contentContainerStyle={[
+                  styles.directoryList,
+                  {
+                    paddingBottom: Math.max(
+                      spacing.xxl,
+                      insets.bottom + spacing.lg,
+                    ),
+                  },
+                ]}
                 showsVerticalScrollIndicator={false}
               >
                 {filteredDirectory.length === 0 ? (
                   <View style={styles.emptyDirectory}>
                     <Text style={[type.bodyStrong, { color: colors.textSecondary }]}>
-                      {directoryFilter === "bookmarked"
+                      {directoryFilter === "bookmarked" &&
+                      directorySearch.trim().length === 0
                         ? "No bookmarked chaplets yet"
                         : "No chaplets match your search"}
                     </Text>
                     <Text style={[type.caption, { color: colors.textTertiary, textAlign: "center" }]}>
-                      {directoryFilter === "bookmarked"
+                      {directoryFilter === "bookmarked" &&
+                      directorySearch.trim().length === 0
                         ? "Tap the bookmark icon on any chaplet to keep it close at hand."
                         : "Try clearing your search or choosing another category."}
                     </Text>
@@ -1802,7 +2103,12 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                 ) : (
                   filteredDirectory.map((entry) => {
                     const isSelected = entry.id === mode;
-                    const bookmarked = isDevotionBookmarked("chaplet", entry.id);
+                    const rowBookmark = chapletBookmarksById.get(entry.id);
+                    const bookmarked = Boolean(rowBookmark);
+                    const rowHasSchedule = Boolean(
+                      rowBookmark?.schedule?.enabled &&
+                        rowBookmark.schedule.frequency !== "none",
+                    );
                     const saved = savedProgressByMode[entry.id];
 
                     return (
@@ -1864,12 +2170,31 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                             {entry.description}
                           </Text>
 
-                          {saved ? (
+                          {saved || bookmarked ? (
                             <View style={styles.resumePillRow}>
-                              <Badge
-                                label={`Resume bead ${saved.current}/${saved.total}`}
-                                tone="primary"
-                              />
+                              {saved ? (
+                                <Badge
+                                  label={`Resume bead ${saved.current}/${saved.total}`}
+                                  tone="primary"
+                                />
+                              ) : null}
+                              {bookmarked && rowBookmark ? (
+                                <Badge
+                                  label={formatDevotionScheduleSummary(
+                                    rowBookmark.schedule,
+                                  )}
+                                  tone="gold"
+                                  icon={
+                                    rowHasSchedule ? (
+                                      <Bell
+                                        size={11}
+                                        color={colors.statusGold}
+                                        strokeWidth={2.2}
+                                      />
+                                    ) : undefined
+                                  }
+                                />
+                              ) : null}
                             </View>
                           ) : null}
                         </Pressable>
@@ -1878,19 +2203,11 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                           accessibilityRole="button"
                           accessibilityLabel={
                             bookmarked
-                              ? `Remove ${entry.title} from bookmarks`
-                              : `Bookmark ${entry.title}`
+                              ? `Edit bookmark and reminder for ${entry.title}`
+                              : `Bookmark and set reminder for ${entry.title}`
                           }
                           accessibilityState={{ selected: bookmarked }}
-                          onPress={() => {
-                            triggerHaptic("selection");
-                            void toggleBookmarkDevotion({
-                              kind: "chaplet",
-                              targetId: entry.id,
-                              title: entry.title,
-                              subtitle: entry.beadSummary,
-                            });
-                          }}
+                          onPress={() => handleOpenDirectoryRowSchedule(entry)}
                           style={({ pressed }) => [
                             styles.directoryBookmarkBtn,
                             { opacity: pressed ? 0.65 : 1 },
@@ -1902,6 +2219,17 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                             fill={bookmarked ? colors.statusGold : "transparent"}
                             strokeWidth={2.1}
                           />
+                          {rowHasSchedule ? (
+                            <View
+                              style={[
+                                styles.directoryBellDot,
+                                {
+                                  backgroundColor: colors.statusGold,
+                                  borderColor: colors.bgSurface,
+                                },
+                              ]}
+                            />
+                          ) : null}
                         </Pressable>
                       </View>
                     );
@@ -1909,19 +2237,32 @@ function PrayerCompanionContent({ navigation, route, sanctuary }: InnerProps) {
                 )}
               </ScrollView>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </Modal>
       ) : null}
 
       {/* Devotion Bookmark & Schedule Modal (Adult Mode Only) */}
       {!isKidMode ? (
         <DevotionScheduleModal
-          visible={showScheduleModal}
-          onClose={() => setShowScheduleModal(false)}
+          visible={showScheduleModal || Boolean(directoryScheduleTarget)}
+          onClose={() => {
+            if (directoryScheduleTarget) {
+              handleCloseDirectorySchedule();
+            } else {
+              setShowScheduleModal(false);
+            }
+          }}
           kind="chaplet"
-          targetId={mode}
-          title={activeCatalogEntry.title}
-          subtitle={activeCatalogEntry.beadSummary}
+          targetId={directoryScheduleTarget?.id ?? mode}
+          title={directoryScheduleTarget?.title ?? activeCatalogEntry.title}
+          subtitle={
+            directoryScheduleTarget?.subtitle ?? activeCatalogEntry.beadSummary
+          }
+          defaultReminderOn={
+            directoryScheduleTarget
+              ? Boolean(directoryScheduleTarget.defaultReminderOn)
+              : scheduleDefaultReminderOn
+          }
         />
       ) : null}
     </Screen>
@@ -1975,6 +2316,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     flexShrink: 0,
+    position: "relative",
+  },
+  headerBellDot: {
+    position: "absolute",
+    top: 7,
+    right: 7,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   kidHeaderIconBtn: {
     width: 56,
@@ -2004,9 +2355,59 @@ const styles = StyleSheet.create({
   selectorLabel: {
     flexShrink: 1,
   },
+  chapletMetaBlock: {
+    gap: spacing.xs,
+  },
   chapletMetaRow: {
     flexDirection: "row",
     alignItems: "center",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  chapletSchedulePill: {
+    alignSelf: "flex-start",
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    maxWidth: "100%",
+  },
+  chapletSchedulePillText: {
+    flexShrink: 1,
+  },
+  intentionBanner: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+  },
+  mysterySummaryBar: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.xs,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  mysterySummaryAction: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 4,
+    flexShrink: 0,
+  },
+  expandedMysteryPicker: {
     gap: spacing.sm,
   },
   flexText: {
@@ -2327,8 +2728,8 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   clearSearchBtn: {
-    minWidth: 32,
-    minHeight: 32,
+    minWidth: layout.minTouchTarget,
+    minHeight: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
   },
@@ -2378,6 +2779,8 @@ const styles = StyleSheet.create({
   },
   resumePillRow: {
     flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
     paddingTop: 2,
   },
   directoryBookmarkBtn: {
@@ -2386,6 +2789,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
     paddingHorizontal: spacing.sm,
+    position: "relative",
+  },
+  directoryBellDot: {
+    position: "absolute",
+    top: 14,
+    right: 11,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
+    borderWidth: 1.5,
   },
   emptyDirectory: {
     paddingVertical: spacing.xxl,

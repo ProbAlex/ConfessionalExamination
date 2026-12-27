@@ -23,6 +23,7 @@ export interface ButtonProps {
   disabled?: boolean;
   loading?: boolean;
   icon?: React.ReactNode;
+  iconPosition?: "left" | "right";
   fullWidth?: boolean;
   style?: StyleProp<ViewStyle>;
   accessibilityLabel?: string;
@@ -96,6 +97,7 @@ export function Button({
   disabled = false,
   loading = false,
   icon,
+  iconPosition = "left",
   fullWidth = false,
   style,
   accessibilityLabel,
@@ -152,7 +154,7 @@ export function Button({
         />
       ) : (
         <View style={styles.contentRow}>
-          {icon ? (
+          {icon && iconPosition === "left" ? (
             <View
               style={styles.iconWrap}
               accessibilityElementsHidden
@@ -164,6 +166,15 @@ export function Button({
           <Text style={[labelTypeStyle, styles.label, { color: tokens.foregroundColor }]}>
             {title}
           </Text>
+          {icon && iconPosition === "right" ? (
+            <View
+              style={styles.iconWrap}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            >
+              {icon}
+            </View>
+          ) : null}
         </View>
       )}
     </Pressable>

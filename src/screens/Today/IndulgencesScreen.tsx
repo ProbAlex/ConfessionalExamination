@@ -1,9 +1,16 @@
-import React, { useEffect, useMemo, useState } from "react";
-import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
+import React, { useEffect, useMemo, useRef, useState } from "react";
+import {
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from "react-native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
-import { format, subDays } from "date-fns";
+import { differenceInCalendarDays, format, subDays } from "date-fns";
 import {
   BookOpen,
   Calendar,
@@ -14,8 +21,10 @@ import {
   ChevronUp,
   Clock,
   Info,
+  Pencil,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react-native";
 
 import { Badge } from "@/components/Badge";
@@ -25,6 +34,7 @@ import { EmptyState } from "@/components/EmptyState";
 import { Screen } from "@/components/Screen";
 import { SectionHeader } from "@/components/SectionHeader";
 import { useAppStore } from "@/context/AppStoreContext";
+import { useLiturgicalDay } from "@/liturgy";
 import type {
   MainTabParamList,
   RootStackParamList,
@@ -42,6 +52,8 @@ import { layout, radii, spacing, useTheme } from "@/theme";
 import { DAILY_INDULGENCE_WORKS, getPrayerById } from "@/traditions";
 import type { IndulgenceRecord } from "@/types";
 
+type IndulgenceTab = "record" | "history";
+
 type Props = CompositeScreenProps<
   NativeStackScreenProps<TodayStackParamList, "Indulgences">,
   CompositeScreenProps<
@@ -58,10 +70,18 @@ export function IndulgencesScreen({ navigation, route }: Props) {
     prayerIntentions,
     settings,
     addIndulgenceRecord,
+    updateIndulgenceRecord,
     deleteIndulgenceRecordWithUndo,
     triggerHaptic,
     showToast,
   } = useAppStore();
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const [activeTab, setActiveTab] = useState<IndulgenceTab>("record");
+  const [editingRecordId, setEditingRecordId] = useState<string | null>(null);
+  const [editingOriginalDateKey, setEditingOriginalDateKey] = useState<
+    string | null
+  >(null);
 
   const [selectedWorkId, setSelectedWorkId] = useState<string>(
     DAILY_INDULGENCE_WORKS[0]?.id ?? "eucharistic_adoration",
@@ -87,11 +107,14 @@ export function IndulgencesScreen({ navigation, route }: Props) {
       DAILY_INDULGENCE_WORKS.some((item) => item.id === prefillWorkId)
     ) {
       setSelectedWorkId(prefillWorkId);
+      setActiveTab("record");
     }
     if (prefillAppliedTo === "self" || prefillAppliedTo === "deceased_soul") {
       setAppliedTo(prefillAppliedTo);
+      setActiveTab("record");
     } else if (prefillBeneficiaryName) {
       setAppliedTo("deceased_soul");
+      setActiveTab("record");
     }
     if (typeof prefillBeneficiaryName === "string" && prefillBeneficiaryName.trim()) {
       setBeneficiaryName(prefillBeneficiaryName.trim());
@@ -124,28 +147,51 @@ export function IndulgencesScreen({ navigation, route }: Props) {
     ? customWorkTitle.trim()
     : (selectedWork?.title ?? "");
 
-  const selectedDate = useMemo(() => subDays(new Date(), daysAgo), [daysAgo]);
+  const selectedDate = useMemo(() => {
+    if (editingOriginalDateKey) {
+      const parsed = parseLocalDateOrIso(editingOriginalDateKey);
+      if (parsed) {
+        return parsed;
+      }
+    }
+    return subDays(new Date(), daysAgo);
+  }, [daysAgo, editingOriginalDateKey]);
+
   const selectedDateKey = useMemo(
-    () => getLocalDateKey(selectedDate),
-    [selectedDate],
+    () => editingOriginalDateKey ?? getLocalDateKey(selectedDate),
+    [editingOriginalDateKey, selectedDate],
   );
+
+  const selectedLiturgicalDay = useLiturgicalDay(selectedDate);
+  const isSolemnityOfSacredHeart = selectedLiturgicalDay.title
+    .toLowerCase()
+    .includes("sacred heart");
+  const isPartialOnlySacredHeart =
+    selectedWorkId === "first_friday_sacred_heart" && !isSolemnityOfSacredHeart;
+
   const selectedDateLabel = useMemo(() => {
     const formatted = format(selectedDate, "EEE, MMM d");
+    if (editingOriginalDateKey) {
+      return format(selectedDate, "MMM d, yyyy");
+    }
     if (daysAgo === 0) {
       return `Today · ${formatted}`;
     }
     if (daysAgo === 1) {
       return `Yesterday · ${formatted}`;
     }
-    return `${formatted} (${daysAgo} days ago)`;
-  }, [daysAgo, selectedDate]);
+    return `${formatted} (${daysAgo}d ago)`;
+  }, [daysAgo, editingOriginalDateKey, selectedDate]);
 
   const plenaryEarnedOnSelectedDate = useMemo(
     () =>
       indulgenceRecords.some(
-        (record) => record.date === selectedDateKey && record.status === "plenary",
+        (record) =>
+          record.id !== editingRecordId &&
+          record.date === selectedDateKey &&
+          record.status === "plenary",
       ),
-    [indulgenceRecords, selectedDateKey],
+    [editingRecordId, indulgenceRecords, selectedDateKey],
   );
 
   const hasLinkedConfessionForSelectedDate = useMemo(
@@ -157,27 +203,87 @@ export function IndulgencesScreen({ navigation, route }: Props) {
     [lastConfessionDate, selectedDateKey],
   );
 
-  const previewStatus = useMemo<IndulgenceRecord["status"]>(
-    () =>
-      resolveIndulgenceStatus({
-        date: selectedDateKey,
-        eucharistReceived,
-        prayerForPopeSaid,
-        fullDetachment,
-        hasLinkedConfession: hasLinkedConfessionForSelectedDate,
-        existingRecords: indulgenceRecords,
-      }),
-    [
-      selectedDateKey,
+  const previewStatus = useMemo<IndulgenceRecord["status"]>(() => {
+    if (isPartialOnlySacredHeart) {
+      return "partial";
+    }
+    return resolveIndulgenceStatus({
+      date: selectedDateKey,
       eucharistReceived,
       prayerForPopeSaid,
       fullDetachment,
-      hasLinkedConfessionForSelectedDate,
-      indulgenceRecords,
-    ],
-  );
+      hasLinkedConfession: hasLinkedConfessionForSelectedDate,
+      existingRecords: indulgenceRecords,
+      ignoreRecordId: editingRecordId ?? undefined,
+    });
+  }, [
+    isPartialOnlySacredHeart,
+    selectedDateKey,
+    eucharistReceived,
+    prayerForPopeSaid,
+    fullDetachment,
+    hasLinkedConfessionForSelectedDate,
+    indulgenceRecords,
+    editingRecordId,
+  ]);
 
   const canSubmit = resolvedTitle.length > 0 && !isSaving;
+
+  const resetForm = () => {
+    setEditingRecordId(null);
+    setEditingOriginalDateKey(null);
+    setCustomWorkTitle("");
+    setBeneficiaryName("");
+    setDaysAgo(0);
+    // Reset Norm 20 §4 conditions so the next entry is verified intentionally.
+    setEucharistReceived(false);
+    setPrayerForPopeSaid(false);
+    setFullDetachment(false);
+  };
+
+  const handleStartEdit = (record: IndulgenceRecord) => {
+    triggerHaptic("selection");
+    setEditingRecordId(record.id);
+
+    const matchedWork = DAILY_INDULGENCE_WORKS.find(
+      (item) =>
+        !item.isCustom &&
+        item.title.trim().toLowerCase() === record.workTitle.trim().toLowerCase(),
+    );
+    if (matchedWork) {
+      setSelectedWorkId(matchedWork.id);
+      setCustomWorkTitle("");
+    } else {
+      setSelectedWorkId("custom_work");
+      setCustomWorkTitle(record.workTitle);
+    }
+
+    setAppliedTo(record.appliedTo);
+    setBeneficiaryName(record.beneficiaryName ?? "");
+    setEucharistReceived(record.eucharistReceived);
+    setPrayerForPopeSaid(record.prayerForPopeSaid);
+    setFullDetachment(record.fullDetachment);
+
+    const parsed = parseLocalDateOrIso(record.date);
+    if (parsed) {
+      const diff = differenceInCalendarDays(new Date(), parsed);
+      if (diff >= 0 && diff <= INDULGENCE_WINDOW_DAYS) {
+        setDaysAgo(diff);
+        setEditingOriginalDateKey(null);
+      } else {
+        setDaysAgo(0);
+        setEditingOriginalDateKey(record.date);
+      }
+    } else {
+      setDaysAgo(0);
+      setEditingOriginalDateKey(null);
+    }
+
+    setActiveTab("record");
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({ y: 0, animated: true });
+    });
+  };
 
   const handleOpenWorkPrayer = (workId: string) => {
     triggerHaptic("selection");
@@ -188,22 +294,27 @@ export function IndulgencesScreen({ navigation, route }: Props) {
           params: {
             initialMode: settings.kidModeEnabled ? "kid_decade" : "rosary",
           },
+          initial: false,
         });
         return;
       case "stations_of_cross":
         navigation.navigate("PrayTab", {
           screen: "StationsOfTheCross",
+          initial: false,
         });
         return;
       case "sacred_scripture":
         navigation.navigate("PrayTab", {
           screen: "LectioDivina",
+          params: { dateKey: selectedDateKey },
+          initial: false,
         });
         return;
       case "eucharistic_adoration":
         navigation.navigate("PrayTab", {
           screen: "Prayers",
           params: { initialCategory: "before_after_mass" },
+          initial: false,
         });
         return;
       case "first_friday_sacred_heart":
@@ -211,6 +322,7 @@ export function IndulgencesScreen({ navigation, route }: Props) {
           navigation.navigate("PrayTab", {
             screen: "PrayerCompanion",
             params: { initialMode: "sacred_heart" },
+            initial: false,
           });
         }
         return;
@@ -238,6 +350,28 @@ export function IndulgencesScreen({ navigation, route }: Props) {
 
     setIsSaving(true);
     try {
+      const effectiveDetachment = isPartialOnlySacredHeart
+        ? false
+        : fullDetachment;
+
+      if (editingRecordId) {
+        await updateIndulgenceRecord(editingRecordId, {
+          date: selectedDateKey,
+          workTitle: resolvedTitle,
+          appliedTo,
+          beneficiaryName:
+            appliedTo === "deceased_soul" ? beneficiaryName.trim() : undefined,
+          eucharistReceived,
+          prayerForPopeSaid,
+          fullDetachment: effectiveDetachment,
+        });
+        triggerHaptic("success");
+        showToast("Indulgence entry updated");
+        resetForm();
+        setActiveTab("history");
+        return;
+      }
+
       const created = await addIndulgenceRecord({
         date: selectedDateKey,
         workTitle: resolvedTitle,
@@ -246,7 +380,7 @@ export function IndulgencesScreen({ navigation, route }: Props) {
           appliedTo === "deceased_soul" ? beneficiaryName.trim() : undefined,
         eucharistReceived,
         prayerForPopeSaid,
-        fullDetachment,
+        fullDetachment: effectiveDetachment,
       });
 
       triggerHaptic("success");
@@ -258,15 +392,7 @@ export function IndulgencesScreen({ navigation, route }: Props) {
             : "Partial indulgence recorded";
       showToast(statusLabel);
 
-      if (selectedWork?.isCustom) {
-        setCustomWorkTitle("");
-      }
-      setBeneficiaryName("");
-      setDaysAgo(0);
-      // Reset Norm 20 §4 conditions so the next entry is verified intentionally.
-      setEucharistReceived(false);
-      setPrayerForPopeSaid(false);
-      setFullDetachment(false);
+      resetForm();
     } finally {
       setIsSaving(false);
     }
@@ -274,6 +400,9 @@ export function IndulgencesScreen({ navigation, route }: Props) {
 
   const handleDelete = async (id: string) => {
     triggerHaptic("light");
+    if (editingRecordId === id) {
+      resetForm();
+    }
     await deleteIndulgenceRecordWithUndo(id);
   };
 
@@ -307,8 +436,41 @@ export function IndulgencesScreen({ navigation, route }: Props) {
     }
   };
 
+  if (settings.kidModeEnabled) {
+    return (
+      <Screen contentPaddingBottom={spacing.xxl}>
+        <Card variant="tintedGold" padding="lg">
+          <View style={styles.kidGuardBody}>
+            <Sparkles size={26} color={colors.statusGold} strokeWidth={2} />
+            <Text style={[type.cardTitle, { color: colors.textPrimary }]}>
+              Plenary Indulgences (Adult Devotion)
+            </Text>
+            <Text style={[type.body, { color: colors.textSecondary }]}>
+              This section is for older teens and adults learning about Church indulgences.
+              In Kid Mode, you can pray a Decade of the Rosary or visit the Pray tab anytime!
+            </Text>
+            <Button
+              title="Go Back"
+              variant="primary"
+              size="lg"
+              fullWidth
+              onPress={() => {
+                triggerHaptic("selection");
+                navigation.goBack();
+              }}
+            />
+          </View>
+        </Card>
+      </Screen>
+    );
+  }
+
   return (
-    <Screen contentPaddingBottom={spacing.xxl}>
+    <Screen
+      scrollRef={scrollRef}
+      keyboardVerticalOffset={96}
+      contentPaddingBottom={spacing.xxl}
+    >
       {/* Confession Window Status Card */}
       <Card
         variant={windowState.hasRecentConfession ? "tintedGold" : "subtle"}
@@ -386,13 +548,116 @@ export function IndulgencesScreen({ navigation, route }: Props) {
         </View>
       </Card>
 
-      {/* Interactive Record Indulgenced Work Card */}
-      <Card variant="default" padding="md">
+      {/* Top Segmented Switcher: Record Work | History (N) */}
+      <View
+        accessibilityRole="tablist"
+        style={[
+          styles.topSegmentTrack,
+          {
+            backgroundColor: colors.bgSurfaceSubtle,
+            borderColor: colors.borderSubtle,
+          },
+        ]}
+      >
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: activeTab === "record" }}
+          onPress={() => {
+            triggerHaptic("selection");
+            setActiveTab("record");
+          }}
+          style={({ pressed }) => [
+            styles.topSegmentBtn,
+            {
+              backgroundColor:
+                activeTab === "record" ? colors.accentFill : "transparent",
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              type.bodyStrong,
+              {
+                color:
+                  activeTab === "record"
+                    ? colors.onAccentFill
+                    : colors.textPrimary,
+              },
+            ]}
+          >
+            {editingRecordId ? "Edit Work" : "Record Work"}
+          </Text>
+        </Pressable>
+
+        <Pressable
+          accessibilityRole="tab"
+          accessibilityState={{ selected: activeTab === "history" }}
+          onPress={() => {
+            triggerHaptic("selection");
+            setActiveTab("history");
+          }}
+          style={({ pressed }) => [
+            styles.topSegmentBtn,
+            {
+              backgroundColor:
+                activeTab === "history" ? colors.accentFill : "transparent",
+              opacity: pressed ? 0.8 : 1,
+            },
+          ]}
+        >
+          <Text
+            style={[
+              type.bodyStrong,
+              {
+                color:
+                  activeTab === "history"
+                    ? colors.onAccentFill
+                    : colors.textPrimary,
+              },
+            ]}
+          >
+            History ({indulgenceRecords.length})
+          </Text>
+        </Pressable>
+      </View>
+
+      {activeTab === "record" ? (
+      /* Interactive Record Indulgenced Work Card */
+      <Card variant={editingRecordId ? "tintedPrimary" : "default"} padding="md">
         <View style={styles.formBody}>
-          <SectionHeader
-            title="Record Indulgenced Work"
-            subtitle="Enchiridion Indulgentiarum (1999), Norms 3, 18 & 20"
-          />
+          <View style={styles.formHeaderRow}>
+            <View style={styles.flexCol}>
+              <SectionHeader
+                title={
+                  editingRecordId
+                    ? "Edit Recorded Indulgence"
+                    : "Record Indulgenced Work"
+                }
+                subtitle="Enchiridion Indulgentiarum (1999), Norms 3, 18 & 20"
+              />
+            </View>
+            {editingRecordId ? (
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel="Cancel editing indulgence entry"
+                onPress={() => {
+                  triggerHaptic("selection");
+                  resetForm();
+                }}
+                style={({ pressed }) => [
+                  styles.deleteButton,
+                  {
+                    backgroundColor: pressed
+                      ? colors.bgSurfaceSubtle
+                      : "transparent",
+                  },
+                ]}
+              >
+                <X size={20} color={colors.textSecondary} strokeWidth={2.2} />
+              </Pressable>
+            ) : null}
+          </View>
 
           {plenaryEarnedOnSelectedDate ? (
             <View
@@ -456,6 +721,7 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                     accessibilityState={{ selected: active }}
                     onPress={() => {
                       triggerHaptic("selection");
+                      setEditingOriginalDateKey(null);
                       setDaysAgo(chip.value);
                     }}
                     style={({ pressed }) => [
@@ -502,11 +768,15 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                 accessibilityRole="button"
                 accessibilityLabel="Previous day"
                 accessibilityState={{
-                  disabled: daysAgo >= INDULGENCE_WINDOW_DAYS,
+                  disabled:
+                    !editingOriginalDateKey && daysAgo >= INDULGENCE_WINDOW_DAYS,
                 }}
-                disabled={daysAgo >= INDULGENCE_WINDOW_DAYS}
+                disabled={
+                  !editingOriginalDateKey && daysAgo >= INDULGENCE_WINDOW_DAYS
+                }
                 onPress={() => {
                   triggerHaptic("selection");
+                  setEditingOriginalDateKey(null);
                   setDaysAgo((prev) =>
                     Math.min(INDULGENCE_WINDOW_DAYS, prev + 1),
                   );
@@ -517,6 +787,7 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                     backgroundColor: colors.bgSurface,
                     borderColor: colors.borderInteractive,
                     opacity:
+                      !editingOriginalDateKey &&
                       daysAgo >= INDULGENCE_WINDOW_DAYS
                         ? 0.4
                         : pressed
@@ -526,13 +797,10 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                 ]}
               >
                 <ChevronLeft
-                  size={16}
+                  size={18}
                   color={colors.textPrimary}
                   strokeWidth={2.2}
                 />
-                <Text style={[type.caption, { color: colors.textPrimary, fontWeight: "700" }]}>
-                  -1 day
-                </Text>
               </Pressable>
 
               <Text
@@ -550,10 +818,13 @@ export function IndulgencesScreen({ navigation, route }: Props) {
               <Pressable
                 accessibilityRole="button"
                 accessibilityLabel="Next day"
-                accessibilityState={{ disabled: daysAgo <= 0 }}
-                disabled={daysAgo <= 0}
+                accessibilityState={{
+                  disabled: !editingOriginalDateKey && daysAgo <= 0,
+                }}
+                disabled={!editingOriginalDateKey && daysAgo <= 0}
                 onPress={() => {
                   triggerHaptic("selection");
+                  setEditingOriginalDateKey(null);
                   setDaysAgo((prev) => Math.max(0, prev - 1));
                 }}
                 style={({ pressed }) => [
@@ -561,15 +832,17 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                   {
                     backgroundColor: colors.bgSurface,
                     borderColor: colors.borderInteractive,
-                    opacity: daysAgo <= 0 ? 0.4 : pressed ? 0.78 : 1,
+                    opacity:
+                      !editingOriginalDateKey && daysAgo <= 0
+                        ? 0.4
+                        : pressed
+                          ? 0.78
+                          : 1,
                   },
                 ]}
               >
-                <Text style={[type.caption, { color: colors.textPrimary, fontWeight: "700" }]}>
-                  +1 day
-                </Text>
                 <ChevronRight
-                  size={16}
+                  size={18}
                   color={colors.textPrimary}
                   strokeWidth={2.2}
                 />
@@ -648,7 +921,35 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                       </Text>
                     </Pressable>
 
-                    {hasPrayNow ? (
+                    {isSelected && work.id === "first_friday_sacred_heart" && !isSolemnityOfSacredHeart ? (
+                      <View
+                        style={[
+                          styles.sacredHeartNotice,
+                          {
+                            backgroundColor: colors.bgTintGold,
+                            borderTopColor: colors.borderSubtle,
+                          },
+                        ]}
+                      >
+                        <Info
+                          size={15}
+                          color={colors.statusGold}
+                          strokeWidth={2.2}
+                          style={styles.topIcon}
+                        />
+                        <Text
+                          style={[
+                            type.caption,
+                            styles.flexCol,
+                            { color: colors.textPrimary, fontWeight: "600" },
+                          ]}
+                        >
+                          Partial on ordinary First Fridays · Plenary on the Solemnity of the Sacred Heart (Grant 3)
+                        </Text>
+                      </View>
+                    ) : null}
+
+                    {isSelected && hasPrayNow ? (
                       <View
                         style={[
                           styles.workActionBar,
@@ -657,7 +958,11 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                       >
                         <Pressable
                           accessibilityRole="button"
-                          accessibilityLabel={`Pray Now: ${work.title}`}
+                          accessibilityLabel={
+                            work.id === "first_friday_sacred_heart"
+                              ? "Pray Sacred Heart Chaplet"
+                              : `Pray Now: ${work.title}`
+                          }
                           onPress={() => handleOpenWorkPrayer(work.id)}
                           style={({ pressed }) => [
                             styles.prayNowChip,
@@ -682,7 +987,9 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                               },
                             ]}
                           >
-                            Pray Now
+                            {work.id === "first_friday_sacred_heart"
+                              ? "Pray Sacred Heart Chaplet"
+                              : "Pray Now"}
                           </Text>
                           <ChevronRight
                             size={14}
@@ -801,7 +1108,7 @@ export function IndulgencesScreen({ navigation, route }: Props) {
                     },
                   ]}
                 >
-                  A Soul in Purgatory (Suffrage)
+                  A Soul in Purgatory
                 </Text>
               </Pressable>
             </View>
@@ -1098,7 +1405,11 @@ export function IndulgencesScreen({ navigation, route }: Props) {
           </View>
 
           <Button
-            title="Record Indulgenced Work"
+            title={
+              editingRecordId
+                ? "Update Indulgenced Work"
+                : "Record Indulgenced Work"
+            }
             variant="primary"
             fullWidth
             disabled={!canSubmit}
@@ -1109,97 +1420,168 @@ export function IndulgencesScreen({ navigation, route }: Props) {
           />
         </View>
       </Card>
-
-      {/* History Section */}
-      <SectionHeader
-        title="Indulgence History"
-        subtitle={
-          indulgenceRecords.length > 0
-            ? `${indulgenceRecords.length} ${
-                indulgenceRecords.length === 1 ? "entry" : "entries"
-              } recorded`
-            : undefined
-        }
-      />
-
-      {indulgenceRecords.length === 0 ? (
-        <EmptyState
-          icon={<Sparkles size={28} color={colors.accentPrimary} strokeWidth={1.8} />}
-          title="No indulgenced works yet"
-          description="Record daily works such as 30 minutes of Eucharistic Adoration, Sacred Scripture reading, the Stations of the Cross, or a family Rosary."
-        />
       ) : (
-        <View style={styles.historyList}>
-          {indulgenceRecords.map((record) => {
-            const parsedDate = parseLocalDateOrIso(record.date);
-            const dateLabel = parsedDate
-              ? format(parsedDate, "MMMM d, yyyy")
-              : record.date;
+      /* History Section */
+      <View style={styles.historySection}>
+        <SectionHeader
+          title="Indulgence History"
+          subtitle={
+            indulgenceRecords.length > 0
+              ? `${indulgenceRecords.length} ${
+                  indulgenceRecords.length === 1 ? "entry" : "entries"
+                } recorded · Tap the pencil to update conditions later`
+              : undefined
+          }
+        />
 
-            const recipientLabel =
-              record.appliedTo === "deceased_soul"
-                ? record.beneficiaryName
-                  ? `Suffrage for ${record.beneficiaryName}`
-                  : "Suffrage for a Soul in Purgatory"
-                : "Applied to Myself";
+        {indulgenceRecords.length === 0 ? (
+          <EmptyState
+            icon={<Sparkles size={28} color={colors.accentPrimary} strokeWidth={1.8} />}
+            title="No indulgenced works yet"
+            description="Record daily works such as 30 minutes of Eucharistic Adoration, Sacred Scripture reading, the Stations of the Cross, or a family Rosary."
+          />
+        ) : (
+          <View style={styles.historyList}>
+            {indulgenceRecords.map((record) => {
+              const parsedDate = parseLocalDateOrIso(record.date);
+              const dateLabel = parsedDate
+                ? format(parsedDate, "MMMM d, yyyy")
+                : record.date;
 
-            return (
-              <Card key={record.id} variant="default" padding="md">
-                <View style={styles.historyCardBody}>
-                  <View style={styles.historyTopRow}>
-                    <View style={styles.flexCol}>
-                      <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
-                        {record.workTitle}
-                      </Text>
-                      <Text style={[type.caption, { color: colors.textSecondary }]}>
-                        {dateLabel} · {recipientLabel}
-                      </Text>
+              const recipientLabel =
+                record.appliedTo === "deceased_soul"
+                  ? record.beneficiaryName
+                    ? `Suffrage for ${record.beneficiaryName}`
+                    : "Suffrage for a Soul in Purgatory"
+                  : "Applied to Myself";
+
+              return (
+                <Card key={record.id} variant="default" padding="md">
+                  <View style={styles.historyCardBody}>
+                    <View style={styles.historyTopRow}>
+                      <View style={styles.flexCol}>
+                        <Text style={[type.bodyStrong, { color: colors.textPrimary }]}>
+                          {record.workTitle}
+                        </Text>
+                        <Text style={[type.caption, { color: colors.textSecondary }]}>
+                          {dateLabel} · {recipientLabel}
+                        </Text>
+                      </View>
+
+                      <View style={styles.historyActionBtns}>
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Edit ${record.workTitle}`}
+                          onPress={() => handleStartEdit(record)}
+                          style={({ pressed }) => [
+                            styles.deleteButton,
+                            {
+                              backgroundColor: pressed
+                                ? colors.bgTintPrimary
+                                : "transparent",
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Pencil
+                            size={17}
+                            color={colors.textSecondary}
+                            strokeWidth={2}
+                          />
+                        </Pressable>
+
+                        <Pressable
+                          accessibilityRole="button"
+                          accessibilityLabel={`Delete ${record.workTitle}`}
+                          onPress={() => {
+                            void handleDelete(record.id);
+                          }}
+                          style={({ pressed }) => [
+                            styles.deleteButton,
+                            {
+                              backgroundColor: pressed
+                                ? colors.bgTintDanger
+                                : "transparent",
+                              opacity: pressed ? 0.78 : 1,
+                            },
+                          ]}
+                        >
+                          <Trash2
+                            size={18}
+                            color={colors.textSecondary}
+                            strokeWidth={2}
+                          />
+                        </Pressable>
+                      </View>
                     </View>
 
-                    <Pressable
-                      accessibilityRole="button"
-                      accessibilityLabel={`Delete ${record.workTitle}`}
-                      onPress={() => {
-                        void handleDelete(record.id);
-                      }}
-                      style={({ pressed }) => [
-                        styles.deleteButton,
-                        {
-                          backgroundColor: pressed
-                            ? colors.bgTintDanger
-                            : "transparent",
-                          opacity: pressed ? 0.78 : 1,
-                        },
-                      ]}
-                    >
-                      <Trash2
-                        size={18}
-                        color={colors.textSecondary}
-                        strokeWidth={2}
-                      />
-                    </Pressable>
+                    <View style={styles.historyBadgeRow}>
+                      {renderStatusBadge(record.status)}
+                      {record.eucharistReceived ? (
+                        <Badge label="Communion" tone="neutral" />
+                      ) : null}
+                      {record.prayerForPopeSaid ? (
+                        <Badge label="Pope's Intentions" tone="neutral" />
+                      ) : null}
+                    </View>
                   </View>
-
-                  <View style={styles.historyBadgeRow}>
-                    {renderStatusBadge(record.status)}
-                    {record.eucharistReceived ? (
-                      <Badge label="Communion" tone="neutral" />
-                    ) : null}
-                    {record.prayerForPopeSaid ? (
-                      <Badge label="Pope's Intentions" tone="neutral" />
-                    ) : null}
-                  </View>
-                </View>
-              </Card>
-            );
-          })}
-        </View>
+                </Card>
+              );
+            })}
+          </View>
+        )}
+      </View>
       )}
     </Screen>
   );
 }
 
 const styles = StyleSheet.create({
+  kidGuardBody: {
+    gap: spacing.md,
+    alignItems: "flex-start",
+  },
+  topSegmentTrack: {
+    flexDirection: "row",
+    padding: spacing.xs,
+    borderRadius: radii.lg,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    gap: spacing.xs,
+  },
+  topSegmentBtn: {
+    flex: 1,
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.md,
+  },
+  formHeaderRow: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    justifyContent: "space-between",
+    gap: spacing.sm,
+  },
+  sacredHeartNotice: {
+    flexDirection: "row",
+    alignItems: "flex-start",
+    gap: spacing.xs,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  historySection: {
+    gap: spacing.md,
+  },
+  historyActionBtns: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    marginTop: -spacing.xs,
+    marginRight: -spacing.xs,
+  },
   statusBody: {
     gap: spacing.sm,
   },
@@ -1271,12 +1653,10 @@ const styles = StyleSheet.create({
     borderWidth: 1,
   },
   dateStepButton: {
-    minHeight: layout.minTouchTarget,
-    flexDirection: "row",
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
     alignItems: "center",
     justifyContent: "center",
-    gap: 2,
-    paddingHorizontal: spacing.sm,
     borderRadius: radii.sm,
     borderCurve: "continuous",
     borderWidth: 1,
@@ -1441,8 +1821,6 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     alignItems: "center",
     justifyContent: "center",
-    marginTop: -spacing.xs,
-    marginRight: -spacing.xs,
   },
   historyBadgeRow: {
     flexDirection: "row",

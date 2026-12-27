@@ -1,5 +1,5 @@
 import React, { useCallback, useMemo, useRef, useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import { CommonActions, type CompositeScreenProps } from "@react-navigation/native";
 import type { NativeStackScreenProps } from "@react-navigation/native-stack";
@@ -7,12 +7,14 @@ import {
   AlertCircle,
   AlertTriangle,
   Bookmark,
+  Check,
   CheckCircle2,
   Circle,
   DoorOpen,
   Heart,
   HelpCircle,
   Minus,
+  Pencil,
   Plus,
   Trash2,
 } from "lucide-react-native";
@@ -133,11 +135,21 @@ function resolveTraditionSeverity(
     : profile.defaultLightSeverity;
 }
 
+const REVIEW_FREQUENCY_CHIPS: ReadonlyArray<{
+  label: string;
+  value: string | null;
+}> = [
+  { label: "Numeric", value: null },
+  { label: "Several", value: "several times" },
+  { label: "Habitual", value: "habitually" },
+];
+
 export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenProps) {
   const { preset, responses: initialResponses } = route.params;
   const { colors, type } = useTheme();
   const {
     settings,
+    examenDraft,
     addSinsBatch,
     saveExamenDraft,
     clearExamenDraft,
@@ -148,6 +160,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
   const [reviewResponses, setReviewResponses] = useState<
     Record<string, ExamenResponse>
   >(() => ({ ...initialResponses }));
+  const [editingIds, setEditingIds] = useState<Record<string, boolean>>({});
   const [isSaving, setIsSaving] = useState(false);
 
   // Idempotency guard so double-taps can never save duplicates
@@ -348,6 +361,57 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     [triggerHaptic],
   );
 
+  const handleSetFrequencyNote = useCallback(
+    (questionId: string, noteValue: string | null) => {
+      triggerHaptic("selection");
+      setReviewResponses((prev) => {
+        const existing = prev[questionId];
+        if (!existing || existing.severity === null) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [questionId]: {
+            ...existing,
+            frequencyNote: noteValue ?? undefined,
+            count: Math.max(1, existing.count || 1),
+          },
+        };
+      });
+    },
+    [triggerHaptic],
+  );
+
+  const handleUpdateCircumstances = useCallback(
+    (questionId: string, text: string) => {
+      setReviewResponses((prev) => {
+        const existing = prev[questionId];
+        if (!existing || existing.severity === null) {
+          return prev;
+        }
+        return {
+          ...prev,
+          [questionId]: {
+            ...existing,
+            circumstances: text.length > 0 ? text : undefined,
+          },
+        };
+      });
+    },
+    [],
+  );
+
+  const handleToggleItemEdit = useCallback(
+    (questionId: string) => {
+      triggerHaptic("selection");
+      setEditingIds((prev) => ({
+        ...prev,
+        [questionId]: !prev[questionId],
+      }));
+    },
+    [triggerHaptic],
+  );
+
   const handleRemoveItem = useCallback(
     (questionId: string) => {
       const removed = reviewResponses[questionId];
@@ -440,6 +504,8 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
         updatedAt: new Date().toISOString(),
         presetId: preset,
         responses: reviewResponses,
+        cardIndex: route.params.cardIndex ?? examenDraft?.cardIndex,
+        viewMode: route.params.viewMode ?? examenDraft?.viewMode,
       });
       showToast("Draft saved");
     } else {
@@ -448,10 +514,14 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     resetExamineStackToHub();
   }, [
     clearExamenDraft,
+    examenDraft?.cardIndex,
+    examenDraft?.viewMode,
     flaggedItems.length,
     preset,
     resetExamineStackToHub,
     reviewResponses,
+    route.params.cardIndex,
+    route.params.viewMode,
     saveExamenDraft,
     showToast,
     triggerHaptic,
@@ -502,7 +572,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
 
         <View style={styles.secondaryActionsRow}>
           <Button
-            title="Enter Booth Mode"
+            title="Booth Mode"
             variant="gold"
             size="sm"
             disabled={isSaving}
@@ -523,7 +593,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
           />
 
           <Button
-            title="Save Draft & Exit"
+            title="Save Draft"
             variant="ghost"
             size="sm"
             disabled={isSaving}
@@ -543,7 +613,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
     ) : undefined;
 
   return (
-    <Screen edges={["left", "right"]} footer={footerNode}>
+    <Screen edges={["left", "right"]} keyboardVerticalOffset={96} footer={footerNode}>
       {flaggedItems.length === 0 ? (
         <View style={styles.emptyWrap}>
           <EmptyState
@@ -593,6 +663,7 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
                   const canAdjustCount = showCounts && isCountable;
                   const count = item.response.count;
                   const hasFrequencyNote = Boolean(item.response.frequencyNote);
+                  const isEditing = Boolean(editingIds[item.questionId]);
 
                   return (
                     <Card key={item.questionId} variant="default" padding="md">
@@ -627,26 +698,77 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
                           </Text>
                         </View>
 
-                        <Pressable
-                          accessibilityRole="button"
-                          accessibilityLabel={`Remove "${item.sentence}"`}
-                          onPress={() => handleRemoveItem(item.questionId)}
-                          style={({ pressed }) => [
-                            styles.removeButton,
-                            {
-                              backgroundColor: pressed
-                                ? colors.bgTintDanger
-                                : "transparent",
-                              opacity: pressed ? 0.78 : 1,
-                            },
-                          ]}
-                        >
-                          <Trash2
-                            size={18}
-                            color={colors.textSecondary}
-                            strokeWidth={2}
-                          />
-                        </Pressable>
+                        <View style={styles.itemTopActions}>
+                          {!settings.kidModeEnabled ? (
+                            <Pressable
+                              accessibilityRole="button"
+                              accessibilityLabel={
+                                isEditing
+                                  ? `Finish editing details for "${item.sentence}"`
+                                  : `Edit context or frequency for "${item.sentence}"`
+                              }
+                              accessibilityState={{ expanded: isEditing }}
+                              onPress={() => handleToggleItemEdit(item.questionId)}
+                              style={({ pressed }) => [
+                                styles.editToggleButton,
+                                {
+                                  backgroundColor: isEditing
+                                    ? colors.bgTintPrimary
+                                    : pressed
+                                      ? colors.bgSurfaceSubtle
+                                      : "transparent",
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              {isEditing ? (
+                                <Check
+                                  size={15}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2.3}
+                                />
+                              ) : (
+                                <Pencil
+                                  size={15}
+                                  color={colors.accentPrimary}
+                                  strokeWidth={2}
+                                />
+                              )}
+                              <Text
+                                style={[
+                                  type.caption,
+                                  {
+                                    color: colors.accentPrimary,
+                                    fontWeight: "600",
+                                  },
+                                ]}
+                              >
+                                {isEditing ? "Done" : "Edit"}
+                              </Text>
+                            </Pressable>
+                          ) : null}
+
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Remove "${item.sentence}"`}
+                            onPress={() => handleRemoveItem(item.questionId)}
+                            style={({ pressed }) => [
+                              styles.removeButton,
+                              {
+                                backgroundColor: pressed
+                                  ? colors.bgTintDanger
+                                  : "transparent",
+                                opacity: pressed ? 0.78 : 1,
+                              },
+                            ]}
+                          >
+                            <Trash2
+                              size={18}
+                              color={colors.textSecondary}
+                              strokeWidth={2}
+                            />
+                          </Pressable>
+                        </View>
                       </View>
 
                       <Text
@@ -658,6 +780,115 @@ export function ExamineReviewScreen({ navigation, route }: ExamineReviewScreenPr
                       >
                         {item.sentence}
                       </Text>
+
+                      {item.response.circumstances && !isEditing ? (
+                        <Text
+                          style={[
+                            type.subhead,
+                            styles.circumstancesPreview,
+                            { color: colors.textSecondary },
+                          ]}
+                        >
+                          {item.response.circumstances}
+                        </Text>
+                      ) : null}
+
+                      {isEditing && !settings.kidModeEnabled ? (
+                        <View
+                          style={[
+                            styles.inlineEditPanel,
+                            { borderTopColor: colors.borderSubtle },
+                          ]}
+                        >
+                          {canAdjustCount ? (
+                            <View style={styles.editFieldGroup}>
+                              <Text
+                                style={[type.caption, { color: colors.textSecondary }]}
+                              >
+                                Frequency style
+                              </Text>
+                              <View style={styles.frequencyChipsRow}>
+                                {REVIEW_FREQUENCY_CHIPS.map((chip) => {
+                                  const chipActive =
+                                    chip.value === null
+                                      ? !item.response.frequencyNote
+                                      : item.response.frequencyNote === chip.value;
+                                  return (
+                                    <Pressable
+                                      key={chip.label}
+                                      accessibilityRole="button"
+                                      accessibilityLabel={`Set frequency to ${chip.label}`}
+                                      accessibilityState={{ selected: chipActive }}
+                                      onPress={() =>
+                                        handleSetFrequencyNote(
+                                          item.questionId,
+                                          chip.value,
+                                        )
+                                      }
+                                      style={({ pressed }) => [
+                                        styles.frequencyChip,
+                                        chipActive
+                                          ? {
+                                              backgroundColor: colors.bgTintPrimary,
+                                              borderColor: colors.accentPrimary,
+                                            }
+                                          : {
+                                              backgroundColor: colors.bgSurfaceSubtle,
+                                              borderColor: colors.borderInteractive,
+                                            },
+                                        { opacity: pressed ? 0.75 : 1 },
+                                      ]}
+                                    >
+                                      <Text
+                                        style={[
+                                          type.caption,
+                                          {
+                                            color: chipActive
+                                              ? colors.accentPrimary
+                                              : colors.textSecondary,
+                                            fontWeight: chipActive ? "700" : "500",
+                                          },
+                                        ]}
+                                      >
+                                        {chip.label}
+                                      </Text>
+                                    </Pressable>
+                                  );
+                                })}
+                              </View>
+                            </View>
+                          ) : null}
+
+                          <View style={styles.editFieldGroup}>
+                            <Text
+                              style={[type.caption, { color: colors.textSecondary }]}
+                            >
+                              Brief context / circumstances (CCC §1456)
+                            </Text>
+                            <TextInput
+                              value={item.response.circumstances ?? ""}
+                              onChangeText={(text) =>
+                                handleUpdateCircumstances(item.questionId, text)
+                              }
+                              placeholder="Brief context if helpful (optional)..."
+                              placeholderTextColor={colors.textTertiary}
+                              multiline
+                              autoCorrect={false}
+                              importantForAutofill="no"
+                              accessibilityLabel={`Brief context or circumstances for "${item.question.confessionPhrase}"`}
+                              style={[
+                                type.subhead,
+                                styles.circumstancesInput,
+                                {
+                                  backgroundColor: colors.bgSurfaceSubtle,
+                                  borderColor: colors.borderInteractive,
+                                  color: colors.textPrimary,
+                                },
+                              ]}
+                            />
+                          </View>
+                        </View>
+                      ) : null}
 
                       {canAdjustCount ? (
                         <View
@@ -794,6 +1025,24 @@ const styles = StyleSheet.create({
   categoryCaption: {
     flexShrink: 1,
   },
+  itemTopActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.xs,
+    flexShrink: 0,
+  },
+  editToggleButton: {
+    minHeight: layout.minTouchTarget,
+    minWidth: layout.minTouchTarget,
+    paddingHorizontal: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    flexDirection: "row",
+    alignItems: "center",
+    justifyContent: "center",
+    gap: spacing.xs,
+    marginTop: -spacing.xs,
+  },
   removeButton: {
     width: layout.minTouchTarget,
     height: layout.minTouchTarget,
@@ -806,6 +1055,41 @@ const styles = StyleSheet.create({
   },
   sentencePreview: {
     lineHeight: 23,
+  },
+  circumstancesPreview: {
+    marginTop: spacing.xs,
+  },
+  inlineEditPanel: {
+    borderTopWidth: 1,
+    marginTop: spacing.md,
+    paddingTop: spacing.md,
+    gap: spacing.md,
+  },
+  editFieldGroup: {
+    gap: spacing.xs,
+  },
+  frequencyChipsRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.sm,
+  },
+  frequencyChip: {
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    alignItems: "center",
+    justifyContent: "center",
+  },
+  circumstancesInput: {
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    textAlignVertical: "top",
   },
   countAdjustRow: {
     flexDirection: "row",

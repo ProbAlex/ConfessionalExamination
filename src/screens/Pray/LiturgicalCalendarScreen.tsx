@@ -1,4 +1,4 @@
-import React, { useEffect, useMemo, useState } from "react";
+import React, { useEffect, useMemo, useRef, useState } from "react";
 import {
   Pressable,
   ScrollView,
@@ -13,6 +13,7 @@ import {
   BookHeart,
   BookOpen,
   CalendarDays,
+  ChevronDown,
   ChevronLeft,
   ChevronRight,
   HeartHandshake,
@@ -133,6 +134,8 @@ export function LiturgicalCalendarScreen({
     toDateKey(initialDate),
   );
   const [filter, setFilter] = useState<CalendarFilter>("all");
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView>>(null);
+  const [detailSectionY, setDetailSectionY] = useState<number>(0);
 
   // Sync selected date & month when navigating back with a new initialDateKey
   useEffect(() => {
@@ -211,24 +214,33 @@ export function LiturgicalCalendarScreen({
     [viewYear, viewMonthIndex],
   );
 
+  const syncSelectedDateForMonth = (nextYear: number, nextMonthIdx: number) => {
+    if (
+      nextYear === todayNoon.getFullYear() &&
+      nextMonthIdx === todayNoon.getMonth()
+    ) {
+      setSelectedDateKey(todayKey);
+    } else {
+      setSelectedDateKey(toDateKey(makeLocalNoonDate(nextYear, nextMonthIdx + 1, 1)));
+    }
+  };
+
   const handlePrevMonth = () => {
     triggerHaptic("selection");
-    if (viewMonthIndex === 0) {
-      setViewYear((y) => y - 1);
-      setViewMonthIndex(11);
-    } else {
-      setViewMonthIndex((m) => m - 1);
-    }
+    const nextYear = viewMonthIndex === 0 ? viewYear - 1 : viewYear;
+    const nextMonthIdx = viewMonthIndex === 0 ? 11 : viewMonthIndex - 1;
+    setViewYear(nextYear);
+    setViewMonthIndex(nextMonthIdx);
+    syncSelectedDateForMonth(nextYear, nextMonthIdx);
   };
 
   const handleNextMonth = () => {
     triggerHaptic("selection");
-    if (viewMonthIndex === 11) {
-      setViewYear((y) => y + 1);
-      setViewMonthIndex(0);
-    } else {
-      setViewMonthIndex((m) => m + 1);
-    }
+    const nextYear = viewMonthIndex === 11 ? viewYear + 1 : viewYear;
+    const nextMonthIdx = viewMonthIndex === 11 ? 0 : viewMonthIndex + 1;
+    setViewYear(nextYear);
+    setViewMonthIndex(nextMonthIdx);
+    syncSelectedDateForMonth(nextYear, nextMonthIdx);
   };
 
   const handleJumpToday = () => {
@@ -476,11 +488,18 @@ export function LiturgicalCalendarScreen({
                           ]}
                         />
                       ) : null}
-                      {hasFasting && dayInfo.fasting.isBindingObligation ? (
+                      {hasFasting ? (
                         <View
                           style={[
                             styles.cellFastBar,
-                            { backgroundColor: colors.statusWarning },
+                            {
+                              backgroundColor: dayInfo.fasting.isBindingObligation
+                                ? colors.statusWarning
+                                : colors.statusGold,
+                              opacity: dayInfo.fasting.isBindingObligation
+                                ? 1
+                                : 0.72,
+                            },
                           ]}
                         />
                       ) : null}
@@ -513,7 +532,7 @@ export function LiturgicalCalendarScreen({
           </View>
         ) : null}
 
-        {/* Color Legend */}
+        {/* Color & Indicator Legend */}
         <View style={[styles.legendRow, { borderTopColor: colors.borderSubtle }]}>
           {LEGEND_COLORS.map((c) => {
             const s = getLiturgicalSwatch(c, colors);
@@ -526,8 +545,91 @@ export function LiturgicalCalendarScreen({
               </View>
             );
           })}
+          <View style={styles.legendItem}>
+            <View
+              style={[
+                styles.legendDot,
+                { backgroundColor: colors.statusGold },
+              ]}
+            />
+            <Text style={[type.caption, { color: colors.textTertiary }]}>
+              Holy Day
+            </Text>
+          </View>
+          {!settings.kidModeEnabled ? (
+            <View style={styles.legendItem}>
+              <View
+                style={[
+                  styles.legendBar,
+                  { backgroundColor: colors.statusWarning },
+                ]}
+              />
+              <Text style={[type.caption, { color: colors.textTertiary }]}>
+                Fast / Abstinence
+              </Text>
+            </View>
+          ) : null}
         </View>
       </Card>
+
+      {/* Portrait Inline Selected Day Preview Strip (scrolls smoothly to details) */}
+      {!isSplitLayout ? (
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={`Selected day ${format(
+            parseDateKey(selectedDay.dateKey),
+            "MMMM d",
+          )}, ${selectedDay.title}. Tap to scroll to day details`}
+          onPress={() => {
+            triggerHaptic("light");
+            scrollRef.current?.scrollTo({
+              y: Math.max(0, detailSectionY - spacing.sm),
+              animated: true,
+            });
+          }}
+          style={({ pressed }) => [
+            styles.selectedPreviewStrip,
+            {
+              backgroundColor: colors.bgSurface,
+              borderColor: selectedSwatch.accent,
+              opacity: pressed ? 0.78 : 1,
+            },
+          ]}
+        >
+          <View
+            style={[
+              styles.colorDot,
+              { backgroundColor: selectedSwatch.dot },
+            ]}
+          />
+          <Text
+            numberOfLines={1}
+            style={[
+              type.subhead,
+              styles.previewStripText,
+              { color: colors.textPrimary, fontWeight: "600" },
+            ]}
+          >
+            {format(parseDateKey(selectedDay.dateKey), "MMM d")} ·{" "}
+            {selectedDay.title}
+          </Text>
+          <View style={styles.previewDetailsCue}>
+            <Text
+              style={[
+                type.caption,
+                { color: colors.accentPrimary, fontWeight: "700" },
+              ]}
+            >
+              Details
+            </Text>
+            <ChevronDown
+              size={16}
+              color={colors.accentPrimary}
+              strokeWidth={2.2}
+            />
+          </View>
+        </Pressable>
+      ) : null}
     </View>
   );
 
@@ -735,19 +837,34 @@ export function LiturgicalCalendarScreen({
             }}
           />
           {!settings.kidModeEnabled ? (
-            <Button
-              title="Lectio Divina on Gospel"
-              variant="secondary"
-              size="md"
-              fullWidth
-              icon={<BookHeart size={17} color={colors.textPrimary} />}
-              onPress={() => {
-                triggerHaptic("light");
-                navigation.navigate("LectioDivina", {
-                  dateKey: selectedDay.dateKey,
-                });
-              }}
-            />
+            <>
+              <Button
+                title="Lectio Divina on Gospel"
+                variant="secondary"
+                size="md"
+                fullWidth
+                icon={<BookHeart size={17} color={colors.textPrimary} />}
+                onPress={() => {
+                  triggerHaptic("light");
+                  navigation.navigate("LectioDivina", {
+                    dateKey: selectedDay.dateKey,
+                  });
+                }}
+              />
+              <Button
+                title="Fasting & Eucharistic Fast"
+                variant="secondary"
+                size="md"
+                fullWidth
+                icon={<UtensilsCrossed size={17} color={colors.textPrimary} />}
+                onPress={() => {
+                  triggerHaptic("light");
+                  navigation.navigate("FastingCompanion", {
+                    initialDateKey: selectedDay.dateKey,
+                  });
+                }}
+              />
+            </>
           ) : null}
         </View>
       </View>
@@ -755,7 +872,10 @@ export function LiturgicalCalendarScreen({
   );
 
   return (
-    <Screen maxWidth={isSplitLayout ? 1120 : layout.maxContentWidth}>
+    <Screen
+      scrollRef={scrollRef}
+      maxWidth={isSplitLayout ? 1120 : layout.maxContentWidth}
+    >
       {isSplitLayout ? (
         <View style={styles.splitContainer}>
           <View style={styles.splitLeftCol}>{calendarGridSection}</View>
@@ -764,7 +884,13 @@ export function LiturgicalCalendarScreen({
       ) : (
         <View style={styles.stackedContainer}>
           {calendarGridSection}
-          {selectedDayDetailSection}
+          <View
+            onLayout={(e) => {
+              setDetailSectionY(e.nativeEvent.layout.y);
+            }}
+          >
+            {selectedDayDetailSection}
+          </View>
         </View>
       )}
     </Screen>
@@ -916,6 +1042,31 @@ const styles = StyleSheet.create({
     width: 8,
     height: 8,
     borderRadius: 4,
+  },
+  legendBar: {
+    width: 12,
+    height: 4,
+    borderRadius: 2,
+  },
+  selectedPreviewStrip: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    paddingVertical: spacing.sm,
+    borderRadius: radii.md,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  previewStripText: {
+    flex: 1,
+  },
+  previewDetailsCue: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: 2,
+    flexShrink: 0,
   },
   detailCard: {
     flexDirection: "row",

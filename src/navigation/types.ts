@@ -24,15 +24,26 @@ export type TodayStackParamList = {
 };
 
 export type PrayStackParamList = {
-  PrayHub: { initialSegment?: "liturgy" | "devotions" } | undefined;
+  PrayHub: { initialSegment?: "devotions" | "liturgy" | "saved" } | undefined;
   LiturgyFollowAlong: { dateKey?: string } | undefined;
   LiturgicalCalendar: { initialDateKey?: string } | undefined;
-  FastingCompanion: undefined;
+  FastingCompanion:
+    | {
+        initialDateKey?: string;
+        prefillMassSlot?: {
+          dayOfWeek: number;
+          startHour: number;
+          startMinute: number;
+        };
+      }
+    | undefined;
   PrayerCompanion:
     | {
         initialMode?: PrayerCompanionMode;
         initialMysterySet?: RosaryMysterySetId;
         openDirectory?: boolean;
+        openDirectoryToken?: number;
+        intentionLabel?: string;
       }
     | undefined;
   DailyOffice:
@@ -44,6 +55,7 @@ export type PrayStackParamList = {
   LectioDivina: { dateKey?: string } | undefined;
   StationsOfTheCross: undefined;
   Prayers: { initialPrayerId?: string; initialCategory?: string } | undefined;
+  PrayerIntentions: { initialTab?: "intentions" | "novenas" } | undefined;
   KidGoodnightExamen: undefined;
 };
 
@@ -57,6 +69,8 @@ export type ExamineStackParamList = {
   ExamineReview: {
     preset: ExamenPresetId;
     responses: Record<string, ExamenResponse>;
+    cardIndex?: number;
+    viewMode?: "checklist" | "cards";
   };
 };
 

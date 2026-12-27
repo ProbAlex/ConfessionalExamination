@@ -138,6 +138,7 @@ function getSeverityIcon(tone: ClassificationTone, colors: ColorPalette) {
 interface SinRowItemProps {
   sin: SinEntry;
   classification: SinClassificationOption;
+  kidModeEnabled: boolean;
   showCounts: boolean;
   showStepper: boolean;
   onEdit: (sin: SinEntry) => void;
@@ -148,6 +149,7 @@ interface SinRowItemProps {
 function SinRowItem({
   sin,
   classification,
+  kidModeEnabled,
   showCounts,
   showStepper,
   onEdit,
@@ -156,8 +158,11 @@ function SinRowItem({
 }: SinRowItemProps) {
   const { colors, type } = useTheme();
   const sentence = formatSinSentence(sin, showCounts);
-  const badgeTone = mapClassificationToneToBadge(classification.tone);
+  const badgeTone = kidModeEnabled
+    ? "primary"
+    : mapClassificationToneToBadge(classification.tone);
   const currentCount = sin.count ?? 0;
+  const hasFrequencyNote = Boolean(sin.frequencyNote?.trim());
   const canDecrement = sin.count !== null && sin.count > 1;
 
   const renderRightActions = useCallback(
@@ -233,9 +238,13 @@ function SinRowItem({
         >
           <View style={styles.sinMetaRow}>
             <Badge
-              label={classification.shortLabel}
+              label={kidModeEnabled ? "Note" : classification.shortLabel}
               tone={badgeTone}
-              icon={getSeverityIcon(classification.tone, colors)}
+              icon={
+                kidModeEnabled
+                  ? undefined
+                  : getSeverityIcon(classification.tone, colors)
+              }
             />
             {sin.spokenInBooth ? (
               <Badge
@@ -282,61 +291,80 @@ function SinRowItem({
           ]}
         >
           {showStepper ? (
-            <View style={styles.stepperGroup}>
+            hasFrequencyNote ? (
               <Pressable
                 accessibilityRole="button"
-                accessibilityLabel={`Decrease count for ${sin.description}`}
-                accessibilityState={{ disabled: !canDecrement }}
-                disabled={!canDecrement}
-                onPress={() => onStepCount(sin, -1)}
+                accessibilityLabel={`Frequency: ${sin.frequencyNote}. Tap to edit`}
+                accessibilityHint="Opens editor for this confession item"
+                onPress={() => onEdit(sin)}
                 style={({ pressed }) => [
-                  styles.stepperButton,
+                  styles.frequencyEditChip,
                   {
                     backgroundColor: colors.bgSurfaceSubtle,
-                    borderColor: colors.borderSubtle,
-                    opacity: !canDecrement ? 0.38 : pressed ? 0.72 : 1,
+                    borderColor: colors.borderInteractive,
+                    opacity: pressed ? 0.74 : 1,
                   },
                 ]}
               >
-                <Minus size={16} color={colors.textPrimary} strokeWidth={2.2} />
+                <Text
+                  numberOfLines={1}
+                  style={[
+                    type.caption,
+                    { color: colors.textPrimary, fontWeight: "600" },
+                  ]}
+                >
+                  {sin.frequencyNote} · Edit
+                </Text>
               </Pressable>
+            ) : (
+              <View style={styles.stepperGroup}>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Decrease count for ${sin.description}`}
+                  accessibilityState={{ disabled: !canDecrement }}
+                  disabled={!canDecrement}
+                  onPress={() => onStepCount(sin, -1)}
+                  style={({ pressed }) => [
+                    styles.stepperButton,
+                    {
+                      backgroundColor: colors.bgSurfaceSubtle,
+                      borderColor: colors.borderSubtle,
+                      opacity: !canDecrement ? 0.38 : pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Minus size={16} color={colors.textPrimary} strokeWidth={2.2} />
+                </Pressable>
 
-              <Text
-                accessibilityLabel={
-                  sin.frequencyNote
-                    ? `Frequency: ${sin.frequencyNote}`
-                    : `Count: ${currentCount > 0 ? currentCount : 1}`
-                }
-                style={[
-                  type.bodyStrong,
-                  styles.stepperValue,
-                  { color: colors.textPrimary },
-                ]}
-              >
-                {sin.frequencyNote
-                  ? "Note"
-                  : currentCount > 0
-                    ? currentCount
-                    : 1}
-              </Text>
+                <Text
+                  accessibilityLabel={`Count: ${currentCount > 0 ? currentCount : 1}`}
+                  style={[
+                    type.bodyStrong,
+                    styles.stepperValue,
+                    { color: colors.textPrimary },
+                  ]}
+                >
+                  {currentCount > 0 ? currentCount : 1}
+                </Text>
 
-              <Pressable
-                accessibilityRole="button"
-                accessibilityLabel={`Increase count for ${sin.description}`}
-                accessibilityState={{ disabled: false }}
-                onPress={() => onStepCount(sin, 1)}
-                style={({ pressed }) => [
-                  styles.stepperButton,
-                  {
-                    backgroundColor: colors.bgSurfaceSubtle,
-                    borderColor: colors.borderSubtle,
-                    opacity: pressed ? 0.72 : 1,
-                  },
-                ]}
-              >
-                <Plus size={16} color={colors.textPrimary} strokeWidth={2.2} />
-              </Pressable>
-            </View>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`Increase count for ${sin.description}`}
+                  accessibilityState={{ disabled: false }}
+                  onPress={() => onStepCount(sin, 1)}
+                  style={({ pressed }) => [
+                    styles.stepperButton,
+                    {
+                      backgroundColor: colors.bgSurfaceSubtle,
+                      borderColor: colors.borderSubtle,
+                      opacity: pressed ? 0.72 : 1,
+                    },
+                  ]}
+                >
+                  <Plus size={16} color={colors.textPrimary} strokeWidth={2.2} />
+                </Pressable>
+              </View>
+            )
           ) : (
             <View />
           )}
@@ -386,20 +414,32 @@ function SinRowItem({
 
 interface PenanceRowProps {
   penance: AssignedPenance;
+  penanceLabel: string;
   kidModeEnabled: boolean;
   onToggle: (penance: AssignedPenance) => void;
+  onUpdate: (
+    id: string,
+    patch: { description?: string; counselNotes?: string },
+  ) => Promise<void>;
   onDelete: (id: string) => void;
   onPrayNow: (target: PenancePrayTarget) => void;
 }
 
 function PenanceRow({
   penance,
+  penanceLabel,
   kidModeEnabled,
   onToggle,
+  onUpdate,
   onDelete,
   onPrayNow,
 }: PenanceRowProps) {
   const { colors, type } = useTheme();
+  const [isEditing, setIsEditing] = useState(false);
+  const [editDesc, setEditDesc] = useState(penance.description);
+  const [editCounsel, setEditCounsel] = useState(penance.counselNotes ?? "");
+  const [isSavingEdit, setIsSavingEdit] = useState(false);
+
   const parsedDate = parseLocalDateOrIso(penance.confessionDate);
   const dateLabel = parsedDate ? format(parsedDate, "MMM d, yyyy") : null;
   const prayTarget = useMemo(
@@ -410,6 +450,29 @@ function PenanceRow({
     [kidModeEnabled, penance.completed, penance.description],
   );
 
+  const handleOpenEdit = () => {
+    setEditDesc(penance.description);
+    setEditCounsel(penance.counselNotes ?? "");
+    setIsEditing(true);
+  };
+
+  const handleSaveEdit = async () => {
+    const trimmedDesc = editDesc.trim();
+    if (!trimmedDesc || isSavingEdit) {
+      return;
+    }
+    setIsSavingEdit(true);
+    try {
+      await onUpdate(penance.id, {
+        description: trimmedDesc,
+        counselNotes: editCounsel.trim() || undefined,
+      });
+      setIsEditing(false);
+    } finally {
+      setIsSavingEdit(false);
+    }
+  };
+
   return (
     <View
       style={[
@@ -417,134 +480,244 @@ function PenanceRow({
         {
           backgroundColor: colors.bgSurface,
           borderColor: colors.borderSubtle,
-          opacity: penance.completed ? 0.76 : 1,
+          opacity: penance.completed && !isEditing ? 0.76 : 1,
         },
       ]}
     >
-      <View style={styles.penanceTopRow}>
-        <Pressable
-          accessibilityRole="checkbox"
-          accessibilityState={{ checked: penance.completed }}
-          accessibilityLabel={`${penance.description}${
-            penance.completed ? ", completed" : ", pending"
-          }`}
-          accessibilityHint="Toggles completion status"
-          onPress={() => onToggle(penance)}
-          style={({ pressed }) => [
-            styles.penanceToggleArea,
-            { opacity: pressed ? 0.72 : 1 },
-          ]}
-        >
-          <View
-            style={styles.penanceIconWrap}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          >
-            {penance.completed ? (
-              <CheckCircle2
-                size={22}
-                color={colors.statusSuccess}
-                strokeWidth={2.2}
-              />
-            ) : (
-              <Circle
-                size={22}
-                color={colors.borderInteractive}
-                strokeWidth={2}
-              />
-            )}
-          </View>
-
-          <View style={styles.penanceTextCol}>
-            <Text
+      {isEditing ? (
+        <View style={styles.penanceEditBox}>
+          <View style={styles.inputField}>
+            <Text style={[type.caption, { color: colors.textSecondary }]}>
+              {penanceLabel}
+            </Text>
+            <TextInput
+              value={editDesc}
+              onChangeText={setEditDesc}
+              placeholder={
+                kidModeEnabled
+                  ? "e.g., Say 3 Hail Marys or an Our Father"
+                  : "e.g., One decade of the Rosary or Psalm 51"
+              }
+              placeholderTextColor={colors.textTertiary}
+              autoCorrect={false}
+              importantForAutofill="no"
+              multiline
+              accessibilityLabel={`Edit ${penanceLabel}`}
               style={[
-                type.bodyStrong,
-                penance.completed ? styles.penanceCompletedText : null,
+                type.body,
+                styles.textInput,
                 {
-                  color: penance.completed
-                    ? colors.textSecondary
-                    : colors.textPrimary,
+                  color: colors.textPrimary,
+                  backgroundColor: colors.bgSurfaceSubtle,
+                  borderColor: colors.borderInteractive,
                 },
               ]}
-            >
-              {penance.description}
-            </Text>
-
-            {penance.counselNotes ? (
-              <Text style={[type.subhead, { color: colors.textSecondary }]}>
-                {penance.counselNotes}
-              </Text>
-            ) : null}
-
-            {dateLabel ? (
-              <Text style={[type.caption, { color: colors.textTertiary }]}>
-                {penance.completed
-                  ? `Completed · ${dateLabel}`
-                  : `Assigned · ${dateLabel}`}
-              </Text>
-            ) : null}
-          </View>
-        </Pressable>
-
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel={`Remove penance: ${penance.description}`}
-          accessibilityState={{ disabled: false }}
-          onPress={() => onDelete(penance.id)}
-          style={({ pressed }) => [
-            styles.rowIconButton,
-            {
-              backgroundColor: pressed ? colors.bgTintDanger : "transparent",
-              opacity: pressed ? 0.72 : 1,
-            },
-          ]}
-        >
-          <Trash2 size={17} color={colors.statusDanger} strokeWidth={2} />
-        </Pressable>
-      </View>
-
-      {prayTarget ? (
-        <View
-          style={[
-            styles.penanceActionRow,
-            { borderTopColor: colors.borderSubtle },
-          ]}
-        >
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={`Pray Now for ${penance.description}`}
-            accessibilityState={{ disabled: false }}
-            onPress={() => onPrayNow(prayTarget)}
-            style={({ pressed }) => [
-              styles.prayNowChip,
-              {
-                backgroundColor: colors.bgTintPrimary,
-                borderColor: colors.accentPrimary,
-                opacity: pressed ? 0.76 : 1,
-              },
-            ]}
-          >
-            <BookOpen
-              size={14}
-              color={colors.accentPrimary}
-              strokeWidth={2.2}
             />
-            <Text
+          </View>
+
+          <View style={styles.inputField}>
+            <Text style={[type.caption, { color: colors.textSecondary }]}>
+              {kidModeEnabled
+                ? "What Father Said (Optional)"
+                : "Confessor's Counsel (Optional)"}
+            </Text>
+            <TextInput
+              value={editCounsel}
+              onChangeText={setEditCounsel}
+              placeholder={
+                kidModeEnabled
+                  ? "Something kind Father reminded you to do"
+                  : "Brief encouragement or spiritual advice"
+              }
+              placeholderTextColor={colors.textTertiary}
+              autoCorrect={false}
+              importantForAutofill="no"
+              multiline
+              accessibilityLabel={
+                kidModeEnabled
+                  ? "Edit what Father said, optional"
+                  : "Edit confessor's counsel notes, optional"
+              }
               style={[
-                type.caption,
-                { color: colors.accentPrimary, fontWeight: "700" },
+                type.body,
+                styles.textInput,
+                {
+                  color: colors.textPrimary,
+                  backgroundColor: colors.bgSurfaceSubtle,
+                  borderColor: colors.borderSubtle,
+                },
+              ]}
+            />
+          </View>
+
+          <View style={styles.inlineEditActions}>
+            <Button
+              title="Cancel"
+              variant="ghost"
+              size="sm"
+              disabled={isSavingEdit}
+              onPress={() => setIsEditing(false)}
+              style={styles.inlineEditBtn}
+            />
+            <Button
+              title="Save Changes"
+              variant="primary"
+              size="sm"
+              disabled={editDesc.trim().length === 0}
+              loading={isSavingEdit}
+              onPress={() => void handleSaveEdit()}
+              style={styles.inlineEditBtn}
+            />
+          </View>
+        </View>
+      ) : (
+        <>
+          <View style={styles.penanceTopRow}>
+            <Pressable
+              accessibilityRole="checkbox"
+              accessibilityState={{ checked: penance.completed }}
+              accessibilityLabel={`${penance.description}${
+                penance.completed ? ", completed" : ", pending"
+              }`}
+              accessibilityHint="Toggles completion status"
+              onPress={() => onToggle(penance)}
+              style={({ pressed }) => [
+                styles.penanceToggleArea,
+                { opacity: pressed ? 0.72 : 1 },
               ]}
             >
-              Pray Now
-            </Text>
-            <ChevronRight
-              size={14}
-              color={colors.accentPrimary}
-              strokeWidth={2.2}
-            />
-          </Pressable>
-        </View>
-      ) : null}
+              <View
+                style={styles.penanceIconWrap}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              >
+                {penance.completed ? (
+                  <CheckCircle2
+                    size={22}
+                    color={colors.statusSuccess}
+                    strokeWidth={2.2}
+                  />
+                ) : (
+                  <Circle
+                    size={22}
+                    color={colors.borderInteractive}
+                    strokeWidth={2}
+                  />
+                )}
+              </View>
+
+              <View style={styles.penanceTextCol}>
+                <Text
+                  style={[
+                    type.bodyStrong,
+                    penance.completed ? styles.penanceCompletedText : null,
+                    {
+                      color: penance.completed
+                        ? colors.textSecondary
+                        : colors.textPrimary,
+                    },
+                  ]}
+                >
+                  {penance.description}
+                </Text>
+
+                {penance.counselNotes ? (
+                  <Text style={[type.subhead, { color: colors.textSecondary }]}>
+                    {penance.counselNotes}
+                  </Text>
+                ) : null}
+
+                {dateLabel ? (
+                  <Text style={[type.caption, { color: colors.textTertiary }]}>
+                    {penance.completed
+                      ? `Completed · ${dateLabel}`
+                      : `Assigned · ${dateLabel}`}
+                  </Text>
+                ) : null}
+              </View>
+            </Pressable>
+
+            <View style={styles.rowActionsGroup}>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Edit penance: ${penance.description}`}
+                accessibilityState={{ disabled: false }}
+                onPress={handleOpenEdit}
+                style={({ pressed }) => [
+                  styles.rowIconButton,
+                  {
+                    backgroundColor: pressed
+                      ? colors.bgSurfaceSubtle
+                      : "transparent",
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Pencil size={17} color={colors.textSecondary} strokeWidth={2} />
+              </Pressable>
+
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Remove penance: ${penance.description}`}
+                accessibilityState={{ disabled: false }}
+                onPress={() => onDelete(penance.id)}
+                style={({ pressed }) => [
+                  styles.rowIconButton,
+                  {
+                    backgroundColor: pressed ? colors.bgTintDanger : "transparent",
+                    opacity: pressed ? 0.72 : 1,
+                  },
+                ]}
+              >
+                <Trash2 size={17} color={colors.statusDanger} strokeWidth={2} />
+              </Pressable>
+            </View>
+          </View>
+
+          {prayTarget ? (
+            <View
+              style={[
+                styles.penanceActionRow,
+                { borderTopColor: colors.borderSubtle },
+              ]}
+            >
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={`Pray Now for ${penance.description}`}
+                accessibilityState={{ disabled: false }}
+                onPress={() => onPrayNow(prayTarget)}
+                style={({ pressed }) => [
+                  styles.prayNowChip,
+                  {
+                    backgroundColor: colors.bgTintPrimary,
+                    borderColor: colors.accentPrimary,
+                    opacity: pressed ? 0.76 : 1,
+                  },
+                ]}
+              >
+                <BookOpen
+                  size={14}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.2}
+                />
+                <Text
+                  style={[
+                    type.caption,
+                    { color: colors.accentPrimary, fontWeight: "700" },
+                  ]}
+                >
+                  Pray Now
+                </Text>
+                <ChevronRight
+                  size={14}
+                  color={colors.accentPrimary}
+                  strokeWidth={2.2}
+                />
+              </Pressable>
+            </View>
+          ) : null}
+        </>
+      )}
     </View>
   );
 }
@@ -566,7 +739,10 @@ export function ConfessScreen() {
     clearSinListWithUndo,
     togglePenanceComplete,
     addPenance,
+    updatePenance,
     deletePenanceWithUndo,
+    updateConfessionRecord,
+    deleteConfessionRecordWithUndo,
     triggerHaptic,
   } = useAppStore();
 
@@ -577,6 +753,9 @@ export function ConfessScreen() {
   const [counselInput, setCounselInput] = useState("");
   const [isSavingPenance, setIsSavingPenance] = useState(false);
   const [historyExpanded, setHistoryExpanded] = useState(false);
+  const [editingHistoryId, setEditingHistoryId] = useState<string | null>(null);
+  const [editingHistoryNote, setEditingHistoryNote] = useState("");
+  const [isSavingHistoryNote, setIsSavingHistoryNote] = useState(false);
 
   const elapsed = useMemo(
     () =>
@@ -741,6 +920,11 @@ export function ConfessScreen() {
             params: target.params,
           });
           return;
+        case "LectioDivina":
+          navigation.navigate("PrayTab", {
+            screen: "LectioDivina",
+          });
+          return;
         case "Prayers":
           navigation.navigate("PrayTab", {
             screen: "Prayers",
@@ -765,12 +949,67 @@ export function ConfessScreen() {
     [togglePenanceComplete, triggerHaptic],
   );
 
+  const handleUpdatePenance = useCallback(
+    async (
+      id: string,
+      patch: { description?: string; counselNotes?: string },
+    ) => {
+      await updatePenance(id, patch);
+      triggerHaptic("success");
+    },
+    [triggerHaptic, updatePenance],
+  );
+
   const handleDeletePenance = useCallback(
     (id: string) => {
       triggerHaptic("warning");
       void deletePenanceWithUndo(id);
     },
     [deletePenanceWithUndo, triggerHaptic],
+  );
+
+  const handleStartEditHistoryNote = useCallback(
+    (id: string, currentNote?: string) => {
+      triggerHaptic("selection");
+      setEditingHistoryId(id);
+      setEditingHistoryNote(currentNote ?? "");
+    },
+    [triggerHaptic],
+  );
+
+  const handleSaveHistoryNote = useCallback(async () => {
+    if (!editingHistoryId || isSavingHistoryNote) {
+      return;
+    }
+    setIsSavingHistoryNote(true);
+    try {
+      await updateConfessionRecord(editingHistoryId, {
+        note: editingHistoryNote.trim() || undefined,
+      });
+      triggerHaptic("success");
+      setEditingHistoryId(null);
+      setEditingHistoryNote("");
+    } finally {
+      setIsSavingHistoryNote(false);
+    }
+  }, [
+    editingHistoryId,
+    editingHistoryNote,
+    isSavingHistoryNote,
+    triggerHaptic,
+    updateConfessionRecord,
+  ]);
+
+  const handleDeleteHistoryRecord = useCallback(
+    (id: string) => {
+      triggerHaptic("warning");
+      if (editingHistoryId === id) {
+        setEditingHistoryId(null);
+        setEditingHistoryNote("");
+      }
+      void deleteConfessionRecordWithUndo(id);
+    },
+    [deleteConfessionRecordWithUndo, editingHistoryId, triggerHaptic],
   );
 
   const handleAddPenance = useCallback(async () => {
@@ -829,14 +1068,18 @@ export function ConfessScreen() {
         </View>
 
         <Button
-          title="Add Sin"
+          title={settings.kidModeEnabled ? "Add Note" : "Add Sin"}
           variant="secondary"
           size="sm"
           icon={
             <Plus size={16} color={colors.textPrimary} strokeWidth={2.4} />
           }
           onPress={handleOpenAddModal}
-          accessibilityLabel="Add sin to confession list"
+          accessibilityLabel={
+            settings.kidModeEnabled
+              ? "Add note to my confession list"
+              : "Add sin to confession list"
+          }
           accessibilityHint="Opens quick entry form"
         />
       </View>
@@ -1172,7 +1415,9 @@ export function ConfessScreen() {
                   accessibilityRole="header"
                   style={[type.caption, { color: colors.textSecondary }]}
                 >
-                  {group.option.label.toUpperCase()}
+                  {settings.kidModeEnabled
+                    ? "Things to Tell Jesus"
+                    : group.option.label.toUpperCase()}
                 </Text>
                 <Text style={[type.caption, { color: colors.textTertiary }]}>
                   {group.items.length}
@@ -1185,6 +1430,7 @@ export function ConfessScreen() {
                     key={sin.id}
                     sin={sin}
                     classification={group.option}
+                    kidModeEnabled={settings.kidModeEnabled}
                     showCounts={showSinCounts}
                     showStepper={showSinCounts && sin.phraseStyle !== "state"}
                     onEdit={handleOpenEditModal}
@@ -1216,8 +1462,9 @@ export function ConfessScreen() {
           />
 
           <Text style={[type.caption, { color: colors.textSecondary }]}>
-            Forgiveness takes effect immediately upon absolution (CCC 1449).
-            Fulfill your penance with gratitude.
+            {settings.kidModeEnabled
+              ? "Jesus forgives you right away when Father gives absolution. Say your prayers with a thankful heart!"
+              : "Forgiveness takes effect immediately upon absolution (CCC 1449). Fulfill your penance with gratitude."}
           </Text>
 
           {showPenanceForm ? (
@@ -1229,7 +1476,11 @@ export function ConfessScreen() {
                 <TextInput
                   value={penanceInput}
                   onChangeText={setPenanceInput}
-                  placeholder="e.g., One decade of the Rosary or Psalm 51"
+                  placeholder={
+                    settings.kidModeEnabled
+                      ? "e.g., Say 3 Hail Marys or an Our Father"
+                      : "e.g., One decade of the Rosary or Psalm 51"
+                  }
                   placeholderTextColor={colors.textTertiary}
                   autoCorrect={false}
                   importantForAutofill="no"
@@ -1249,17 +1500,27 @@ export function ConfessScreen() {
 
               <View style={styles.inputField}>
                 <Text style={[type.caption, { color: colors.textSecondary }]}>
-                  Confessor&apos;s Counsel (Optional)
+                  {settings.kidModeEnabled
+                    ? "What Father Said (Optional)"
+                    : "Confessor's Counsel (Optional)"}
                 </Text>
                 <TextInput
                   value={counselInput}
                   onChangeText={setCounselInput}
-                  placeholder="Brief encouragement or spiritual advice"
+                  placeholder={
+                    settings.kidModeEnabled
+                      ? "Something kind Father reminded you to do"
+                      : "Brief encouragement or spiritual advice"
+                  }
                   placeholderTextColor={colors.textTertiary}
                   autoCorrect={false}
                   importantForAutofill="no"
                   multiline
-                  accessibilityLabel="Confessor's counsel notes, optional"
+                  accessibilityLabel={
+                    settings.kidModeEnabled
+                      ? "What Father said, optional"
+                      : "Confessor's counsel notes, optional"
+                  }
                   style={[
                     type.body,
                     styles.textInput,
@@ -1292,8 +1553,10 @@ export function ConfessScreen() {
                 <PenanceRow
                   key={penance.id}
                   penance={penance}
+                  penanceLabel={effectiveProfile.terminology.penanceLabel}
                   kidModeEnabled={settings.kidModeEnabled}
                   onToggle={handleTogglePenance}
+                  onUpdate={handleUpdatePenance}
                   onDelete={handleDeletePenance}
                   onPrayNow={handlePrayPenanceNow}
                 />
@@ -1406,6 +1669,7 @@ export function ConfessScreen() {
                   const riteLabel = record.riteId
                     ? getRiteProfile(record.riteId).shortName
                     : null;
+                  const isEditingRecord = editingHistoryId === record.id;
 
                   return (
                     <View
@@ -1421,16 +1685,112 @@ export function ConfessScreen() {
                       ]}
                     >
                       <View style={styles.historyRowTop}>
-                        <Text
-                          style={[type.bodyStrong, { color: colors.textPrimary }]}
-                        >
-                          {dateLabel}
-                        </Text>
-                        {riteLabel ? (
-                          <Badge label={riteLabel} tone="neutral" />
-                        ) : null}
+                        <View style={styles.historyRowTitleGroup}>
+                          <Text
+                            style={[type.bodyStrong, { color: colors.textPrimary }]}
+                          >
+                            {dateLabel}
+                          </Text>
+                          {riteLabel ? (
+                            <Badge label={riteLabel} tone="neutral" />
+                          ) : null}
+                        </View>
+
+                        <View style={styles.rowActionsGroup}>
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Edit note for confession on ${dateLabel}`}
+                            onPress={() =>
+                              handleStartEditHistoryNote(record.id, record.note)
+                            }
+                            style={({ pressed }) => [
+                              styles.rowIconButton,
+                              {
+                                backgroundColor: pressed
+                                  ? colors.bgSurface
+                                  : "transparent",
+                                opacity: pressed ? 0.72 : 1,
+                              },
+                            ]}
+                          >
+                            <Pencil
+                              size={16}
+                              color={colors.textSecondary}
+                              strokeWidth={2}
+                            />
+                          </Pressable>
+
+                          <Pressable
+                            accessibilityRole="button"
+                            accessibilityLabel={`Delete confession record from ${dateLabel}`}
+                            onPress={() => handleDeleteHistoryRecord(record.id)}
+                            style={({ pressed }) => [
+                              styles.rowIconButton,
+                              {
+                                backgroundColor: pressed
+                                  ? colors.bgTintDanger
+                                  : "transparent",
+                                opacity: pressed ? 0.72 : 1,
+                              },
+                            ]}
+                          >
+                            <Trash2
+                              size={16}
+                              color={colors.statusDanger}
+                              strokeWidth={2}
+                            />
+                          </Pressable>
+                        </View>
                       </View>
-                      {record.note ? (
+
+                      {isEditingRecord ? (
+                        <View style={styles.historyEditBox}>
+                          <TextInput
+                            value={editingHistoryNote}
+                            onChangeText={setEditingHistoryNote}
+                            placeholder={
+                              settings.kidModeEnabled
+                                ? "Optional note to remember..."
+                                : "Optional personal note or encouragement..."
+                            }
+                            placeholderTextColor={colors.textTertiary}
+                            autoCorrect={false}
+                            importantForAutofill="no"
+                            multiline
+                            accessibilityLabel={`Personal note for confession on ${dateLabel}`}
+                            style={[
+                              type.subhead,
+                              styles.textInput,
+                              {
+                                color: colors.textPrimary,
+                                backgroundColor: colors.bgSurface,
+                                borderColor: colors.borderInteractive,
+                              },
+                            ]}
+                          />
+                          <View style={styles.inlineEditActions}>
+                            <Button
+                              title="Cancel"
+                              variant="ghost"
+                              size="sm"
+                              disabled={isSavingHistoryNote}
+                              onPress={() => {
+                                setEditingHistoryId(null);
+                                setEditingHistoryNote("");
+                              }}
+                              style={styles.inlineEditBtn}
+                            />
+                            <Button
+                              title="Save Note"
+                              variant="primary"
+                              size="sm"
+                              loading={isSavingHistoryNote}
+                              onPress={() => void handleSaveHistoryNote()}
+                              style={styles.inlineEditBtn}
+                            />
+                          </View>
+                        </View>
+                      ) : record.note ? (
                         <Text
                           style={[type.subhead, { color: colors.textSecondary }]}
                         >
@@ -1572,8 +1932,18 @@ const styles = StyleSheet.create({
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
+    gap: spacing.xs,
+  },
+  historyRowTitleGroup: {
+    flex: 1,
+    flexDirection: "row",
+    alignItems: "center",
     flexWrap: "wrap",
     gap: spacing.xs,
+  },
+  historyEditBox: {
+    gap: spacing.sm,
+    marginTop: spacing.xs,
   },
   bannerCard: {
     gap: spacing.sm,
@@ -1675,6 +2045,16 @@ const styles = StyleSheet.create({
     alignItems: "center",
     gap: spacing.xs,
   },
+  frequencyEditChip: {
+    minHeight: layout.minTouchTarget,
+    paddingHorizontal: spacing.md,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 1,
+  },
   stepperButton: {
     minWidth: layout.minTouchTarget,
     minHeight: layout.minTouchTarget,
@@ -1728,6 +2108,18 @@ const styles = StyleSheet.create({
     borderCurve: "continuous",
     borderWidth: 1,
     overflow: "hidden",
+  },
+  penanceEditBox: {
+    padding: spacing.md,
+    gap: spacing.md,
+  },
+  inlineEditActions: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+  },
+  inlineEditBtn: {
+    flex: 1,
   },
   penanceTopRow: {
     flexDirection: "row",

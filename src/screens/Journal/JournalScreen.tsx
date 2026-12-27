@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useMemo, useState } from "react";
 import {
   FlatList,
+  Platform,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -25,6 +26,7 @@ import {
   Plus,
   ScrollText,
   Search,
+  Share2,
   Sun,
   Target,
   Users,
@@ -39,6 +41,7 @@ import { useAppStore, useEffectiveProfile } from "@/context/AppStoreContext";
 import type { JournalStackParamList } from "@/navigation/types";
 import {
   JOURNAL_MODE_LABELS,
+  exportJournalFile,
   journalEntryPreview,
   parseLocalDateOrIso,
 } from "@/services/domain";
@@ -57,6 +60,17 @@ const CORE_JOURNAL_MODES: readonly JournalMode[] = [
   "lectio_divina",
   "ignatian_discernment",
   "spiritual_direction",
+];
+
+const ALL_JOURNAL_MODES: readonly JournalMode[] = [
+  "examen",
+  "lectio_divina",
+  "ignatian_discernment",
+  "spiritual_direction",
+  "particular_examen",
+  "mental_prayer",
+  "salesian_bouquet",
+  "nepsis_watchfulness",
 ];
 
 const MODE_SHORT_LABELS: Record<JournalMode, string> = {
@@ -192,13 +206,22 @@ export function JournalScreen() {
   const navigation =
     useNavigation<NativeStackNavigationProp<JournalStackParamList, "JournalHome">>();
   const { colors, type } = useTheme();
-  const { journalEntries, settings, triggerHaptic } = useAppStore();
+  const { journalEntries, settings, triggerHaptic, showToast } = useAppStore();
   const effectiveProfile = useEffectiveProfile();
   const tabBarHeight = useSafeBottomTabBarHeight();
   const isKidMode = settings.kidModeEnabled;
 
   const [searchQuery, setSearchQuery] = useState("");
   const [activeFilter, setActiveFilter] = useState<JournalFilterKey>("all");
+  const [isExporting, setIsExporting] = useState(false);
+
+  const visibleBaseEntries = useMemo(
+    () =>
+      isKidMode
+        ? journalEntries.filter((entry) => entry.mode === "examen")
+        : journalEntries,
+    [isKidMode, journalEntries],
+  );
 
   const filterChips = useMemo<FilterChipOption[]>(() => {
     if (isKidMode) {
@@ -218,15 +241,15 @@ export function JournalScreen() {
       }
     };
 
-    // Prioritize active charism's modes first, then core Catholic modes, then any historical entry modes
+    // Prioritize active charism's modes first, then 4 core Catholic modes, then all remaining Catholic modes
     for (const mode of effectiveProfile.spirituality?.journalModesAdded ?? []) {
       addMode(mode);
     }
     for (const mode of CORE_JOURNAL_MODES) {
       addMode(mode);
     }
-    for (const entry of journalEntries) {
-      addMode(entry.mode);
+    for (const mode of ALL_JOURNAL_MODES) {
+      addMode(mode);
     }
 
     return [
@@ -238,7 +261,7 @@ export function JournalScreen() {
       { key: "consolation", label: "Consolation" },
       { key: "desolation", label: "Desolation" },
     ];
-  }, [effectiveProfile.spirituality?.journalModesAdded, isKidMode, journalEntries]);
+  }, [effectiveProfile.spirituality?.journalModesAdded, isKidMode]);
 
   const validFilterKeys = useMemo(
     () => new Set<JournalFilterKey>(filterChips.map((chip) => chip.key)),
@@ -257,10 +280,7 @@ export function JournalScreen() {
 
   const filteredEntries = useMemo(() => {
     const normalizedQuery = searchQuery.trim().toLowerCase();
-    return journalEntries.filter((entry) => {
-      if (isKidMode && entry.mode !== "examen") {
-        return false;
-      }
+    return visibleBaseEntries.filter((entry) => {
       if (effectiveFilter === "consolation") {
         if (entry.mood !== "consolation") {
           return false;
@@ -276,16 +296,47 @@ export function JournalScreen() {
       }
       return entryMatchesQuery(entry, normalizedQuery);
     });
-  }, [effectiveFilter, isKidMode, journalEntries, searchQuery]);
+  }, [effectiveFilter, searchQuery, visibleBaseEntries]);
 
   const handleComposeNew = useCallback(() => {
     triggerHaptic("light");
-    const initialMode: JournalMode =
-      !isKidMode && isJournalModeFilter(effectiveFilter)
-        ? effectiveFilter
-        : "examen";
+    const initialMode: JournalMode = isKidMode
+      ? "examen"
+      : effectiveFilter === "consolation" || effectiveFilter === "desolation"
+        ? "ignatian_discernment"
+        : isJournalModeFilter(effectiveFilter)
+          ? effectiveFilter
+          : "examen";
     navigation.navigate("JournalEditor", { initialMode });
   }, [effectiveFilter, isKidMode, navigation, triggerHaptic]);
+
+  const handleExportJournal = useCallback(async () => {
+    if (isExporting || journalEntries.length === 0) {
+      return;
+    }
+    triggerHaptic("light");
+    setIsExporting(true);
+    try {
+      const result = await exportJournalFile(journalEntries);
+      if (result.ok) {
+        showToast(
+          Platform.OS === "web"
+            ? "Journal downloaded as Markdown"
+            : "Journal exported",
+        );
+      } else {
+        showToast(result.reason ?? "Could not export journal");
+      }
+    } finally {
+      setIsExporting(false);
+    }
+  }, [isExporting, journalEntries, showToast, triggerHaptic]);
+
+  const handleClearSearchAndFilters = useCallback(() => {
+    triggerHaptic("selection");
+    setSearchQuery("");
+    setActiveFilter("all");
+  }, [triggerHaptic]);
 
   const handleWriteExamen = useCallback(() => {
     triggerHaptic("light");
@@ -398,7 +449,7 @@ export function JournalScreen() {
   );
 
   const isFilteredEmpty =
-    journalEntries.length > 0 && filteredEntries.length === 0;
+    visibleBaseEntries.length > 0 && filteredEntries.length === 0;
 
   return (
     <Screen
@@ -406,48 +457,79 @@ export function JournalScreen() {
       edges={["top", "left", "right"]}
       keyboardAvoiding={false}
     >
-      {/* Editorial Serif Header + Single Top-Right Compose Button */}
+      {/* Editorial Serif Header + Export & Compose Buttons */}
       <View style={styles.headerRow}>
         <View style={styles.headerTitleColumn}>
           <Text
             accessibilityRole="header"
             style={[type.screenTitle, { color: colors.textPrimary }]}
           >
-            Spiritual Journal
+            {isKidMode ? "My Journal" : "Spiritual Journal"}
           </Text>
           <Text style={[type.subhead, { color: colors.textSecondary }]}>
-            {journalEntries.length === 0
-              ? effectiveProfile.terminology.journalExamenTitle
-              : `${journalEntries.length} ${
-                  journalEntries.length === 1 ? "reflection" : "reflections"
+            {visibleBaseEntries.length === 0
+              ? isKidMode
+                ? "Daily Reflection"
+                : effectiveProfile.terminology.journalExamenTitle
+              : `${visibleBaseEntries.length} ${
+                  visibleBaseEntries.length === 1 ? "reflection" : "reflections"
                 } · private on this device`}
           </Text>
         </View>
 
-        <Pressable
-          accessibilityRole="button"
-          accessibilityLabel="New journal entry"
-          accessibilityHint="Opens the spiritual journal editor"
-          accessibilityState={{ disabled: false }}
-          onPress={handleComposeNew}
-          style={({ pressed }) => [
-            styles.newButton,
-            {
-              backgroundColor: colors.accentFill,
-              opacity: pressed ? 0.78 : 1,
-              transform: [{ scale: pressed ? 0.97 : 1 }],
-            },
-          ]}
-        >
-          <Plus
-            size={18}
-            color={colors.onAccentFill}
-            strokeWidth={2.4}
-            accessibilityElementsHidden
-            importantForAccessibility="no-hide-descendants"
-          />
-          <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>New</Text>
-        </Pressable>
+        <View style={styles.headerActionsGroup}>
+          {!isKidMode && journalEntries.length > 0 ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Export journal as Markdown"
+              accessibilityHint="Exports all journal reflections privately from this device"
+              accessibilityState={{ disabled: isExporting, busy: isExporting }}
+              disabled={isExporting}
+              onPress={() => void handleExportJournal()}
+              style={({ pressed }) => [
+                styles.exportButton,
+                {
+                  backgroundColor: colors.bgSurface,
+                  borderColor: colors.borderSubtle,
+                  opacity: isExporting ? 0.5 : pressed ? 0.78 : 1,
+                },
+              ]}
+            >
+              <Share2
+                size={18}
+                color={colors.textPrimary}
+                strokeWidth={2.1}
+                accessibilityElementsHidden
+                importantForAccessibility="no-hide-descendants"
+              />
+            </Pressable>
+          ) : null}
+
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel="New journal entry"
+            accessibilityHint="Opens the spiritual journal editor"
+            accessibilityState={{ disabled: false }}
+            onPress={handleComposeNew}
+            style={({ pressed }) => [
+              styles.newButton,
+              {
+                backgroundColor: colors.accentFill,
+                opacity: pressed ? 0.78 : 1,
+                transform: [{ scale: pressed ? 0.97 : 1 }],
+              },
+            ]}
+          >
+            <Plus
+              size={18}
+              color={colors.onAccentFill}
+              strokeWidth={2.4}
+              accessibilityElementsHidden
+              importantForAccessibility="no-hide-descendants"
+            />
+            <Text style={[type.bodyStrong, { color: colors.onAccentFill }]}>New</Text>
+          </Pressable>
+        </View>
       </View>
 
       {/* Search Bar */}
@@ -574,15 +656,35 @@ export function JournalScreen() {
             title={
               isFilteredEmpty
                 ? "No Matching Reflections"
-                : "Your Spiritual Journal is Quiet"
+                : isKidMode
+                  ? "Your Reflection Journal"
+                  : "Your Spiritual Journal is Quiet"
             }
             description={
               isFilteredEmpty
-                ? "No entries matched your current search or filter. Adjust your search above or start a fresh reflection."
-                : "Pause at day's end to trace God's quiet graces, record discernment, or note counsel from spiritual direction. Everything stays strictly on this device."
+                ? "No entries matched your current search or filter. Clear your filters to see all reflections or start a new one."
+                : isKidMode
+                  ? "Take a quiet minute to thank Jesus for the good parts of your day and talk with Him about tomorrow."
+                  : "Pause at day's end to trace God's quiet graces, record discernment, or note counsel from spiritual direction. Everything stays strictly on this device."
             }
-            actionLabel="Write Today's Examen"
-            onAction={handleWriteExamen}
+            actionLabel={
+              isFilteredEmpty
+                ? "Clear Search & Filters"
+                : isKidMode
+                  ? "Write Today's Reflection"
+                  : "Write Today's Examen"
+            }
+            onAction={
+              isFilteredEmpty ? handleClearSearchAndFilters : handleWriteExamen
+            }
+            secondaryLabel={
+              isFilteredEmpty
+                ? isKidMode
+                  ? "Write Today's Reflection"
+                  : "Write Today's Examen"
+                : undefined
+            }
+            onSecondaryAction={isFilteredEmpty ? handleWriteExamen : undefined}
           />
         }
       />
@@ -603,6 +705,22 @@ const styles = StyleSheet.create({
   headerTitleColumn: {
     flex: 1,
     gap: spacing.xs,
+  },
+  headerActionsGroup: {
+    flexDirection: "row",
+    alignItems: "center",
+    gap: spacing.sm,
+    flexShrink: 0,
+  },
+  exportButton: {
+    width: layout.minTouchTarget,
+    height: layout.minTouchTarget,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    flexShrink: 0,
   },
   newButton: {
     flexDirection: "row",

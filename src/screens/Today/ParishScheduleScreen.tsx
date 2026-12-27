@@ -1,6 +1,7 @@
-import React, { useMemo, useState } from "react";
+import React, { useMemo, useRef, useState } from "react";
 import {
   Pressable,
+  ScrollView,
   StyleSheet,
   Switch,
   Text,
@@ -13,6 +14,7 @@ import type { NativeStackScreenProps } from "@react-navigation/native-stack";
 import {
   Bell,
   Calendar,
+  Check,
   Church,
   Clock,
   Lock,
@@ -63,11 +65,15 @@ const WEEKDAYS: ReadonlyArray<{
   { day: 6, short: "Sat", full: "Saturday" },
 ];
 
-const LEAD_TIME_OPTIONS: ReadonlyArray<{ value: LeadMinutes; label: string }> = [
-  { value: 15, label: "15 min" },
-  { value: 30, label: "30 min" },
-  { value: 60, label: "1 hr" },
-  { value: 120, label: "2 hrs" },
+const LEAD_TIME_OPTIONS: ReadonlyArray<{
+  value: LeadMinutes;
+  label: string;
+  compactLabel: string;
+}> = [
+  { value: 15, label: "15 min", compactLabel: "15m" },
+  { value: 30, label: "30 min", compactLabel: "30m" },
+  { value: 60, label: "1 hr", compactLabel: "1h" },
+  { value: 120, label: "2 hrs", compactLabel: "2h" },
 ];
 
 function formatLeadTimeLabel(lead?: number): string {
@@ -156,8 +162,9 @@ const MASS_PRESETS: readonly TimePreset[] = [
 ];
 
 const MAX_SLOTS = 12;
+const MAX_ACTIVE_REMINDERS = 6;
 const MIN_DAY_MINUTES = 5 * 60; // 5:00 AM
-const MAX_DAY_MINUTES = 22 * 60 + 45; // 10:45 PM
+const MAX_DAY_MINUTES = 23 * 60 + 45; // 11:45 PM (supports Midnight Mass)
 
 function minutesToHourMin(totalMinutes: number): { hour: number; minute: number } {
   const clamped = Math.max(0, Math.min(23 * 60 + 45, totalMinutes));
@@ -176,6 +183,9 @@ export function ParishScheduleScreen({ navigation }: Props) {
     triggerHaptic,
     showToast,
   } = useAppStore();
+
+  const scrollRef = useRef<React.ComponentRef<typeof ScrollView> | null>(null);
+  const formYRef = useRef(0);
 
   const [slotFilter, setSlotFilter] = useState<SlotFilter>("all");
   const [editingSlotId, setEditingSlotId] = useState<string | null>(null);
@@ -206,16 +216,28 @@ export function ParishScheduleScreen({ navigation }: Props) {
     () => parishSchedules.filter((s) => s.kind === "mass").length,
     [parishSchedules],
   );
+  const activeReminderCount = useMemo(
+    () => parishSchedules.filter((s) => s.reminderEnabled).length,
+    [parishSchedules],
+  );
 
   const startHM = minutesToHourMin(startMinutes);
   const endHM = minutesToHourMin(endMinutes);
 
+  const isStartMinDisabled = startMinutes <= MIN_DAY_MINUTES;
+  const isStartMaxDisabled = startMinutes >= MAX_DAY_MINUTES - 15;
+  const isEndMinDisabled = endMinutes <= startMinutes + 15;
+  const isEndMaxDisabled = endMinutes >= MAX_DAY_MINUTES;
+
   const atLimit = !editingSlotId && parishSchedules.length >= MAX_SLOTS;
   const activePresets = kind === "mass" ? MASS_PRESETS : CONFESSION_PRESETS;
 
-  const resetForm = (nextKind: ParishSlotKind = kind) => {
+  const resetForm = (nextKind: ParishSlotKind = kind, clearParish = false) => {
     setEditingSlotId(null);
     setKind(nextKind);
+    if (clearParish) {
+      setParishName("");
+    }
     setNote("");
     setReminderEnabled(false);
     setReminderLeadMinutes(30);
@@ -260,6 +282,12 @@ export function ParishScheduleScreen({ navigation }: Props) {
     setNote(slot.note ?? "");
     setReminderEnabled(Boolean(slot.reminderEnabled));
     setReminderLeadMinutes(slot.reminderLeadMinutes ?? 30);
+    requestAnimationFrame(() => {
+      scrollRef.current?.scrollTo({
+        y: Math.max(0, formYRef.current - spacing.md),
+        animated: true,
+      });
+    });
   };
 
   const adjustStart = (delta: number) => {
@@ -296,6 +324,17 @@ export function ParishScheduleScreen({ navigation }: Props) {
 
   const handleToggleFormReminder = async (nextEnabled: boolean) => {
     if (nextEnabled) {
+      const editingSlot = editingSlotId
+        ? parishSchedules.find((s) => s.id === editingSlotId)
+        : undefined;
+      const alreadyCounted = Boolean(editingSlot?.reminderEnabled);
+      if (!alreadyCounted && activeReminderCount >= MAX_ACTIVE_REMINDERS) {
+        triggerHaptic("warning");
+        showToast(
+          "Up to 6 weekly parish reminders can be active at once — disable one first.",
+        );
+        return;
+      }
       const granted = await requestNotificationPermissionsOnOptIn();
       if (!granted) {
         triggerHaptic("warning");
@@ -311,6 +350,22 @@ export function ParishScheduleScreen({ navigation }: Props) {
 
   const handleSaveSlot = async () => {
     if (isSaving || atLimit) {
+      return;
+    }
+
+    const editingSlot = editingSlotId
+      ? parishSchedules.find((s) => s.id === editingSlotId)
+      : undefined;
+    const wouldExceedReminderLimit =
+      reminderEnabled &&
+      !editingSlot?.reminderEnabled &&
+      activeReminderCount >= MAX_ACTIVE_REMINDERS;
+
+    if (wouldExceedReminderLimit) {
+      triggerHaptic("warning");
+      showToast(
+        "Up to 6 weekly parish reminders can be active at once — disable one first.",
+      );
       return;
     }
 
@@ -347,6 +402,13 @@ export function ParishScheduleScreen({ navigation }: Props) {
     nextEnabled: boolean,
   ) => {
     if (nextEnabled) {
+      if (!slot.reminderEnabled && activeReminderCount >= MAX_ACTIVE_REMINDERS) {
+        triggerHaptic("warning");
+        showToast(
+          "Up to 6 weekly parish reminders can be active at once — disable one first.",
+        );
+        return;
+      }
       const granted = await requestNotificationPermissionsOnOptIn();
       if (!granted) {
         triggerHaptic("warning");
@@ -371,18 +433,41 @@ export function ParishScheduleScreen({ navigation }: Props) {
     );
   };
 
+  const handleChangeCardLeadTime = async (
+    slot: ParishConfessionSlot,
+    nextLead: LeadMinutes,
+  ) => {
+    if ((slot.reminderLeadMinutes ?? 30) === nextLead) {
+      return;
+    }
+    triggerHaptic("selection");
+    await saveParishSlot({
+      ...slot,
+      reminderLeadMinutes: nextLead,
+    });
+    showToast(`Reminder updated (${formatLeadTimeLabel(nextLead)})`);
+  };
+
   const handleDeleteSlot = async (id: string) => {
     triggerHaptic("light");
     if (editingSlotId === id) {
-      resetForm(kind);
+      resetForm(kind, true);
     }
     await deleteParishSlotWithUndo(id);
   };
 
-  const handlePlanEucharisticFast = () => {
+  const handlePlanEucharisticFast = (slot: ParishConfessionSlot) => {
     triggerHaptic("selection");
     navigation.navigate("PrayTab", {
       screen: "FastingCompanion",
+      params: {
+        prefillMassSlot: {
+          dayOfWeek: slot.dayOfWeek,
+          startHour: slot.startHour,
+          startMinute: slot.startMinute,
+        },
+      },
+      initial: false,
     });
   };
 
@@ -407,7 +492,11 @@ export function ParishScheduleScreen({ navigation }: Props) {
   }, [slotFilter, sortedSchedules]);
 
   return (
-    <Screen contentPaddingBottom={spacing.xxl}>
+    <Screen
+      scrollRef={scrollRef}
+      keyboardVerticalOffset={96}
+      contentPaddingBottom={spacing.xxl}
+    >
       {/* Explicit Local-Only Privacy Banner */}
       <Card variant="tintedSuccess" padding="md">
         <View style={styles.privacyBody}>
@@ -514,7 +603,7 @@ export function ParishScheduleScreen({ navigation }: Props) {
         title="Saved Parish Hours"
         subtitle={
           sortedSchedules.length > 0
-            ? `${sortedSchedules.length} of ${MAX_SLOTS} weekly slots saved`
+            ? `${sortedSchedules.length} of ${MAX_SLOTS} weekly slots · ${activeReminderCount} of ${MAX_ACTIVE_REMINDERS} weekly reminders active`
             : "Add your parish's regular Confession or Mass schedule below"
         }
       />
@@ -695,7 +784,7 @@ export function ParishScheduleScreen({ navigation }: Props) {
                       title="Plan Eucharistic Fast"
                       variant="secondary"
                       size="sm"
-                      onPress={handlePlanEucharisticFast}
+                      onPress={() => handlePlanEucharisticFast(slot)}
                       icon={
                         <Timer
                           size={16}
@@ -708,42 +797,93 @@ export function ParishScheduleScreen({ navigation }: Props) {
 
                   <View
                     style={[
-                      styles.reminderRow,
+                      styles.reminderSection,
                       { borderTopColor: colors.borderSubtle },
                     ]}
                   >
-                    <View style={styles.reminderLabelGroup}>
-                      <Bell
-                        size={16}
-                        color={
-                          slot.reminderEnabled
-                            ? colors.accentPrimary
-                            : colors.textTertiary
-                        }
-                        strokeWidth={2}
-                      />
-                      <View style={styles.flexCol}>
-                        <Text style={[type.subhead, { color: colors.textPrimary }]}>
-                          Discreet reminder ({formatLeadTimeLabel(slot.reminderLeadMinutes)})
-                        </Text>
-                        <Text style={[type.caption, { color: colors.textTertiary }]}>
-                          Private, neutral wording on your lock screen
-                        </Text>
+                    <View style={styles.reminderRow}>
+                      <View style={styles.reminderLabelGroup}>
+                        <Bell
+                          size={16}
+                          color={
+                            slot.reminderEnabled
+                              ? colors.accentPrimary
+                              : colors.textTertiary
+                          }
+                          strokeWidth={2}
+                        />
+                        <View style={styles.flexCol}>
+                          <Text style={[type.subhead, { color: colors.textPrimary }]}>
+                            Discreet reminder ({formatLeadTimeLabel(slot.reminderLeadMinutes)})
+                          </Text>
+                          <Text style={[type.caption, { color: colors.textTertiary }]}>
+                            Private, neutral wording on your lock screen
+                          </Text>
+                        </View>
                       </View>
+
+                      <Switch
+                        accessibilityLabel={`Discreet reminder for ${slot.parishName} ${weekdayLabel}`}
+                        value={slot.reminderEnabled}
+                        onValueChange={(nextValue) => {
+                          void handleToggleCardReminder(slot, nextValue);
+                        }}
+                        trackColor={{
+                          false: colors.borderSubtle,
+                          true: colors.accentFill,
+                        }}
+                        thumbColor={colors.bgSurface}
+                      />
                     </View>
 
-                    <Switch
-                      accessibilityLabel={`Discreet reminder for ${slot.parishName} ${weekdayLabel}`}
-                      value={slot.reminderEnabled}
-                      onValueChange={(nextValue) => {
-                        void handleToggleCardReminder(slot, nextValue);
-                      }}
-                      trackColor={{
-                        false: colors.borderSubtle,
-                        true: colors.accentFill,
-                      }}
-                      thumbColor={colors.bgSurface}
-                    />
+                    {slot.reminderEnabled ? (
+                      <View
+                        accessibilityRole="radiogroup"
+                        accessibilityLabel={`Reminder lead time for ${slot.parishName}`}
+                        style={styles.cardLeadChipRow}
+                      >
+                        {LEAD_TIME_OPTIONS.map((opt) => {
+                          const selected = (slot.reminderLeadMinutes ?? 30) === opt.value;
+                          return (
+                            <Pressable
+                              key={opt.value}
+                              accessibilityRole="radio"
+                              accessibilityLabel={`${opt.label} before`}
+                              accessibilityState={{ selected }}
+                              onPress={() => {
+                                void handleChangeCardLeadTime(slot, opt.value);
+                              }}
+                              style={({ pressed }) => [
+                                styles.cardLeadChip,
+                                {
+                                  backgroundColor: selected
+                                    ? colors.accentFill
+                                    : colors.bgSurfaceSubtle,
+                                  borderColor: selected
+                                    ? colors.accentFill
+                                    : colors.borderInteractive,
+                                  opacity: pressed ? 0.78 : 1,
+                                },
+                              ]}
+                            >
+                              <Text
+                                style={[
+                                  type.caption,
+                                  {
+                                    color: selected
+                                      ? colors.onAccentFill
+                                      : colors.textPrimary,
+                                    fontWeight: "700",
+                                  },
+                                ]}
+                              >
+                                {opt.compactLabel}
+                              </Text>
+                            </Pressable>
+                          );
+                        })}
+                      </View>
+                    ) : null}
                   </View>
                 </View>
               </Card>
@@ -753,6 +893,11 @@ export function ParishScheduleScreen({ navigation }: Props) {
       )}
 
       {/* Add / Edit Parish Slot Inline Form */}
+      <View
+        onLayout={(event) => {
+          formYRef.current = event.nativeEvent.layout.y;
+        }}
+      >
       <Card variant="default" padding="md">
         <View style={styles.formBody}>
           <View style={styles.formHeaderRow}>
@@ -776,7 +921,7 @@ export function ParishScheduleScreen({ navigation }: Props) {
                 accessibilityLabel="Cancel editing"
                 onPress={() => {
                   triggerHaptic("selection");
-                  resetForm(kind);
+                  resetForm(kind, true);
                 }}
                 style={({ pressed }) => [
                   styles.iconBtn,
@@ -1012,13 +1157,17 @@ export function ParishScheduleScreen({ navigation }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Move start time 15 minutes earlier"
+                  accessibilityState={{ disabled: isStartMinDisabled }}
+                  disabled={isStartMinDisabled}
                   onPress={() => adjustStart(-15)}
                   style={({ pressed }) => [
                     styles.stepperBtn,
                     {
-                      backgroundColor: pressed
-                        ? colors.bgSurface
-                        : "transparent",
+                      backgroundColor:
+                        !isStartMinDisabled && pressed
+                          ? colors.bgSurface
+                          : "transparent",
+                      opacity: isStartMinDisabled ? 0.35 : 1,
                     },
                   ]}
                 >
@@ -1038,13 +1187,17 @@ export function ParishScheduleScreen({ navigation }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Move start time 15 minutes later"
+                  accessibilityState={{ disabled: isStartMaxDisabled }}
+                  disabled={isStartMaxDisabled}
                   onPress={() => adjustStart(15)}
                   style={({ pressed }) => [
                     styles.stepperBtn,
                     {
-                      backgroundColor: pressed
-                        ? colors.bgSurface
-                        : "transparent",
+                      backgroundColor:
+                        !isStartMaxDisabled && pressed
+                          ? colors.bgSurface
+                          : "transparent",
+                      opacity: isStartMaxDisabled ? 0.35 : 1,
                     },
                   ]}
                 >
@@ -1074,13 +1227,17 @@ export function ParishScheduleScreen({ navigation }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Move end time 15 minutes earlier"
+                  accessibilityState={{ disabled: isEndMinDisabled }}
+                  disabled={isEndMinDisabled}
                   onPress={() => adjustEnd(-15)}
                   style={({ pressed }) => [
                     styles.stepperBtn,
                     {
-                      backgroundColor: pressed
-                        ? colors.bgSurface
-                        : "transparent",
+                      backgroundColor:
+                        !isEndMinDisabled && pressed
+                          ? colors.bgSurface
+                          : "transparent",
+                      opacity: isEndMinDisabled ? 0.35 : 1,
                     },
                   ]}
                 >
@@ -1100,13 +1257,17 @@ export function ParishScheduleScreen({ navigation }: Props) {
                 <Pressable
                   accessibilityRole="button"
                   accessibilityLabel="Move end time 15 minutes later"
+                  accessibilityState={{ disabled: isEndMaxDisabled }}
+                  disabled={isEndMaxDisabled}
                   onPress={() => adjustEnd(15)}
                   style={({ pressed }) => [
                     styles.stepperBtn,
                     {
-                      backgroundColor: pressed
-                        ? colors.bgSurface
-                        : "transparent",
+                      backgroundColor:
+                        !isEndMaxDisabled && pressed
+                          ? colors.bgSurface
+                          : "transparent",
+                      opacity: isEndMaxDisabled ? 0.35 : 1,
                     },
                   ]}
                 >
@@ -1140,7 +1301,7 @@ export function ParishScheduleScreen({ navigation }: Props) {
                     Discreet Weekly Reminder
                   </Text>
                   <Text style={[type.caption, { color: colors.textTertiary }]}>
-                    Private, neutral lock-screen wording before this slot
+                    {activeReminderCount} of {MAX_ACTIVE_REMINDERS} weekly reminders active · neutral wording
                   </Text>
                 </View>
               </View>
@@ -1261,10 +1422,17 @@ export function ParishScheduleScreen({ navigation }: Props) {
             onPress={() => {
               void handleSaveSlot();
             }}
-            icon={<Plus size={18} color={colors.onAccentFill} strokeWidth={2.2} />}
+            icon={
+              editingSlotId ? (
+                <Check size={18} color={colors.onAccentFill} strokeWidth={2.4} />
+              ) : (
+                <Plus size={18} color={colors.onAccentFill} strokeWidth={2.2} />
+              )
+            }
           />
         </View>
       </Card>
+      </View>
     </Screen>
   );
 }
@@ -1352,13 +1520,32 @@ const styles = StyleSheet.create({
     alignItems: "center",
     justifyContent: "center",
   },
+  reminderSection: {
+    paddingTop: spacing.md,
+    borderTopWidth: StyleSheet.hairlineWidth,
+    gap: spacing.sm,
+  },
   reminderRow: {
     flexDirection: "row",
     alignItems: "center",
     justifyContent: "space-between",
     gap: spacing.md,
-    paddingTop: spacing.md,
-    borderTopWidth: StyleSheet.hairlineWidth,
+  },
+  cardLeadChipRow: {
+    flexDirection: "row",
+    flexWrap: "wrap",
+    gap: spacing.xs,
+  },
+  cardLeadChip: {
+    flex: 1,
+    minWidth: 56,
+    minHeight: layout.minTouchTarget,
+    borderRadius: radii.pill,
+    borderCurve: "continuous",
+    borderWidth: 1,
+    alignItems: "center",
+    justifyContent: "center",
+    paddingHorizontal: spacing.sm,
   },
   reminderLabelGroup: {
     flex: 1,

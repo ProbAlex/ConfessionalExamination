@@ -15,6 +15,7 @@ import {
   TextInput,
   View,
   type SectionListData,
+  type SectionListProps,
 } from "react-native";
 import type { BottomTabScreenProps } from "@react-navigation/bottom-tabs";
 import type { CompositeScreenProps } from "@react-navigation/native";
@@ -40,7 +41,6 @@ import {
   Plus,
   Scale,
   Search,
-  SkipForward,
   X,
 } from "lucide-react-native";
 
@@ -329,6 +329,7 @@ const QuestionCardItem = memo(function QuestionCardItem({
                   : `Read pastoral note${question.cccRef ? `, ${question.cccRef}` : ""}`
               }
               accessibilityState={{ expanded: noteOpen }}
+              hitSlop={6}
               onPress={() => setNoteOpen((prev) => !prev)}
               style={({ pressed }) => [
                 styles.noteToggleButton,
@@ -790,8 +791,36 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   responsesRef.current = responses;
   const cardIndexRef = useRef(cardIndex);
   cardIndexRef.current = cardIndex;
+  const viewModeRef = useRef(viewMode);
+  viewModeRef.current = viewMode;
   const hasInteractedRef = useRef(false);
   const skipBeforeRemoveSaveRef = useRef(false);
+
+  const viewabilityConfigRef = useRef({
+    itemVisiblePercentThreshold: 20,
+    minimumViewTime: 100,
+  });
+
+  const onViewableItemsChangedRef = useRef<
+    NonNullable<
+      SectionListProps<ExamenQuestion, ChecklistSection>["onViewableItemsChanged"]
+    >
+  >((info) => {
+    for (const token of info.viewableItems) {
+      if (!token.isViewable) {
+        continue;
+      }
+      const sectionData = (
+        token as {
+          section?: SectionListData<ExamenQuestion, ChecklistSection>;
+        }
+      ).section;
+      if (sectionData?.category?.id) {
+        setActiveCategoryId(sectionData.category.id);
+        return;
+      }
+    }
+  });
 
   // Clamp cardIndex if tradition/categories change while mounted
   useEffect(() => {
@@ -814,7 +843,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
     return { total, grave };
   }, [responses]);
 
-  // Auto-save draft whenever user changes responses or card position (never deletes draft on open!)
+  // Auto-save draft whenever user changes responses, card position, or view mode (never deletes draft on open!)
   useEffect(() => {
     if (!settings.autoSaveExamenDraft) {
       return;
@@ -834,6 +863,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
         presetId: preset,
         responses,
         cardIndex,
+        viewMode,
       });
     } else if (resumeDraft || examenDraft?.presetId === preset) {
       void clearExamenDraft();
@@ -841,6 +871,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   }, [
     responses,
     cardIndex,
+    viewMode,
     settings.autoSaveExamenDraft,
     preset,
     resumeDraft,
@@ -865,6 +896,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
           presetId: preset,
           responses: current,
           cardIndex: cardIndexRef.current,
+          viewMode: viewModeRef.current,
         });
         showToast("Draft saved");
       }
@@ -885,6 +917,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
         presetId: preset,
         responses: current,
         cardIndex: cardIndexRef.current,
+        viewMode: viewModeRef.current,
       });
       showToast("Draft saved");
     }
@@ -905,12 +938,13 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   const handleToggleSeverity = useCallback(
     (questionId: string, severity: SinSeverityKey) => {
       hasInteractedRef.current = true;
+      const previous = responsesRef.current[questionId];
+      const isDeselecting = previous?.severity === severity;
+      triggerHaptic(isDeselecting ? "light" : "selection");
+
       setResponses((prev) => {
         const existing = prev[questionId];
-        const isDeselecting = existing?.severity === severity;
-        triggerHaptic(isDeselecting ? "light" : "selection");
-
-        if (isDeselecting) {
+        if (existing?.severity === severity) {
           const next = { ...prev };
           delete next[questionId];
           return next;
@@ -928,8 +962,24 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
           },
         };
       });
+
+      if (
+        isDeselecting &&
+        previous &&
+        (Boolean(previous.circumstances?.trim()) ||
+          Boolean(previous.frequencyNote) ||
+          previous.count > 1)
+      ) {
+        showToast("Item cleared", () => {
+          hasInteractedRef.current = true;
+          setResponses((curr) => ({
+            ...curr,
+            [questionId]: previous,
+          }));
+        });
+      }
     },
-    [triggerHaptic],
+    [showToast, triggerHaptic],
   );
 
   const handleModalSelectSeverity = useCallback(
@@ -1081,6 +1131,8 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
     navigation.navigate("ExamineReview", {
       preset,
       responses: responsesRef.current,
+      cardIndex: cardIndexRef.current,
+      viewMode: viewModeRef.current,
     });
   }, [navigation, preset, triggerHaptic]);
 
@@ -1267,6 +1319,9 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
   );
 
   const currentCard = flatQuestions[cardIndex] ?? null;
+  const isCurrentCardFlagged = currentCard
+    ? Boolean(responses[currentCard.question.id]?.severity)
+    : false;
   const cardProgressRatio =
     flatQuestions.length > 0 ? (cardIndex + 1) / flatQuestions.length : 0;
 
@@ -1537,6 +1592,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
         size="md"
         onPress={handleContinueToReview}
         icon={<ArrowRight size={17} color={colors.onAccentFill} strokeWidth={2.2} />}
+        iconPosition="right"
         accessibilityLabel={`Review and continue with ${flaggedStats.total} noted items`}
       />
     </View>
@@ -1546,6 +1602,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
     <Screen
       scrollable={false}
       edges={["top", "left", "right"]}
+      keyboardVerticalOffset={96}
       header={headerNode}
       footer={footerNode}
       contentContainerStyle={styles.screenFixedContainer}
@@ -1563,6 +1620,8 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
           initialNumToRender={12}
           maxToRenderPerBatch={10}
           windowSize={9}
+          viewabilityConfig={viewabilityConfigRef.current}
+          onViewableItemsChanged={onViewableItemsChangedRef.current}
           contentContainerStyle={styles.checklistContent}
           onScrollToIndexFailed={() => {
             const targetSection = pendingJumpSectionIndexRef.current;
@@ -1653,7 +1712,7 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
                 onOpenDiscernment={handleOpenDiscernment}
               />
 
-              {/* Previous / Skip / Next navigation controls */}
+              {/* Clean 2-button Previous / dynamic Skip or Next navigation controls */}
               <View style={styles.guidedNavRow}>
                 <Button
                   title="Previous"
@@ -1676,33 +1735,13 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
                 />
 
                 <Button
-                  title="Skip"
-                  variant="ghost"
-                  size="md"
-                  onPress={() => {
-                    triggerHaptic("light");
-                    if (cardIndex < flatQuestions.length - 1) {
-                      setCardIndex((prev) => prev + 1);
-                    } else {
-                      handleContinueToReview();
-                    }
-                  }}
-                  icon={
-                    <SkipForward
-                      size={17}
-                      color={colors.accentPrimary}
-                      strokeWidth={2.1}
-                    />
-                  }
-                  accessibilityLabel={
+                  title={
                     cardIndex < flatQuestions.length - 1
-                      ? "Skip to next question"
-                      : "Skip and review examination"
+                      ? isCurrentCardFlagged
+                        ? "Next"
+                        : "Skip"
+                      : "Review"
                   }
-                />
-
-                <Button
-                  title={cardIndex < flatQuestions.length - 1 ? "Next" : "Review"}
                   variant="primary"
                   size="md"
                   onPress={() => {
@@ -1720,10 +1759,13 @@ export function ExamineSessionScreen({ navigation, route }: ExamineSessionScreen
                       strokeWidth={2.2}
                     />
                   }
+                  iconPosition="right"
                   style={styles.guidedNavButton}
                   accessibilityLabel={
                     cardIndex < flatQuestions.length - 1
-                      ? "Next question"
+                      ? isCurrentCardFlagged
+                        ? "Next question"
+                        : "Skip to next question"
                       : "Continue to review"
                   }
                 />
@@ -1928,7 +1970,6 @@ const styles = StyleSheet.create({
     gap: spacing.xs,
     minHeight: layout.minTouchTarget,
     paddingHorizontal: spacing.sm,
-    marginVertical: -spacing.sm,
     borderRadius: radii.sm,
     borderCurve: "continuous",
   },

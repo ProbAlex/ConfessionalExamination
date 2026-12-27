@@ -1,5 +1,7 @@
 import { createNavigationContainerRef } from "@react-navigation/native";
+import { addDays } from "date-fns";
 
+import { getLocalDateKey } from "@/services/domain";
 import type {
   NotificationRoutePayload,
   NotificationRouteTarget,
@@ -11,6 +13,11 @@ export const navigationRef = createNavigationContainerRef<RootStackParamList>();
 
 let pendingNotificationPayload: NotificationRoutePayload | null = null;
 let onboardingReady = false;
+let kidModeActive = false;
+
+export function setNavigationKidMode(enabled: boolean): void {
+  kidModeActive = enabled;
+}
 
 function normalizePayload(
   input: NotificationRoutePayload | NotificationRouteTarget,
@@ -22,6 +29,19 @@ function executeNotificationNavigation(payload: NotificationRoutePayload): void 
   const { target, dateKey, bookmarkTargetId } = payload;
 
   if (target === "journal_new") {
+    if (kidModeActive) {
+      navigationRef.navigate(
+        "MainTabs",
+        {
+          screen: "PrayTab",
+          params: {
+            screen: "KidGoodnightExamen",
+          },
+        },
+        { pop: true },
+      );
+      return;
+    }
     navigationRef.navigate(
       "MainTabs",
       {
@@ -99,7 +119,10 @@ function executeNotificationNavigation(payload: NotificationRoutePayload): void 
       "MainTabs",
       {
         screen: "PrayTab",
-        params: { screen: "FastingCompanion" },
+        params: {
+          screen: "FastingCompanion",
+          params: dateKey ? { initialDateKey: dateKey } : undefined,
+        },
       },
       { pop: true },
     );
@@ -180,14 +203,18 @@ function executeNotificationNavigation(payload: NotificationRoutePayload): void 
     return;
   }
 
-  if (target === "pray_liturgy") {
+  if (target === "pray_liturgy" || target === "pray_liturgy_tomorrow") {
+    const resolvedDateKey =
+      target === "pray_liturgy_tomorrow"
+        ? getLocalDateKey(addDays(new Date(), 1))
+        : dateKey;
     navigationRef.navigate(
       "MainTabs",
       {
         screen: "PrayTab",
         params: {
           screen: "LiturgyFollowAlong",
-          params: dateKey ? { dateKey } : undefined,
+          params: resolvedDateKey ? { dateKey: resolvedDateKey } : undefined,
         },
       },
       { pop: true },
@@ -202,7 +229,7 @@ function executeNotificationNavigation(payload: NotificationRoutePayload): void 
         screen: "PrayTab",
         params: {
           screen: "PrayHub",
-          params: { initialSegment: "liturgy" },
+          params: { initialSegment: "devotions" },
         },
       },
       { pop: true },
@@ -214,7 +241,7 @@ function executeNotificationNavigation(payload: NotificationRoutePayload): void 
     navigationRef.navigate(
       "MainTabs",
       {
-        screen: "TodayTab",
+        screen: "PrayTab",
         params: {
           screen: "PrayerIntentions",
           params: { initialTab: "novenas" },

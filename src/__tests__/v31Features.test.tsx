@@ -782,11 +782,13 @@ describe("v3.1 — All 15 Notification Groups & iOS 54-Cap", () => {
     const bmCalls = mockSchedule.mock.calls.filter(
       ([arg]) => arg.content?.data?.group === "bookmarked_devotions",
     );
-    expect(bmCalls).toHaveLength(3);
+    // 1 daily + 1 weekly + 2 rolling monthly occurrences so monthly reminders don't expire after 1 fire
+    expect(bmCalls).toHaveLength(4);
     expect(bmCalls[0][0].trigger.type).toBe("daily");
     expect(bmCalls[1][0].trigger.type).toBe("weekly");
     expect(bmCalls[1][0].trigger.weekday).toBe(6); // jsDay 5 + 1
     expect(bmCalls[2][0].trigger.type).toBe("date");
+    expect(bmCalls[3][0].trigger.type).toBe("date");
 
     const parishCalls = mockSchedule.mock.calls.filter(
       ([arg]) => arg.content?.data?.group === "parish_confession",
@@ -848,6 +850,32 @@ describe("v3.1 — All 15 Notification Groups & iOS 54-Cap", () => {
     expect(kidGroups.has("grave_sin")).toBe(false);
     expect(kidGroups.has("fasting_calendar")).toBe(false);
     expect(kidGroups.has("holy_days")).toBe(false);
+    expect(kidGroups.has("angelus_bells")).toBe(false);
+    expect(kidGroups.has("daily_office")).toBe(false);
+  });
+
+  it("schedules distinct DAILY triggers for multiple active novenas with different reminder times", async () => {
+    await syncAllNotifications(
+      makeSnapshot(
+        { discreetNotifications: false },
+        {
+          hasActiveNovenaReminder: true,
+          novenaReminderTimes: [
+            { hour: 7, minute: 0 },
+            { hour: 20, minute: 30 },
+          ],
+        },
+      ),
+    );
+
+    const novenaCalls = mockSchedule.mock.calls.filter(
+      ([arg]) => arg.content?.data?.group === "novena",
+    );
+    expect(novenaCalls).toHaveLength(2);
+    expect(novenaCalls.map(([arg]) => `${arg.trigger.hour}:${arg.trigger.minute}`)).toEqual([
+      "7:0",
+      "20:30",
+    ]);
   });
 
   it("enforces MAX_SCHEDULED_NOTIFICATIONS (54) cap and zero PII even when EVERY group + many bookmarks are enabled", async () => {
@@ -1062,6 +1090,34 @@ describe("v3.1 — Store Persistence, Bookmarks & Wipe", () => {
     expect(result.current.lectioDraft).toBeNull();
   });
 
+  it("saveBookmarkedDevotion clears an existing reminder when schedule is explicitly undefined (Bookmark Only)", async () => {
+    const { result } = await renderHook(() => useAppStore(), { wrapper: TestProviders });
+    await waitFor(() => expect(result.current.isHydrated).toBe(true));
+
+    // Create bookmark WITH a daily reminder
+    await act(async () => {
+      await result.current.saveBookmarkedDevotion({
+        kind: "prayer",
+        targetId: "st_michael",
+        title: "St. Michael Prayer",
+        schedule: { enabled: true, frequency: "daily", time: { hour: 8, minute: 0 } },
+      });
+    });
+    expect(result.current.bookmarkedDevotions[0].schedule?.enabled).toBe(true);
+
+    // Explicitly turn reminder OFF while keeping the bookmark
+    await act(async () => {
+      await result.current.saveBookmarkedDevotion({
+        kind: "prayer",
+        targetId: "st_michael",
+        title: "St. Michael Prayer",
+        schedule: undefined,
+      });
+    });
+    expect(result.current.bookmarkedDevotions).toHaveLength(1);
+    expect(result.current.bookmarkedDevotions[0].schedule).toBeUndefined();
+  });
+
   it("clearAllStorage() directly removes all 4 new v3.1 storage keys", async () => {
     await storage.set(storageKeys.prayerSessionsByMode, { rosary: { stepIndex: 5 } });
     await storage.set(storageKeys.bookmarkedDevotions, [{ id: "bm_1" }]);
@@ -1119,7 +1175,11 @@ describe("v3.1 — Key Screen Renders (RNTL v14)", () => {
   });
 
   it("DailyOfficeScreen renders all 6 Canonical Hours separately from The Angelus / Regina Caeli", async () => {
-    const navigation = { navigate: jest.fn(), goBack: jest.fn() } as never;
+    const navigation = {
+      navigate: jest.fn(),
+      goBack: jest.fn(),
+      setOptions: jest.fn(),
+    } as never;
     const route = {
       key: "DailyOffice-1",
       name: "DailyOffice",
